@@ -1,4 +1,19 @@
-"""助战选择：按「从者 + 礼装」等条件，从助战列表里挑一条并确认。
+"""助战选择：按「从者 + 宝具」等条件，从助战列表里挑一条并确认。
+
+**术语先说清（用户纠正过一次）**
+
+FGO 里有两个容易混的东西：
+
+| | 英文/数据名 | 说明 | 助战条目上显示吗 |
+| --- | --- | --- | --- |
+| **宝具** | Treasure Device / TD | 每个从者自带的宝具，通关掉落物，决定助战从者的输出 | ✅ **显示**（「宝具 ★ XXX 等级5」那一行） |
+| **礼装** | Craft Essence / CE | 御主装备，装备在从者身上 | ❌ **不显示** |
+
+所以助战页能识别的「装备」**只有宝具**。「永世隔绝的理想乡 等级5」是**梅林的宝具名**，
+不是礼装。按普通礼装筛选在助战页根本做不到——那是编队页的事。
+
+词表因此拆成两份：`treasure_names_cn.json`（宝具 694 条，助战页用）与
+`ce_names_cn.json`（普通礼装 2709 条，编队页用）。
 
 **为什么不做「识别好友名」（用户方案 A）**
 
@@ -75,8 +90,8 @@ _LABEL_MIN_SCORE = 0.80
 #: 从者名 ROI：相对标签顶边的偏移 (x, y, w, h)
 #: y 取 -8 是因为名字字形比标签略高（实测标签顶 496 → 名字 ROI 490 最佳）
 OFFSET_SERVANT_NAME = (300, -8, 480, 42)
-#: 礼装名 ROI：宝具行比从者行低 40px，名字起点在宝具图标右侧（x=332）
-OFFSET_EQUIP_NAME = (332, 40, 600, 40)
+#: 宝具名 ROI：宝具行比从者行低 40px，名字起点在宝具图标右侧（x=332）
+OFFSET_TREASURE_NAME = (332, 40, 600, 40)
 
 #: 「助战确认人」按钮：相对条目标签行的偏移 (x, y, w, h)
 OFFSET_CONFIRM_BTN = (1115, -192, 100, 64)
@@ -88,6 +103,8 @@ _PUNCT = re.compile(r"[\s·、，,。:：;；!！?？()（）\[\]【】\"'`*+]+"
 _LEVEL_TAIL = re.compile(r"等级\s*\d+\s*$")
 #: OCR 常把结尾的 ▲ / 装饰符读成这些字
 _TRAILING_NOISE = re.compile(r"[人八入儿力口日田中rR]+$")
+#: 前缀匹配要求的最小词表名长度（两字名会误吃掉别的名字）
+_MIN_PREFIX_LEN = 4
 
 
 def normalize_name(text: str) -> str:
@@ -190,13 +207,40 @@ class NameVocabulary:
         return self._by_name.get(name, ())
 
     def resolve_name(self, text: str, *, max_distance: int = 1) -> str | None:
-        """把一段 OCR 文本解析成**词表里的规范名字**（用于纠 OCR 的错）。"""
+        """把一段 OCR 文本解析成**词表里的规范名字**（用于纠 OCR 的错）。
+
+        三级判定，从严到宽：
+
+        1. **精确匹配**：只去标点后与词表名完全相等；
+        2. **前缀匹配**：OCR 文本 = 真名 + 尾巴噪声时，取**最长**的词表名前缀
+           （实测噪声是「等级5福」「等级5101」这类，只靠剥固定字符集不够）；
+        3. **编辑距离**：整体差一个字（且唯一解）。
+
+        前缀匹配要求词表名 **≥ 4 字**，否则两字名会误吃掉别的名字
+        （「梅林」会吃掉「梅林塔尔」）。
+        """
+        bare = _PUNCT.sub("", text or "")
+        if not bare:
+            return None
+        if bare in self._by_name:
+            return bare
+
+        # 2) 前缀匹配：取最长的词表名前缀
+        longest: str | None = None
+        for name in self._names:
+            if len(name) < _MIN_PREFIX_LEN:
+                continue
+            if not bare.startswith(name):
+                continue
+            if longest is None or len(name) > len(longest):
+                longest = name
+        if longest is not None:
+            return longest
+
+        # 3) 编辑距离
         norm = normalize_name(text)
         if not norm:
             return None
-        if norm in self._by_name:
-            return norm
-
         best = max_distance + 1
         winners: list[str] = []
         for name in self._names:
@@ -226,9 +270,10 @@ class SupportCandidate:
     """
 
     servant: str = ""
-    equip: str = ""
+    #: 宝具名（不是礼装！见模块 docstring 的术语表）
+    treasure: str = ""
     servant_ids: tuple[str, ...] = ()
-    equip_ids: tuple[str, ...] = ()
+    treasure_ids: tuple[str, ...] = ()
     class_name: str | None = None
     min_level: int | None = None
     #: "friend" 只找好友条目；"guest" 只找客将从者；"any" 都行
@@ -239,12 +284,12 @@ class SupportCandidate:
         parts = []
         if self.servant:
             parts.append(f"从者={self.servant}")
-        if self.equip:
-            parts.append(f"礼装={self.equip}")
+        if self.treasure:
+            parts.append(f"宝具={self.treasure}")
         if self.servant_ids:
             parts.append(f"从者ID={'/'.join(self.servant_ids)}")
-        if self.equip_ids:
-            parts.append(f"礼装ID={'/'.join(self.equip_ids)}")
+        if self.treasure_ids:
+            parts.append(f"宝具ID={'/'.join(self.treasure_ids)}")
         if self.class_name:
             parts.append(f"职阶={self.class_name}")
         if self.min_level is not None:
@@ -260,22 +305,22 @@ class SupportEntry:
 
     row_y: int
     servant_text: str = ""
-    equip_text: str = ""
+    treasure_text: str = ""
     #: 名字对应的候选 ID 集合（同名多版本时不止一个）
     servant_ids: tuple[str, ...] = ()
-    equip_ids: tuple[str, ...] = ()
+    treasure_ids: tuple[str, ...] = ()
     #: 归一化后的规范名（由词表纠正 OCR 误差后得到）
     servant_name: str = ""
-    equip_name: str = ""
+    treasure_name: str = ""
     class_name: str | None = None
     level: int | None = None
     is_guest: bool = False
 
     def describe(self) -> str:
         who = self.servant_name or self.servant_text or "?"
-        ce = self.equip_name or self.equip_text or "?"
+        td = self.treasure_name or self.treasure_text or "?"
         tag = "客将" if self.is_guest else "好友"
-        return f"{tag} 从者={who} 礼装={ce} (y={self.row_y})"
+        return f"{tag} 从者={who} 宝具={td} (y={self.row_y})"
 
 
 # ---------------------------------------------------------------- 列表读取
@@ -327,33 +372,33 @@ def read_entries(
     library: TemplateLibrary,
     *,
     servant_vocab: NameVocabulary | None = None,
-    equip_vocab: NameVocabulary | None = None,
+    treasure_vocab: NameVocabulary | None = None,
 ) -> list[SupportEntry]:
     """读一屏助战列表。
 
-    每条读两个字段：从者名、礼装名。词表用于把 OCR 文本纠正成规范名
+    每条读两个字段：从者名、宝具名。词表用于把 OCR 文本纠正成规范名
     （「山脉震撼明星之薪等级5▲」→「山脉震撼明星之薪」）。
     读不出名字的条目**名字字段留空**，匹配时会被跳过。
     """
     entries: list[SupportEntry] = []
     for label_y in find_label_rows(frame, library):
         servant_text = _ocr_field(ocr, label_y, OFFSET_SERVANT_NAME)
-        equip_text = _ocr_field(ocr, label_y, OFFSET_EQUIP_NAME)
+        treasure_text = _ocr_field(ocr, label_y, OFFSET_TREASURE_NAME)
         servant_name = (
             servant_vocab.resolve_name(servant_text) if servant_vocab else None
         ) or normalize_name(servant_text)
-        equip_name = (
-            equip_vocab.resolve_name(equip_text) if equip_vocab else None
-        ) or normalize_name(equip_text)
+        treasure_name = (
+            treasure_vocab.resolve_name(treasure_text) if treasure_vocab else None
+        ) or normalize_name(treasure_text)
         entries.append(
             SupportEntry(
                 row_y=label_y,
                 servant_text=servant_text,
-                equip_text=equip_text,
+                treasure_text=treasure_text,
                 servant_ids=servant_vocab.resolve(servant_text) if servant_vocab else (),
-                equip_ids=equip_vocab.resolve(equip_text) if equip_vocab else (),
+                treasure_ids=treasure_vocab.resolve(treasure_text) if treasure_vocab else (),
                 servant_name=servant_name,
-                equip_name=equip_name,
+                treasure_name=treasure_name,
                 is_guest=label_y < 320,
             )
         )
@@ -378,11 +423,11 @@ def entry_matches(entry: SupportEntry, cand: SupportCandidate) -> bool:
         if not name_match(entry.servant_name or entry.servant_text, cand.servant):
             return False
 
-    if cand.equip_ids:
-        if not set(cand.equip_ids) & set(entry.equip_ids):
+    if cand.treasure_ids:
+        if not set(cand.treasure_ids) & set(entry.treasure_ids):
             return False
-    elif cand.equip:
-        if not name_match(entry.equip_name or entry.equip_text, cand.equip):
+    elif cand.treasure:
+        if not name_match(entry.treasure_name or entry.treasure_text, cand.treasure):
             return False
 
     if cand.class_name is not None:
@@ -441,16 +486,35 @@ def load_servant_vocabulary(path: "str | None" = None) -> NameVocabulary:
     return NameVocabulary({str(k): str(v) for k, v in data.items()})
 
 
-def load_equip_vocabulary(path: "str | None" = None) -> NameVocabulary:
-    """CE 词表（中文名 → CE 标识集合）。
+def load_treasure_vocabulary(path: "str | None" = None) -> NameVocabulary:
+    """宝具名表（中文名 → 宝具标识集合）。
 
-    默认读 `assets/resource/base/equip_names_cn.json`（3403 条 = 标准礼装 2709
-    + 通关宝具 694）。通关宝具没有稳定 CE ID，键用 `td:<日文名>`。
+    默认读 `assets/resource/base/treasure_names_cn.json`（694 条），
+    来源是 chaldea `mappingData.*.json` 的 `td_names`（Treasure Device 多语言映射）。
+
+    助战条目「宝具」行显示的就是这些名字——实机 OCR 读到的三个样本
+    （山脉震撼明星之薪 / 承继宿愿希望之剑 / 永世隔绝的理想乡）**全部**在表里。
+
+    ⚠ 宝具**没有稳定的游戏内 ID**，键用 `td:<日文名>`。
     """
     import json  # noqa: PLC0415
     from pathlib import Path  # noqa: PLC0415
 
-    target = Path(path) if path else Path(_resource_base()) / "equip_names_cn.json"
+    target = Path(path) if path else Path(_resource_base()) / "treasure_names_cn.json"
+    data = json.loads(target.read_text(encoding="utf-8"))
+    return NameVocabulary({str(k): str(v) for k, v in data.items()})
+
+
+def load_ce_vocabulary(path: "str | None" = None) -> NameVocabulary:
+    """普通礼装 CE 词表（2709 条）。
+
+    ⚠ **助战条目上不显示普通礼装**，这张表是给编队页用的。
+    助战选择请用 `load_treasure_vocabulary`。
+    """
+    import json  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    target = Path(path) if path else Path(_resource_base()) / "ce_names_cn.json"
     data = json.loads(target.read_text(encoding="utf-8"))
     return NameVocabulary({str(k): str(v) for k, v in data.items()})
 
@@ -463,8 +527,9 @@ __all__ = [
     "edit_distance",
     "entry_matches",
     "find_label_rows",
-    "load_equip_vocabulary",
+    "load_ce_vocabulary",
     "load_servant_vocabulary",
+    "load_treasure_vocabulary",
     "name_match",
     "normalize_name",
     "pick_support",

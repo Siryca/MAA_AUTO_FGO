@@ -908,15 +908,44 @@ class TestSupportSelect(unittest.TestCase):
         # 纠错：OCR 把 ▲ 读成「人」
         self.assertEqual(vocab.resolve("梅林等级5人"), ("500800",))
 
-    def test_equip_vocabulary_covers_treasure_ce(self):
-        """通关宝具（没有稳定 CE ID）也要在词表里。"""
-        from agent.flow.support_select import load_equip_vocabulary
+    def test_treasure_vocabulary_covers_real_names(self):
+        """助战「宝具」行显示的名字要在宝具词表里（不是普通礼装表）。"""
+        from agent.flow.support_select import load_treasure_vocabulary
 
-        vocab = load_equip_vocabulary()
+        vocab = load_treasure_vocabulary()
         self.assertTrue(vocab.resolve("山脉震撼明星之薪 等级5"))
         self.assertTrue(vocab.resolve("永世隔绝的理想乡 等级5"))
 
-    def test_unknown_name_not_resolved(self):
+    def test_prefix_match_strips_trailing_noise(self):
+        """实机 OCR 的尾部噪声（等级5福 / 等级5101）要被词表前缀匹配截掉。
+
+        实测：只靠「剥固定噪声字符集」不够——「福」这种字符没法预枚举，
+        改成「OCR 文本 = 真名 + 尾巴噪声」时取最长的词表名前缀。
+        """
+        from agent.flow.support_select import load_treasure_vocabulary
+
+        vocab = load_treasure_vocabulary()
+        self.assertEqual(
+            vocab.resolve_name("永世隔绝的理想乡等级5福"), "永世隔绝的理想乡"
+        )
+        self.assertEqual(
+            vocab.resolve_name("承继宿愿希望之剑等级5101"), "承继宿愿希望之剑"
+        )
+
+    def test_short_name_does_not_swallow_longer(self):
+        """两字名不做前缀匹配，否则「梅林塔尔」会被当成「梅林」。"""
+        from agent.flow.support_select import load_servant_vocabulary
+
+        vocab = load_servant_vocabulary()
+        self.assertNotEqual(vocab.resolve_name("梅林塔尔"), "梅林")
+
+    def test_ocr_reads_full_name_with_japanese_dot(self):
+        """实机 OCR 把「·」读成日文中点「・」，规范化后仍要能命中。"""
+        from agent.flow.support_select import load_servant_vocabulary
+
+        vocab = load_servant_vocabulary()
+        self.assertEqual(set(vocab.resolve("阿尔托莉雅・卡斯特")), {"504500", "704700"})
+
         """词表里没有的名字解析不出来（宁可漏选不能选错）。"""
         from agent.flow.support_select import load_servant_vocabulary
 
@@ -925,33 +954,33 @@ class TestSupportSelect(unittest.TestCase):
 
     # ---- 匹配 ----
 
-    def _entries(self, servant_text, equip_text, guest_servant="梅林",
-                 guest_equip="永世隔绝的理想乡 等级5"):
+    def _entries(self, servant_text, treasure_text, guest_servant="梅林",
+                 guest_treasure="永世隔绝的理想乡 等级5"):
         """两条条目：y=285 是客将从者，y=483 是好友。"""
         from agent.flow.support_select import (
             SupportEntry,
-            load_equip_vocabulary,
+            load_treasure_vocabulary,
             load_servant_vocabulary,
         )
 
         sv = load_servant_vocabulary()
-        ev = load_equip_vocabulary()
+        tv = load_treasure_vocabulary()
 
-        def make(y, st, et, guest):
+        def make(y, st, tt, guest):
             return SupportEntry(
                 row_y=y,
                 servant_text=st,
-                equip_text=et,
+                treasure_text=tt,
                 servant_ids=sv.resolve(st),
-                equip_ids=ev.resolve(et),
+                treasure_ids=tv.resolve(tt),
                 servant_name=sv.resolve_name(st) or "",
-                equip_name=ev.resolve_name(et) or "",
+                treasure_name=tv.resolve_name(tt) or "",
                 is_guest=guest,
             )
 
         return [
-            make(285, guest_servant, guest_equip, True),
-            make(483, servant_text, equip_text, False),
+            make(285, guest_servant, guest_treasure, True),
+            make(483, servant_text, treasure_text, False),
         ]
 
     def test_candidate_chain_prefers_strict_match(self):
@@ -961,7 +990,7 @@ class TestSupportSelect(unittest.TestCase):
         entries = self._entries("阿尔托莉雅·卡斯特", "承继宿愿希望之剑 等级5")
         cands = [
             SupportCandidate(servant="伊什塔尔"),
-            SupportCandidate(servant="阿尔托莉雅·卡斯特", equip="承继宿愿希望之剑"),
+            SupportCandidate(servant="阿尔托莉雅·卡斯特", treasure="承继宿愿希望之剑"),
         ]
         picked = pick_support(entries, cands)
         self.assertIsNotNone(picked)
