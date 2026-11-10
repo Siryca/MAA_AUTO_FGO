@@ -50,10 +50,17 @@ class FormationServants:
 
     def describe(self) -> str:
         parts = []
-        for slot in (1, 2, 3):
+        # 识别了几格就报几格（默认 1..3；传了 6 格时全都报出来）
+        for slot in sorted(self.servants) or [1, 2, 3]:
             sid = self.servants.get(slot)
             parts.append(f"slot{slot}={sid or '?'}")
-        return " ".join(parts)
+        unidentified = [
+            i + 1 for i, _ in enumerate(self.slots) if (i + 1) not in self.servants
+        ]
+        text = " ".join(parts)
+        if unidentified:
+            text += f"（第 {'/'.join(str(i) for i in unidentified)} 格未识别）"
+        return text
 
 
 def identify_formation(
@@ -65,6 +72,7 @@ def identify_formation(
     *,
     sleep: Sleeper = _noop_sleep,
     slots_to_identify: tuple[int, ...] = (1, 2, 3),
+    templates: Any = None,
 ) -> FormationServants:
     """识别编队页，返回出战从者映射。
 
@@ -72,8 +80,19 @@ def identify_formation(
     - index：ServantIndex（职阶/星数候选约束）
     - image_root：图片资源根（read_slots 用）
     - slots_to_identify：要识别的出战位（默认 1..3）
+    - templates：**TemplateLibrary**，用来判「现在还在不在编队页」。
+      不传就从 image_root 推一个（`<resource>/base/templates.json`）。
+      这个判据是安全属性：详情页没打开时绝不能点左上角（会退回或弹取消编队框）。
     """
     from agent.vision.formation import read_slots  # noqa: PLC0415
+
+    if templates is None:
+        from pathlib import Path as _Path  # noqa: PLC0415
+
+        resource = _Path(image_root).parent.parent
+        from agent.vision.matcher import TemplateLibrary  # noqa: PLC0415
+
+        templates = TemplateLibrary(resource / "base" / "templates.json", resource)
 
     frame = screencap()
     slots = read_slots(frame, image_root)
@@ -85,7 +104,7 @@ def identify_formation(
         info = slots[slot - 1]
         candidates = [str(x) for x in index.candidates(info.class_name, info.rarity)]
         sid = _identify_slot(
-            info, candidates, screencap, click, library, sleep
+            info, candidates, screencap, click, library, sleep, templates
         )
         if sid is not None:
             servants[slot] = sid
@@ -100,8 +119,24 @@ def _identify_slot(
     click: Click,
     library: Any,
     sleep: Sleeper,
+    templates: Any,
 ) -> str | None:
-    """识别单个格子：点进详情页 → 立绘匹配 → 返回。失败返回 None。"""
+    """识别单个格子：点进详情页 → 立绘匹配 → 返回。失败返回 None。
+
+    ⚠ **必须校验「详情页到底打开了没有」**（2026-11-10 实机踩到，很危险）：
+
+    编队页左上角 (15,36) 是「◀ 返回/关闭」——
+    - 在**队伍确认页**点它 = 退回助战选择页（页面点飞）；
+    - 在**队伍编制页**点它 = 弹「取消队伍编制，恢复成变更前的状态？」（再点决定就废队伍）。
+
+    原来这里是盲点的：点格子 → 假设进了详情页 → 点 (15,36) 返回。
+    一旦详情页没打开，那一击就把页面点飞或弹出危险确认框。
+
+    现在：点格子后先判**是否还在编队页**（右下角「开始任务」还在 = 没进详情页）。
+    还在 → **不点任何东西**，该格记 None，直接跳过。
+    """
+    from agent.vision.support_slot import is_formation_page  # noqa: PLC0415
+
     x, y, w, h = info.box
     click_point = (x + w // 2, y + h // 2 + SLOT_CLICK_DY)
 
@@ -111,13 +146,24 @@ def _identify_slot(
         frame = screencap()
         if frame is None:
             continue
+
+        if is_formation_page(frame, templates):
+            # 还在编队页 → 详情页没打开。**绝不能点左上角**，那会退回/弹确认框。
+            click(*click_point)  # 再试一次同一个格子
+            sleep(_WAIT_ENTER_DETAIL)
+            frame = screencap()
+            if frame is None or is_formation_page(frame, templates):
+                return None
+
         hit = library.identify_detail_panel(frame, candidate_ids=candidates)
         if hit is not None and hit.accepted:
             click(*DETAIL_CLOSE)
             sleep(_WAIT_BACK_FORMATION)
             return hit.servant_id
 
-    # 失败也要返回编队页（可能卡在详情页）
-    click(*DETAIL_CLOSE)
-    sleep(_WAIT_BACK_FORMATION)
+    # 识别失败：只在**确实不在编队页**时才点关闭返回（否则会把页面点飞）
+    frame = screencap()
+    if frame is not None and not is_formation_page(frame, templates):
+        click(*DETAIL_CLOSE)
+        sleep(_WAIT_BACK_FORMATION)
     return None

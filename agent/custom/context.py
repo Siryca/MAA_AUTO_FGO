@@ -1,12 +1,18 @@
 """Custom Action 的进程级上下文：重依赖缓存 + 出战从者映射单例。
 
 MaaFW 的 Custom Action 每次触发都会 new 一个实例（run 里拿不到上次的状态），
-所以跨节点共享的数据必须走进程级单例。这里缓存两类：
+所以跨节点共享的数据必须走进程级单例。这里缓存三类：
 
-1. 重依赖（构建慢）：ServantLibrary（立绘库，1566 张）、ServantIndex（从者索引）、
-   SkillConfigStore（技能配置）——每次 auto_battle 都要用，构建一次缓存；
-2. 出战从者映射（servant_map）：由 identify_formation 节点识别后写入，
-   auto_battle 节点读取。识别不到的从者不在表里，战斗引擎回退默认全开。
+1. **TemplateLibrary**（模板库，`get_templates`）——页面识别、按钮定位、OCR 行定位都用它；
+2. **ServantLibrary**（立绘库，1566 张，`get_library`）——只有编队识别进详情页匹配立绘时用；
+3. ServantIndex / SkillConfigStore（从者索引、技能配置）。
+
+⚠ **这两个库类型不同、不能混用**（2026-11-10 实机踩到）：
+`get_library()` 返回的是 `ServantLibrary`，它**没有** `match()`。
+之前 `ensure_home` / `select_support` / `auto_battle` 都拿 `get_library()` 当模板库用，
+一上实机就 `AttributeError: 'ServantLibrary' object has no attribute 'match'`——
+也就是说这条 pipeline 从来没真正跑通过（以前只跑过 tools/ 里自建模板库的脚本）。
+现在模板匹配一律用 `get_templates()`。
 
 注意：servant_map 是「本场战斗」的临时状态，任务开始时应 clear，避免跨场串用。
 """
@@ -18,6 +24,7 @@ from pathlib import Path
 from agent.infra.paths import paths as _get_paths
 
 _library = None
+_templates = None
 _index = None
 _skill_config = None
 _servant_map: dict[int, str] = {}
@@ -28,8 +35,28 @@ def _chaldea_dir() -> Path:
     return Path("G:/FGO_Auto/chaldea/userdata/game")
 
 
+def get_templates():
+    """TemplateLibrary 单例（模板匹配 / 页面识别 / OCR 行定位）。
+
+    这才是「模板库」——`match()` / `match_all()` 在这里。
+    """
+    global _templates
+    if _templates is None:
+        from agent.vision.matcher import TemplateLibrary  # noqa: PLC0415
+
+        app = _get_paths()
+        _templates = TemplateLibrary(
+            app.resource / "base" / "templates.json", app.resource
+        )
+    return _templates
+
+
 def get_library():
-    """ServantLibrary 单例（立绘库，构建慢，缓存）。"""
+    """ServantLibrary 单例（立绘库，构建慢，缓存）。
+
+    ⚠ 这是**立绘**库，只有编队识别（点进详情页匹配从者立绘）用它。
+    做模板匹配请用 `get_templates()`。
+    """
     global _library
     if _library is None:
         from agent.vision.servant import ServantLibrary  # noqa: PLC0415

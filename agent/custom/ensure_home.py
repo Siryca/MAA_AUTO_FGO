@@ -35,7 +35,7 @@ class EnsureHomeAction(CustomAction):
 
         try:
             screencap, click = context.controller_adapters(context_)
-            library = context.get_library()
+            library = context.get_templates()
 
             from agent.flow.ensure_home import build_ensure_home  # noqa: PLC0415
 

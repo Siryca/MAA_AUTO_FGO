@@ -37,8 +37,6 @@ pipeline 用法：
 
 from __future__ import annotations
 
-import json
-
 from maa.context import Context
 from maa.custom_action import CustomAction
 
@@ -75,7 +73,7 @@ class SelectSupportAction(CustomAction):
 
         try:
             screencap, click = context.controller_adapters(context_)
-            library = context.get_library()
+            library = context.get_templates()
             index = context.get_index()
 
             from agent.flow.support_select import (  # noqa: PLC0415
@@ -182,16 +180,13 @@ def _parse_candidates(param: str) -> list[SupportCandidate]:
             {"source": "guest"}
         ]}
     """
+    from agent.custom.params import parse_param  # noqa: PLC0415
     from agent.flow.support_select import SupportCandidate  # noqa: PLC0415
 
-    if not param:
+    data = parse_param(param)
+    if not data:
         return []
-    try:
-        data = json.loads(param)
-    except (json.JSONDecodeError, TypeError):
-        log.warning("候选参数不是合法 JSON：%r", param)
-        return []
-    raw = data.get("candidates") if isinstance(data, dict) else data
+    raw = data.get("candidates")
     if not isinstance(raw, list):
         return []
 

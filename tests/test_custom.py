@@ -46,3 +46,103 @@ class TestAutoBattleParam(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLibraryAccessors(unittest.TestCase):
+    """两个库不能混用（2026-11-10 实机踩到的生产级 bug）。
+
+    `get_library()` 是**立绘库**（ServantLibrary），没有 `match()`；
+    `get_templates()` 才是模板库（TemplateLibrary）。
+    之前 ensure_home / select_support / auto_battle 全拿 get_library() 当模板库用，
+    一上实机就 AttributeError —— 这条 pipeline 从来没真正跑通过。
+    """
+
+    def test_templates_has_match(self):
+        from agent.custom import context
+
+        lib = context.get_templates()
+        self.assertTrue(hasattr(lib, "match"), "get_templates() 必须返回模板库")
+        self.assertTrue(hasattr(lib, "match_all"), "模板库要有 match_all（一屏多命中）")
+
+    def test_library_is_not_template_library(self):
+        """立绘库不该被当成模板库用——它没有 match。"""
+        from agent.custom import context
+        from agent.vision.servant import ServantLibrary
+
+        lib = context.get_library()
+        self.assertIsInstance(lib, ServantLibrary)
+        self.assertFalse(hasattr(lib, "match"), "ServantLibrary 不该有 match，否则本测试失去意义")
+
+    def test_template_matching_actions_use_get_templates(self):
+        """静态守卫：做模板匹配的 Custom Action 必须调 get_templates()。"""
+        import re
+
+        root = ROOT / "agent" / "custom"
+        # 这三个动作用模板库（页面识别/按钮定位/OCR 行定位）
+        for name in ("ensure_home.py", "select_support.py", "auto_battle.py"):
+            src = (root / name).read_text(encoding="utf-8")
+            self.assertIn("context.get_templates()", src, f"{name} 应使用 get_templates()")
+            self.assertNotIn(
+                "context.get_library()", src,
+                f"{name} 不该用 get_library()（那是立绘库，没有 match）",
+            )
+
+    def test_identify_formation_uses_servant_library(self):
+        """反例：编队识别要的是**立绘**库，不能改成模板库。"""
+        src = (ROOT / "agent" / "custom" / "identify_formation.py").read_text(encoding="utf-8")
+        self.assertIn("context.get_library()", src)
+
+
+class TestCustomParamParsing(unittest.TestCase):
+    """`custom_action_param` 必须是 JSON 对象（2026-11-10 实机踩到）。
+
+    写成 JSON 字符串时框架会再编码一次 → Python 侧 `json.loads` 拿到字符串，
+    于是 auto_battle 崩 `'str' object has no attribute 'get'`、
+    select_support 静默退回「任意一条」、identify_formation 退回默认 3 格。
+    """
+
+    def test_none_and_empty(self):
+        from agent.custom.params import parse_param
+
+        self.assertEqual(parse_param(None), {})
+        self.assertEqual(parse_param(""), {})
+        self.assertEqual(parse_param("   "), {})
+
+    def test_dict_passthrough(self):
+        from agent.custom.params import parse_param
+
+        self.assertEqual(parse_param({"max_turns": 40}), {"max_turns": 40})
+
+    def test_json_string_is_tolerated(self):
+        """别人写成字符串也不能崩——兼容一次。"""
+        from agent.custom.params import parse_param
+
+        self.assertEqual(parse_param('{"max_turns": 40}'), {"max_turns": 40})
+
+    def test_double_encoded_string_is_tolerated(self):
+        """框架双重编码的形态（字符串里套字符串）。"""
+        import json
+
+        from agent.custom.params import parse_param
+
+        double = json.dumps('{"max_turns": 40}')  # '"{\"max_turns\": 40}"'
+        self.assertEqual(parse_param(double), {"max_turns": 40})
+
+    def test_garbage_returns_empty(self):
+        from agent.custom.params import parse_param
+
+        self.assertEqual(parse_param("not json"), {})
+        self.assertEqual(parse_param("[1,2,3]"), {})
+        self.assertEqual(parse_param(123), {})
+
+    def test_max_turns_and_slots(self):
+        from agent.custom.auto_battle import _parse_max_turns
+        from agent.custom.identify_formation import _parse_slots
+
+        self.assertEqual(_parse_max_turns({"max_turns": 12}), 12)
+        self.assertEqual(_parse_max_turns('{"max_turns": 12}'), 12)
+        self.assertEqual(_parse_max_turns(None), 40)  # 默认
+        self.assertEqual(_parse_slots({"slots": [1, 2, 3, 4, 5, 6]}), (1, 2, 3, 4, 5, 6))
+        self.assertEqual(_parse_slots('{"slots": [4,5]}'), (4, 5))
+        self.assertEqual(_parse_slots(None), (1, 2, 3))  # 默认
+        self.assertEqual(_parse_slots({"slots": [0, 7, 2]}), (2,))  # 越界忽略

@@ -49,6 +49,12 @@ ROI_CLEAR_CACHE = (0, 540, 240, 90)
 
 #: 公告/弹窗右上角的关闭按钮
 TPL_CLOSE = "login/公告关闭.png"
+#: 网页活动弹窗（游玩指引/最新情报）右上角的「×」——**另一个视觉变体**
+#:
+#: ⚠ 「×」有两个变体，公告那个模板在网页弹窗上只有 0.8527（低于 0.9），
+#: 实机归位会卡在这个弹窗上 45 步、整条主线失败。
+#: 两个模板各自 0.9，靠「任选其一命中」覆盖——不要靠调低阈值兼容变体。
+TPL_CLOSE_WEB = "login/弹窗关闭_网页.png"
 ROI_CLOSE = (1180, 0, 100, 80)
 
 #: 左上角「戻る」按钮（FGO 中文版在**关卡列表类**页面显示日文返回）
@@ -94,7 +100,7 @@ class EnsureHome:
         click: Callable[[int, int], bool],
         library: TemplateLibrary,
         sleep: Callable[[float], None] | None = None,
-        max_steps: int = 30,
+        max_steps: int = 45,
         step_wait_s: float = 1.5,
     ) -> None:
         self._screencap = screencap
@@ -121,10 +127,12 @@ class EnsureHome:
         if self._hit(frame, TPL_MAIN_UI, ROI_MAIN_UI).matched:
             return "done", None
 
-        # 2) 弹窗关闭（公告/回归奖励/补偿……内容天天变，× 按钮固定）
-        close = self._hit(frame, TPL_CLOSE, ROI_CLOSE)
-        if close.matched:
-            return "close_popup", close.center
+        # 2) 弹窗关闭（公告/回归奖励/补偿/网页活动……内容天天变，× 按钮固定）
+        #    两个视觉变体都要试：公告弹窗 / 网页活动弹窗
+        for tag, tpl in (("close_popup", TPL_CLOSE), ("close_web_popup", TPL_CLOSE_WEB)):
+            close = self._hit(frame, tpl, ROI_CLOSE)
+            if close.matched:
+                return tag, close.center
 
         # 3) 冷启动第一页：从者信息页
         splash = self._hit(frame, TPL_SPLASH, ROI_SPLASH)
@@ -156,6 +164,8 @@ class EnsureHome:
     def run(self) -> EnsureHomeResult:
         """执行归位，直到回到主界面。"""
         trace: list[str] = []
+        # 45 步 × 1.5s ≈ 67s：冷启动的白加载页就要 ≈20~25s（实测抓帧），
+        # 加上「蓝色从者信息页 → 标题页 → 公告」三次点击的等待，30 步只剩几秒余量，太紧。
         for step in range(1, self._max_steps + 1):
             frame = self._screencap()
             if frame is None:

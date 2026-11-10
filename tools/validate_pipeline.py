@@ -470,6 +470,25 @@ def validate(
                     issues.append(
                         Issue("error", where, f"custom_action {custom_action!r} 未在 agent/custom 中注册")
                     )
+                # custom_action_param 必须是 JSON 对象，不能是字符串。
+                #
+                # 实机踩过（2026-11-10）：写成 JSON 字符串时框架会再编码一次，
+                # Python 侧 json.loads 拿到的是**字符串**而不是字典 ——
+                # auto_battle 崩 'str' object has no attribute 'get'，
+                # select_support 静默退回「任意一条」，identify_formation 退回默认 3 格。
+                # 三种表现同一个根因，只能靠静态校验兜住。
+                raw_param = param.get("custom_action_param")
+                if isinstance(raw_param, str):
+                    issues.append(
+                        Issue(
+                            "error",
+                            where,
+                            f"custom_action_param 写成了字符串（{raw_param[:40]!r}...）。"
+                            f"必须是 **JSON 对象**，例如 "
+                            f'{{"custom_action_param": {{"max_turns": 40}}}}。'
+                            f"写成字符串会被框架双重编码，Python 侧 json.loads 拿到字符串。",
+                        )
+                    )
 
             recognition = node.get("recognition")
             if isinstance(recognition, dict) and recognition.get("type") == "Custom":

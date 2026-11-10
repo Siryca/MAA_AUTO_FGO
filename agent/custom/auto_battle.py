@@ -8,14 +8,12 @@ pipeline 用法（节点 recognition 识别战斗画面，action 触发本动作
       "type": "Custom",
       "param": {
         "custom_action": "auto_battle",
-        "custom_action_param": "{\"max_turns\": 40}"
+        "custom_action_param": {"max_turns": 40}
       }
     }
 """
 
 from __future__ import annotations
-
-import json
 
 from maa.context import Context
 from maa.custom_action import CustomAction
@@ -36,7 +34,7 @@ class AutoBattleAction(CustomAction):
 
         try:
             screencap, click = context.controller_adapters(context_)
-            library = context.get_library()
+            library = context.get_templates()
             skill_config = context.get_skill_config()
             servant_map = context.get_servant_map()
 
@@ -69,12 +67,15 @@ class AutoBattleAction(CustomAction):
             return False
 
 
-def _parse_max_turns(param: str) -> int:
-    """从 custom_action_param 解析 max_turns，解析失败用默认值。"""
-    if not param:
-        return _DEFAULT_MAX_TURNS
+def _parse_max_turns(param) -> int:
+    """从 custom_action_param 解析 max_turns，解析失败用默认值。
+
+    ⚠ 参数在 pipeline 里必须写成 **JSON 对象**；写成字符串会被框架双重编码，
+    这里靠 `parse_param` 兼容（见 agent/custom/params.py）。
+    """
+    from agent.custom.params import parse_param  # noqa: PLC0415
+
     try:
-        data = json.loads(param)
-        return int(data.get("max_turns", _DEFAULT_MAX_TURNS))
-    except (json.JSONDecodeError, ValueError, TypeError):
+        return int(parse_param(param).get("max_turns", _DEFAULT_MAX_TURNS))
+    except (ValueError, TypeError):
         return _DEFAULT_MAX_TURNS

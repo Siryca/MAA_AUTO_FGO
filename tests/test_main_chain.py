@@ -205,6 +205,16 @@ class TestEnsureHome(unittest.TestCase):
         self.assertEqual(len(clicked), 1)
         self.assertTrue(any("close_popup" in line for line in result.trace))
 
+    def test_web_popup_variant_is_closed(self):
+        """网页活动弹窗的「×」是**另一个变体**，也要能关（实机曾卡在这里 45 步）。"""
+        nav, clicked, _ = self._nav(
+            [_FakeFrame(close_web=True), _FakeFrame(main_ui=True)]
+        )
+        result = nav.run()
+        self.assertTrue(result.ok)
+        self.assertEqual(len(clicked), 1)
+        self.assertTrue(any("close_web_popup" in line for line in result.trace))
+
     def test_unknown_frame_does_not_click(self):
         """认不出的画面**不点**（fail-closed）。"""
         nav, clicked, sleeps = self._nav([_FakeFrame(), _FakeFrame(main_ui=True)])
@@ -243,6 +253,7 @@ class _FakeFrame:
         splash=False,
         back=False,
         back_zh=False,
+        close_web=False,
     ):
         self.main_ui = main_ui
         self.title = title
@@ -250,6 +261,7 @@ class _FakeFrame:
         self.splash = splash
         self.back = back
         self.back_zh = back_zh
+        self.close_web = close_web
 
 
 class _FakeHit:
@@ -271,6 +283,8 @@ class _FakeLibrary:
             return _FakeHit(bool(getattr(frame, "title", False)))
         if tpl == eh.TPL_CLOSE:
             return _FakeHit(bool(getattr(frame, "close", False)))
+        if tpl == eh.TPL_CLOSE_WEB:
+            return _FakeHit(bool(getattr(frame, "close_web", False)))
         if tpl == eh.TPL_SPLASH:
             return _FakeHit(bool(getattr(frame, "splash", False)))
         if tpl == eh.TPL_CLEAR_CACHE:

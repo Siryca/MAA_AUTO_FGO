@@ -174,3 +174,49 @@ class TestLoginTemplates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@needs_cv2
+class TestPopupCloseVariants(unittest.TestCase):
+    """「×」按钮的两个视觉变体各有一个模板（2026-11-10 实机踩到）。
+
+    公告弹窗的 × 模板在网页活动弹窗上只有 0.8527（< 0.9）→ 归位卡死。
+    正确做法是**补第二个变体的模板**，不是调低阈值。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from agent.vision.matcher import TemplateLibrary
+
+        cls.lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+
+    def _frame(self, *parts):
+        from agent.infra.imaging import load_image
+
+        return load_image(str(CAPTURES.joinpath(*parts)))
+
+    def test_both_variants_hit_their_own_popup(self):
+        cases = [
+            ("login/公告关闭.png", ("login/01_announcement.png",)),
+            ("login/弹窗关闭_网页.png", ("login/04_web_popup.png",)),
+        ]
+        for tpl, (frame_name,) in cases:
+            frame = self._frame(*frame_name.split("/"))
+            score = self.lib.match(frame, tpl, roi=(1180, 0, 100, 80)).score
+            self.assertGreaterEqual(score, 0.9, f"{tpl} 应命中 {frame_name}（实测 {score:.4f}）")
+
+    def test_variants_do_not_cross_hit(self):
+        """两个变体互不命中——说明它们确实是两个模板，不是同一个。"""
+        ann = self._frame("login", "01_announcement.png")
+        web = self._frame("login", "04_web_popup.png")
+        a = self.lib.match(web, "login/公告关闭.png", roi=(1180, 0, 100, 80)).score
+        w = self.lib.match(ann, "login/弹窗关闭_网页.png", roi=(1180, 0, 100, 80)).score
+        self.assertLess(a, 0.9, f"公告 × 模板不该命中网页弹窗（实测 {a:.4f}）")
+        self.assertLess(w, 0.9, f"网页 × 模板不该命中公告弹窗（实测 {w:.4f}）")
+
+    def test_web_variant_negative_samples(self):
+        for name in ("enter-quest/04_home.png", "support/04_formation.png",
+                     "return-home/02_exp.png", "20261108-200224/battle_skill.png"):
+            frame = self._frame(*name.split("/"))
+            score = self.lib.match(frame, "login/弹窗关闭_网页.png", roi=(1180, 0, 100, 80)).score
+            self.assertLess(score, 0.7, f"{name} 不该命中网页 × 模板（实测 {score:.4f}）")

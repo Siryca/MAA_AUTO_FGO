@@ -1,6 +1,6 @@
 {
   "战斗-识别出战从者": {
-    "doc": "编队确认页：识别前 3 个出战位从者（点进详情页立绘匹配），结果写入进程级单例，供后续 auto_battle 查技能顺序配置。识别不到的格子记空（fail-closed），该位回退默认全开。执行期间画面会经历「编队页→详情页→编队页」，完成后仍停在编队确认页。",
+    "doc": "编队确认页：识别**全部 6 格**出战从者（点进详情页立绘匹配），结果写入进程级单例，供后续 auto_battle 查技能顺序配置。识别不到的格子记空（fail-closed），该位回退默认全开。执行期间画面会经历「编队页→详情页→编队页」×6，完成后仍停在编队确认页。⚠ 战斗引擎只用到前 3 位（在场从者），但「确认这一队到底是谁」要看全 6 格——所以这里传 slots=[1..6]，由 identify_formation 的参数决定识别几格。",
     "recognition": {
       "type": "TemplateMatch",
       "param": {
@@ -17,7 +17,17 @@
     "action": {
       "type": "Custom",
       "param": {
-        "custom_action": "identify_formation"
+        "custom_action": "identify_formation",
+        "custom_action_param": {
+          "slots": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        }
       }
     },
     "next": [
@@ -67,7 +77,9 @@
       "type": "Custom",
       "param": {
         "custom_action": "auto_battle",
-        "custom_action_param": "{\"max_turns\": 40}"
+        "custom_action_param": {
+          "max_turns": 40
+        }
       }
     },
     "next": [
@@ -116,7 +128,19 @@
       "type": "Custom",
       "param": {
         "custom_action": "select_support",
-        "custom_action_param": "{\"candidates\": [{\"class_name\": \"Caster\"}, {\"source\": \"guest\"}, {\"source\": \"any\"}]}"
+        "custom_action_param": {
+          "candidates": [
+            {
+              "class_name": "Caster"
+            },
+            {
+              "source": "guest"
+            },
+            {
+              "source": "any"
+            }
+          ]
+        }
       }
     },
     "post_delay": 1200,
