@@ -3,7 +3,7 @@
   "name": "MAA_AUTO_FGO",
   "description": "FGO 全自动助手：自动推主线、清日常。要求游戏画面为横屏 16:9，推荐分辨率 1280 x 720。",
   "version": "0.1.0",
-  "license": "LGPL-3.0",
+  "license": "AGPL-3.0",
   "controller": [
     {
       "name": "安卓设备",

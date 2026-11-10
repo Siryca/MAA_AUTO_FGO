@@ -11,5 +11,5 @@
    + `python tools/validate_pipeline.py --strict`
 2. **发布**：`python tools/build_exe.py` 产出 Agent/exe（见 `docs/06`）
 
-许可证（`LICENSE`）尚未确定：模板给的是 MIT，而 `interface.json` 声明 LGPL-3.0，
-两者冲突，需作者拍板后再补。
+许可证已确定：**AGPL-3.0**（见 `LICENSE` 与 `THIRD_PARTY.md`）。
+模板自带的 MIT LICENSE 未被采纳，原因见 `THIRD_PARTY.md` 第一节。
