@@ -299,6 +299,35 @@ def validate(
                     Issue("error", pack, f"节点 {name!r} 在 base 中不存在，覆盖会静默失效")
                 )
 
+    # interface.json 的任务入口必须在 pipeline 里存在。
+    #
+    # 实测踩过：interface.json 里写 entry="主线调度" / "日常调度"，
+    # 但 pipeline 里根本没有这两个节点——点任务直接报 entry not found，
+    # 而 validate_pipeline 全绿（它当时只管「节点之间引用的完整性」，管不到入口）。
+    # 入口缺失是**运行时才炸**的洞，静态校验必须兜住。
+    interface_file = ROOT / "interface.json"
+    if interface_file.is_file():
+        try:
+            interface = json.loads(interface_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            issues.append(Issue("error", str(interface_file), f"JSON 解析失败: {exc}"))
+            interface = {}
+        for task in interface.get("task", []) or []:
+            if not isinstance(task, dict):
+                continue
+            entry = task.get("entry")
+            if not entry:
+                continue
+            if entry not in all_names:
+                issues.append(
+                    Issue(
+                        "error",
+                        str(interface_file),
+                        f"任务 {task.get('name')!r} 的 entry {entry!r} 在 pipeline 里不存在"
+                        f"——点这个任务会直接报 entry not found。",
+                    )
+                )
+
     actions, recognitions = scan_registered_actions(custom_dir or ROOT / "agent" / "custom")
 
     forbidden: set[str] = set()
@@ -363,6 +392,37 @@ def validate(
                             f"Python matcher 只认清单里的值，两条路径会表现不同。",
                         )
                     )
+
+    # 白字掩码模板必须显式指定 method。
+    #
+    # 实机踩过（2026-11-10）：白字模板（white_mask=true）如果 method 走默认的 auto，
+    # 会落到 CCORR_NORMED——它被画面里的**其它白块**拉满，负样本也能到 0.9994，
+    # 等于完全没有判别力。后果是实机在助战页反复点「点击屏幕」，把助战位的从者点掉了。
+    #
+    # matcher 的注释里本来就写着「白字模板要换成 CCOEFF_NORMED」，是清单漏了。
+    # 这里把它钉死：白字模板只允许 ccoeff / sqdiff。
+    manifest_path = templates_file or resource_root / "base" / "templates.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8")).get("templates", {})
+        except json.JSONDecodeError:
+            manifest = {}
+        for name, meta in manifest.items():
+            if not isinstance(meta, dict) or not meta.get("white_mask"):
+                continue
+            method = str(meta.get("method") or "auto")
+            if method in ("ccoeff", "sqdiff"):
+                continue
+            issues.append(
+                Issue(
+                    "error",
+                    str(manifest_path),
+                    f"模板 {name!r} 是白字掩码（white_mask=true）但 method={method!r}。"
+                    f"白字掩码必须显式写 method=ccoeff（先减均值再算相关）——"
+                    f"默认的 auto 在有掩码时走 CCORR_NORMED，会被画面里的其它白块拉满，"
+                    f"实测负样本也能到 0.9994，等于没有判别力。",
+                )
+            )
 
     for pack, nodes in by_pack.items():
         for name, node in nodes.items():

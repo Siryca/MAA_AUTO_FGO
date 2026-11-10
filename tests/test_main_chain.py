@@ -1,0 +1,333 @@
+"""主线闭环的接线测试（ADR-017）。
+
+**这次修的是什么**
+
+实机跑之前先做静态审计，发现三件事：
+
+1. `interface.json` 里「自动推主线」和「清日常」的 `entry`
+   （`主线调度` / `日常调度`）**在 pipeline 里根本不存在**——点任务直接
+   `entry not found`。
+2. 主线链路上有**四处 `next` 是空的**，走到那里链就断了：
+   `进入迦勒底之门-已到达` / `日常-每日任务-已进入` /
+   `日常-选中级关卡-点中级`（指回了上一页）/ `助战-选择`。
+3. 日常链路的三个子流程（友情十连 / 礼物盒 / 种树）也是 `next: []`，
+   而且没有「子任务之间复位回主界面」的环节。
+
+这些都是**运行时才炸**的洞——不点任务根本发现不了。
+所以这里用静态测试把「入口存在 + 链路连通 + 终点回到主界面」钉死。
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+PIPELINE_DIR = ROOT / "assets/resource/base/pipeline"
+INTERFACE = ROOT / "interface.json"
+
+
+def _load_nodes() -> dict[str, dict]:
+    nodes: dict[str, dict] = {}
+    for path in sorted(PIPELINE_DIR.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for name, node in data.items():
+            if isinstance(node, dict):
+                nodes[name] = node
+    return nodes
+
+
+def _next_of(node: dict) -> list[str]:
+    nxt = node.get("next") or []
+    if isinstance(nxt, str):
+        return [nxt]
+    return list(nxt)
+
+
+class TestInterfaceEntries(unittest.TestCase):
+    """interface.json 的任务入口必须真的存在。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.nodes = _load_nodes()
+        cls.interface = json.loads(INTERFACE.read_text(encoding="utf-8"))
+
+    def test_every_task_entry_exists(self):
+        """入口缺失 = 点任务直接 entry not found。"""
+        missing = []
+        for task in self.interface.get("task", []):
+            entry = task.get("entry")
+            if entry and entry not in self.nodes:
+                missing.append(f"{task.get('name')}({entry})")
+        self.assertEqual(missing, [], f"这些任务入口在 pipeline 里不存在: {missing}")
+
+    def test_main_and_daily_entries_present(self):
+        """两个主任务必须有入口节点。"""
+        for entry in ("主线调度", "日常调度"):
+            self.assertIn(entry, self.nodes, f"缺少入口节点 {entry}")
+
+
+class TestPipelineChains(unittest.TestCase):
+    """链路连通性。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.nodes = _load_nodes()
+
+    def _reachable(self, entry: str) -> set[str]:
+        seen: set[str] = set()
+        stack = [entry]
+        while stack:
+            name = stack.pop()
+            if name in seen or name not in self.nodes:
+                continue
+            seen.add(name)
+            stack.extend(_next_of(self.nodes[name]))
+        return seen
+
+    def test_no_dangling_next(self):
+        """所有 next 指向的节点都必须存在。"""
+        dangling = []
+        for name, node in self.nodes.items():
+            for target in _next_of(node):
+                if target not in self.nodes:
+                    dangling.append(f"{name} -> {target}")
+        self.assertEqual(dangling, [], f"有 next 指向不存在的节点: {dangling}")
+
+    def test_main_chain_is_connected(self):
+        """主线必须一路走到战斗和收尾。"""
+        reach = self._reachable("主线调度")
+        for expected in (
+            "主线-确保主界面",
+            "进入迦勒底之门",
+            "日常-选中级关卡-点中级",
+            "助战-选择",
+            "战斗-识别出战从者",
+            "战斗-点开始任务",
+            "战斗-进入战斗",
+            "收尾-调度",
+        ):
+            self.assertIn(expected, reach, f"主线链路缺 {expected}")
+
+    def test_main_chain_order(self):
+        """顺序不能乱：选关卡 → 选助战 → 识别出战 → 开始任务 → 战斗。"""
+        order = [
+            "日常-选中级关卡-点中级",
+            "助战-选择",
+            "战斗-识别出战从者",
+            "战斗-点开始任务",
+            "战斗-进入战斗",
+        ]
+        # 用「A 的 next 里能不能走到 B」判断先后，避免受遍历顺序影响
+        for a, b in zip(order, order[1:]):
+            reach = self._reachable(a)
+            self.assertIn(b, reach, f"{a} 之后到不了 {b}")
+
+    def test_main_chain_ends_at_main_ui(self):
+        """闭环终点是主界面（收尾-已在主界面 是终点，没有 next）。"""
+        node = self.nodes["收尾-已在主界面"]
+        self.assertEqual(_next_of(node), [], "收尾终点不该有 next")
+        reach = self._reachable("主线调度")
+        self.assertIn("收尾-已在主界面", reach)
+
+    def test_support_selection_continues_to_battle(self):
+        """选完助战必须接回编队页继续，否则永远打不了。"""
+        self.assertIn("战斗-识别出战从者", _next_of(self.nodes["助战-选择"]))
+
+    def test_daily_chain_resets_between_subtasks(self):
+        """日常三个子任务之间必须复位回主界面。"""
+        reach = self._reachable("日常调度")
+        for expected in ("友情十连", "礼物盒整理", "种树", "日常-复位-1", "日常-复位-2", "日常-复位-3"):
+            self.assertIn(expected, reach, f"日常链路缺 {expected}")
+
+    def test_daily_subtasks_do_not_block_each_other(self):
+        """子流程认不出来时要能落到复位节点继续往下（失败不阻塞后续）。"""
+        for entry in ("友情十连", "礼物盒整理", "种树"):
+            nxt = _next_of(self.nodes[entry])
+            self.assertGreaterEqual(
+                len(nxt), 2, f"{entry} 只有一个 next，子流程失败会中断整条日常链"
+            )
+            self.assertTrue(
+                any(t.startswith("日常-复位") for t in nxt),
+                f"{entry} 认不出时没有落到复位节点",
+            )
+
+
+class TestEnsureHome(unittest.TestCase):
+    """归位状态机（agent/flow/ensure_home.py）。"""
+
+    def _nav(self, pages, clicks=None):
+        from agent.flow.ensure_home import EnsureHome
+
+        frames = list(pages)
+        clicked: list[tuple[int, int]] = []
+        sleeps: list[float] = []
+
+        def screencap():
+            return frames.pop(0) if frames else None
+
+        def click(x, y):
+            clicked.append((x, y))
+            return True
+
+        nav = EnsureHome(screencap, click, _FakeLibrary(), sleep=sleeps.append, max_steps=10)
+        return nav, clicked, sleeps
+
+    def test_already_home_does_nothing(self):
+        """已经在主界面 → 不点任何东西。"""
+        nav, clicked, _ = self._nav([_FakeFrame(main_ui=True)])
+        result = nav.run()
+        self.assertTrue(result.ok)
+        self.assertEqual(clicked, [])
+
+    def test_title_page_is_tapped(self):
+        """标题页 → 点标题提示推进。"""
+        nav, clicked, _ = self._nav(
+            [_FakeFrame(title=True), _FakeFrame(main_ui=True)]
+        )
+        result = nav.run()
+        self.assertTrue(result.ok)
+        self.assertEqual(len(clicked), 1)
+        self.assertTrue(any("title" in line for line in result.trace))
+
+    def test_popup_is_closed(self):
+        """公告弹窗 → 点右上角关闭。"""
+        nav, clicked, _ = self._nav(
+            [_FakeFrame(close=True), _FakeFrame(main_ui=True)]
+        )
+        result = nav.run()
+        self.assertTrue(result.ok)
+        self.assertEqual(len(clicked), 1)
+        self.assertTrue(any("close_popup" in line for line in result.trace))
+
+    def test_unknown_frame_does_not_click(self):
+        """认不出的画面**不点**（fail-closed）。"""
+        nav, clicked, sleeps = self._nav([_FakeFrame(), _FakeFrame(main_ui=True)])
+        result = nav.run()
+        self.assertTrue(result.ok)
+        self.assertEqual(len(clicked), 0, "认不出的画面不能点")
+        self.assertTrue(any("未识别" in line for line in result.trace))
+
+    def test_chinese_back_button_is_recognized(self):
+        """编队页/助战页的左上角是**中文「◀ 返回」**，不是日文「戻る」。"""
+        nav, clicked, _ = self._nav(
+            [_FakeFrame(back_zh=True), _FakeFrame(main_ui=True)]
+        )
+        result = nav.run()
+        self.assertTrue(result.ok)
+        self.assertEqual(len(clicked), 1)
+        self.assertTrue(any("back_zh" in line for line in result.trace))
+
+    def test_gives_up_after_max_steps(self):
+        """一直认不出 → 失败，不无限等。"""
+        nav, _, _ = self._nav([_FakeFrame() for _ in range(20)])
+        result = nav.run()
+        self.assertFalse(result.ok)
+        self.assertIn("步内未回到主界面", result.reason)
+
+
+class _FakeFrame:
+    """只带标记的假帧。"""
+
+    def __init__(
+        self,
+        *,
+        main_ui=False,
+        title=False,
+        close=False,
+        splash=False,
+        back=False,
+        back_zh=False,
+    ):
+        self.main_ui = main_ui
+        self.title = title
+        self.close = close
+        self.splash = splash
+        self.back = back
+        self.back_zh = back_zh
+
+
+class _FakeHit:
+    def __init__(self, matched: bool):
+        self.matched = matched
+        self.score = 1.0 if matched else 0.0
+        self.center = (100, 100)
+
+
+class _FakeLibrary:
+    """按假帧的标记决定命中与否。"""
+
+    def match(self, frame, tpl, roi=None, seq=0, ts=0.0):
+        from agent.flow import ensure_home as eh
+
+        if tpl == eh.TPL_MAIN_UI:
+            return _FakeHit(bool(getattr(frame, "main_ui", False)))
+        if tpl == eh.TPL_TITLE:
+            return _FakeHit(bool(getattr(frame, "title", False)))
+        if tpl == eh.TPL_CLOSE:
+            return _FakeHit(bool(getattr(frame, "close", False)))
+        if tpl == eh.TPL_SPLASH:
+            return _FakeHit(bool(getattr(frame, "splash", False)))
+        if tpl == eh.TPL_CLEAR_CACHE:
+            return _FakeHit(False)
+        if tpl == eh.TPL_BACK_ZH:
+            return _FakeHit(bool(getattr(frame, "back_zh", False)))
+        if tpl == eh.TPL_BACK:
+            return _FakeHit(bool(getattr(frame, "back", False)))
+        return _FakeHit(False)
+
+
+class TestBackTemplates(unittest.TestCase):
+    """中文「◀ 返回」和日文「戻る」必须是两个模板，且各自判别力够用。
+
+    实机踩坑（2026-11-10）：归位模块只认日文 back.png，在编队页上
+    连续 30 步「画面未识别」——中文客户端的编队页/助战页用的是中文「◀ 返回」。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from agent.vision.matcher import TemplateLibrary
+
+        cls.lib = TemplateLibrary(
+            ROOT / "assets/resource/base/templates.json", ROOT / "assets/resource"
+        )
+        cls.support = ROOT / "tests/fixtures/captures/support"
+        cls.enter = ROOT / "tests/fixtures/captures/enter-quest"
+
+    def _frame(self, path):
+        from agent.infra.imaging import load_image
+
+        return load_image(str(path))
+
+    def test_chinese_back_hits_formation_and_support_pages(self):
+        """编队页 / 助战选择页 → 中文「返回」命中。"""
+        for name in ("04_formation.png", "05_guest_filled.png", "01_list.png"):
+            hit = self.lib.match(
+                self._frame(self.support / name), "back_zh.png", roi=(40, 0, 140, 80)
+            )
+            self.assertGreaterEqual(hit.score, 0.95, f"{name} 应命中中文返回")
+
+    def test_chinese_back_does_not_hit_other_pages(self):
+        """日文页面 / 主界面上不能误命中。"""
+        for name in ("01_gate_page.png", "02_daily_list.png", "04_home.png"):
+            hit = self.lib.match(
+                self._frame(self.enter / name), "back_zh.png", roi=(40, 0, 140, 80)
+            )
+            self.assertLess(hit.score, 0.8, f"{name} 不该命中中文返回")
+
+    def test_japanese_back_hits_quest_list_pages(self):
+        """日文「戻る」在关卡列表类页面命中（原有模板不能退化）。"""
+        for name in ("01_gate_page.png", "02_daily_list.png"):
+            hit = self.lib.match(
+                self._frame(self.enter / name), "back.png", roi=(40, 0, 140, 80)
+            )
+            self.assertGreaterEqual(hit.score, 0.95, f"{name} 应命中日文返回")
+
+
+if __name__ == "__main__":
+    unittest.main()
