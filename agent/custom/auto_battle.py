@@ -41,6 +41,7 @@ class AutoBattleAction(CustomAction):
             servant_map = context.get_servant_map()
 
             from agent.battle.runtime import BattleResult, BattleRuntime  # noqa: PLC0415
+            from agent.flow.return_home import build_return_home  # noqa: PLC0415
 
             runtime = BattleRuntime(
                 screencap,
@@ -51,6 +52,9 @@ class AutoBattleAction(CustomAction):
                 sleep=time.sleep,
                 servant_map=servant_map,
                 skill_config=skill_config,
+                # 收尾：战斗结束后把界面送回主界面，让这次运行的起点和终点一致
+                # （见 agent/flow/return_home.py 与 ADR-014）。
+                return_home=build_return_home(screencap, click, library, sleep=time.sleep),
                 # 注意：这里**不要**注入画面静止等待（2026-11-10 实测否决）。
                 # 战斗画面背景一直在动，整帧相似度只有 0.9957~0.9972，永远达不到
                 # 「静止」阈值 → 每次点击都会等满 3s 超时，反而更慢。

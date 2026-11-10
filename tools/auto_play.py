@@ -99,9 +99,25 @@ def main() -> int:
         last_phase = st.phase
         if stuck >= STUCK_LIMIT:
             print(f"画面连续 {stuck} 步无明显变化，退出（最后阶段 {st.phase.value}）")
-            return 0
+            return _finish(dev, lib)
 
     print(f"达到 {MAX_STEPS} 步上限，退出")
+    return _finish(dev, lib)
+
+
+def _finish(dev, lib) -> int:
+    """收尾：把界面送回主界面，让这次运行的起点和终点一致。
+
+    结算不是一屏——「战斗结果 → 获得经验值 → 获得的战利品 → 关卡列表 →
+    迦勒底之门 → 主界面」，每段要点的地方不同（见 agent/flow/return_home.py）。
+    """
+    from agent.flow.return_home import build_return_home
+
+    rh = build_return_home(dev.screencap, dev.click, lib, sleep=time.sleep)
+    result = rh.run()
+    for line in result.trace:
+        print("  " + line)
+    print("收尾结果:", "已回到主界面" if result.ok else f"未完成（{result.reason}）")
     return 0
 
 

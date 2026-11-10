@@ -640,6 +640,122 @@ class TestPlanOneActionPerStep(unittest.TestCase):
         self.assertTrue(plan.actions, "启发式仍应给出动作")
 
 
+@needs_cv2
+class TestReturnHome(unittest.TestCase):
+    """流程收尾：把界面送回主界面（ADR-014）。
+
+    之前每次实机跑完都停在结算页，下一轮又要手工导航半天。
+    这里用真实结算帧锁住状态机的每一步判定。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from agent.vision.matcher import TemplateLibrary
+
+        cls.lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        cls.dir = ROOT / "tests/fixtures/captures/return-home"
+
+    def _frame(self, name):
+        from agent.infra.imaging import load_image
+
+        return load_image(str(self.dir / name))
+
+    def _decide(self, name):
+        from agent.flow.return_home import ReturnHome
+
+        rh = ReturnHome(lambda: None, lambda x, y: True, self.lib)
+        return rh._decide(self._frame(name))
+
+    def test_result_title_taps_center(self):
+        """结算第一段（战斗结果标题）：点画面中央。"""
+        action, point = self._decide("01_result_title.png")
+        self.assertEqual(action, "tap_center")
+        self.assertEqual(point, (640, 400))
+
+    def test_exp_page_taps_center(self):
+        """结算第二段（获得经验值）：标题仍在，同样点中央。"""
+        action, _ = self._decide("02_exp.png")
+        self.assertEqual(action, "tap_center")
+
+    def test_loot_page_clicks_next_button(self):
+        """结算第三段（战利品）：点右下角中文「下一步」。"""
+        action, point = self._decide("03_loot.png")
+        self.assertEqual(action, "next_btn")
+        self.assertIsNotNone(point)
+        # 按钮文字带在 x1000~1280 / y595~680，中心应落在这一带
+        self.assertTrue(1000 <= point[0] <= 1280, f"x={point[0]}")
+        self.assertTrue(595 <= point[1] <= 680, f"y={point[1]}")
+
+    def test_quest_list_clicks_back(self):
+        """关卡列表页：点左上「戻る」。"""
+        action, point = self._decide("04_quest_list.png")
+        self.assertEqual(action, "back")
+        self.assertTrue(point[0] < 200 and point[1] < 100, f"应在左上角，实际 {point}")
+
+    def test_repeat_confirm_clicks_close(self):
+        """「是否连续进行同一关卡？」弹窗：点「关闭」退出，不连续刷。"""
+        action, point = self._decide("06_repeat_confirm.png")
+        self.assertEqual(action, "repeat_close")
+        self.assertIsNotNone(point)
+        # 「连续出击」在 x~800，点关闭应在它左边约 400px
+        self.assertTrue(300 <= point[0] <= 550, f"x={point[0]}")
+        self.assertTrue(520 <= point[1] <= 600, f"y={point[1]}")
+
+    def test_repeat_confirm_not_confused_with_others(self):
+        """「连续出击」按钮不在其它页面上出现（判别力 1.000 vs ≤0.706）。"""
+        from agent.flow.return_home import TPL_REPEAT_BTN, ROI_REPEAT_BTN
+
+        for name in ("01_result_title.png", "03_loot.png", "04_quest_list.png", "05_home.png"):
+            hit = self.lib.match(self._frame(name), TPL_REPEAT_BTN, roi=ROI_REPEAT_BTN)
+            self.assertFalse(hit.matched, f"{name} 不该命中「连续出击」")
+
+    def test_home_is_terminal(self):
+        """主界面：判定为已完成，不再点击。"""
+        action, point = self._decide("05_home.png")
+        self.assertEqual(action, "done")
+        self.assertIsNone(point)
+
+    def test_full_loop_reaches_home(self):
+        """整条链路跑一遍：结算页 → 主界面，点击序列符合预期。"""
+        from agent.flow.return_home import ReturnHome
+
+        frames = [
+            self._frame("01_result_title.png"),
+            self._frame("02_exp.png"),
+            self._frame("03_loot.png"),
+            self._frame("06_repeat_confirm.png"),
+            self._frame("04_quest_list.png"),
+            self._frame("05_home.png"),
+        ]
+        state = {"i": 0}
+        clicks: list[tuple[int, int]] = []
+
+        def grab():
+            i = min(state["i"], len(frames) - 1)
+            state["i"] += 1
+            return frames[i]
+
+        rh = ReturnHome(grab, lambda x, y: clicks.append((x, y)) or True, self.lib,
+                        sleep=lambda _s: None)
+        result = rh.run()
+        self.assertTrue(result.ok, f"收尾失败: {result.reason} / {result.trace}")
+        self.assertEqual(len(clicks), 5, f"应点 5 次（中央、中央、下一步、关闭、返回），实际 {clicks}")
+
+    def test_unknown_screen_does_not_click(self):
+        """认不出的画面不点（fail-closed）——乱点可能点到撤退。"""
+        import numpy as np
+
+        from agent.flow.return_home import ReturnHome
+
+        blank = np.zeros((720, 1280, 3), dtype=np.uint8)
+        clicks: list[tuple[int, int]] = []
+        rh = ReturnHome(lambda: blank, lambda x, y: clicks.append((x, y)) or True,
+                        self.lib, sleep=lambda _s: None, max_steps=3)
+        result = rh.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(clicks, [], "认不出就不该点")
+
+
 class TestBattleTracker(unittest.TestCase):
     def test_advance_only_forward(self):
         from agent.battle.runtime import BattleTracker

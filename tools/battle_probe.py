@@ -77,6 +77,11 @@ def main() -> int:
     parser.add_argument("--run", action="store_true", help="实际执行点击（默认只诊断）")
     parser.add_argument("--loop", type=int, default=1, help="连拍 N 帧诊断")
     parser.add_argument("--save-dir", default=str(ROOT / ".probe"))
+    parser.add_argument(
+        "--return-home",
+        action="store_true",
+        help="跑完把界面送回主界面（闭环：起点和终点是同一个界面）",
+    )
     args = parser.parse_args()
 
     from agent.vision.matcher import TemplateLibrary
@@ -108,7 +113,35 @@ def main() -> int:
             _run_once(frame, library, plan, Executor(device_click, time.sleep))
         else:
             _diagnose(frame, library, plan)
+
+    if args.return_home:
+        _return_home(library)
     return 0
+
+
+def _return_home(library) -> None:
+    """把界面送回主界面（闭环收尾）。
+
+    实测踩过的坑：结算不是一屏，而是「战斗结果 → 获得经验值 → 获得的战利品 →
+    关卡列表 → 迦勒底之门 → 主界面」连续好几段，每段要点的地方不同。
+    """
+    import time as _time
+
+    from agent.device.controller import MaaDevice
+    from agent.device.probe import probe_default_device
+    from agent.flow.return_home import build_return_home
+
+    info = probe_default_device()
+    if info is None:
+        print("收尾失败：未发现设备")
+        return
+    dev = MaaDevice(info)
+    dev.connect()
+    rh = build_return_home(dev.screencap, dev.click, library, sleep=_time.sleep)
+    result = rh.run()
+    for line in result.trace:
+        print("  " + line)
+    print("收尾结果:", "已回到主界面" if result.ok else f"未完成（{result.reason}）")
 
 
 def _make_device_click():

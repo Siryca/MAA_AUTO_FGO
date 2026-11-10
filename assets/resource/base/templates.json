@@ -884,6 +884,72 @@
       "green_mask": false,
       "white_mask": true,
       "method": "ccoeff"
+    },
+    "battle/btn_next_zh.png": {
+      "layer": "cn",
+      "content": "结算「获得的战利品」页右下角中文「下一步 ▶」按钮",
+      "role": "click_target",
+      "sub_state": "postbattle_next",
+      "host": [
+        "battle_result"
+      ],
+      "anchor": [
+        1048,
+        612,
+        112,
+        48
+      ],
+      "roi": [
+        1000,
+        595,
+        280,
+        85
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "获得的战利品页",
+        "miss": 0.485,
+        "miss_page": "结算标题页/关卡列表/主界面（最大分）"
+      },
+      "threshold": 0.85,
+      "status": "verified",
+      "note": "结算第三段（战利品面板）的推进按钮。文字是**中文「下一步」**——仓库里原有的 battle/scene_postbattle.png 是日文「次へ ▶」，在中文 UI 下最高只有 0.561，判别力不够（已实测），所以另裁中文版。ROI 收紧到按钮文字带。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
+    },
+    "battle/btn_cont_zh.png": {
+      "layer": "cn",
+      "content": "结算后「是否连续进行同一关卡？」弹窗的「连续出击」按钮",
+      "role": "page_indicator",
+      "sub_state": "repeat_quest_confirm",
+      "host": [
+        "battle_result"
+      ],
+      "anchor": [
+        755,
+        546,
+        140,
+        28
+      ],
+      "roi": [
+        700,
+        530,
+        250,
+        60
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "连续出击确认弹窗",
+        "miss": 0.706,
+        "miss_page": "结算标题页/关卡列表/主界面/战利品页（最大分）"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "note": "打完一关后 FGO 会问「是否连续进行同一关卡？」。收尾时要点左边的「关闭」退出，但「关闭」二字在多个页面都有（判别力只有 0.808，阈值不够）；「连续出击」只在这个弹窗里出现（1.000 vs ≤0.706），所以用它定位弹窗，再按固定相对偏移点「关闭」（实测「连续出击」中心 (800,560)，「关闭」中心 (400,560)）。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
     }
   },
   "battle_anchors_missing": {

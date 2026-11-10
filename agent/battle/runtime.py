@@ -112,9 +112,13 @@ class BattleRuntime:
         event_sink: Callable[[object], None] | None = None,
         wave_probe: WaveProbe | None = None,
         settle: Callable[[], bool] | None = None,
+        return_home: object | None = None,
     ) -> None:
         self._screencap = screencap
         self._executor = Executor(click, sleep, settle)
+        # 收尾器：战斗结束后把界面送回主界面（见 agent/flow/return_home.py）。
+        # 传 None 表示不收尾（保持旧行为）。
+        self._return_home = return_home
         self._library = library
         self._max_turns = max_turns
         self._stop_probe = stop_probe or (lambda: False)
@@ -134,6 +138,24 @@ class BattleRuntime:
         from agent.qa.metrics import BattleEvent  # noqa: PLC0415
 
         self._event_sink(BattleEvent(type=type_, value=value, turn=turn))
+
+    def _do_return_home(self, turn: int) -> None:
+        """战斗结束后把界面送回主界面（闭环）。
+
+        没有传收尾器就什么都不做——保持旧行为（pipeline 侧接管收尾）。
+        收尾失败也不影响战斗结果：战斗已经打完，收尾只是把界面还原。
+        """
+        if self._return_home is None:
+            return
+        try:
+            result = self._return_home.run()  # type: ignore[attr-defined]
+        except Exception as exc:  # noqa: BLE001 - 收尾失败不该影响战斗结果
+            self._emit("return_home_error", str(exc), turn)
+            return
+        ok = bool(getattr(result, "ok", False))
+        self._emit("return_home", ok, turn)
+        for line in getattr(result, "trace", []) or []:
+            self._emit("return_home_step", line, turn)
 
     def _finish(self, outcome: BattleOutcome, started: float) -> BattleOutcome:
         import time  # noqa: PLC0415
@@ -180,7 +202,14 @@ class BattleRuntime:
             self._emit("phase", (None, state.phase.value), turn + 1)
 
             if state.phase == BattlePhase.RESULT:
-                return self._finish(BattleOutcome(BattleResult.RESULT, turn, "进入结算页"), started)
+                self._do_return_home(turn)
+                return self._finish(
+                    BattleOutcome(
+                        BattleResult.RESULT, turn,
+                        "进入结算页" + ("" if self._return_home is None else "，已收尾回主界面"),
+                    ),
+                    started,
+                )
             if state.phase == BattlePhase.DEFEAT:
                 return self._finish(BattleOutcome(BattleResult.LOSE, turn, "战败"), started)
 

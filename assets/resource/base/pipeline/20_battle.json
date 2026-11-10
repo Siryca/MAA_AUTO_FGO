@@ -5,7 +5,12 @@
       "type": "TemplateMatch",
       "param": {
         "template": "battle/开始任务.png",
-        "roi": [1060, 620, 200, 90],
+        "roi": [
+          1060,
+          620,
+          200,
+          90
+        ],
         "threshold": 0.95
       }
     },
@@ -19,14 +24,18 @@
       "战斗-点开始任务"
     ]
   },
-
   "战斗-点开始任务": {
     "doc": "点编队确认页右下角「开始任务」进入战斗。识别复用同一个锚点，点击用识别中心，不写死坐标。",
     "recognition": {
       "type": "TemplateMatch",
       "param": {
         "template": "battle/开始任务.png",
-        "roi": [1060, 620, 200, 90],
+        "roi": [
+          1060,
+          620,
+          200,
+          90
+        ],
         "threshold": 0.95
       }
     },
@@ -38,14 +47,18 @@
       "战斗-进入战斗"
     ]
   },
-
   "战斗-进入战斗": {
-    "doc": "战斗画面（技能阶段指示灯命中）：运行 auto_battle 战斗引擎，读取出战从者映射与技能顺序配置，跑完整场。战斗引擎内部自行判定阶段并决策，pipeline 只在入口触发一次。",
+    "doc": "战斗画面（技能阶段指示灯命中）：运行 auto_battle 战斗引擎，读取出战从者映射与技能顺序配置，跑完整场。战斗引擎内部自行判定阶段并决策，pipeline 只在入口触发一次。⚠ next 指向收尾链路：战斗结束后必须把界面送回主界面（ADR-014），否则流程停在结算页，下次运行还得从头手工导航。",
     "recognition": {
       "type": "TemplateMatch",
       "param": {
         "template": "battle/scene_main_battle.png",
-        "roi": [1000, 470, 260, 120],
+        "roi": [
+          1000,
+          470,
+          260,
+          120
+        ],
         "threshold": 0.98,
         "green_mask": true
       }
@@ -57,6 +70,8 @@
         "custom_action_param": "{\"max_turns\": 40}"
       }
     },
-    "next": []
+    "next": [
+      "收尾-调度"
+    ]
   }
 }
