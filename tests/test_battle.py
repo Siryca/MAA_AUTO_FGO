@@ -1021,14 +1021,44 @@ class TestSupportSelect(unittest.TestCase):
         entry = SupportEntry(row_y=483, servant_name="阿尔托莉雅卡斯特")
         self.assertTrue(entry_matches(entry, SupportCandidate(servant="阿尔托莉雅·卡斯特")))
 
-    def test_confirm_button_point_moves_with_row(self):
-        """确认按钮位置随条目行移动。"""
-        from agent.flow.support_select import SupportEntry, confirm_button_point
+    def test_servant_name_point_found(self):
+        """从者名的点击点：名字起点不固定，必须靠图像分析找，不能写死 x。"""
+        from agent.flow.support_select import SupportEntry, servant_name_point
 
-        a = confirm_button_point(SupportEntry(row_y=285))
-        b = confirm_button_point(SupportEntry(row_y=483))
-        self.assertEqual(a[0], b[0], "x 固定")
-        self.assertGreater(b[1], a[1], "y 随行下移")
+        frame = self._frame("03_list.png")
+        # 实测：客将「梅林」名字在 x≈368、好友「阿尔托莉雅·卡斯特」在 x≈335
+        for row_y, expect_x in ((285, 375), (503, 345)):
+            point = servant_name_point(frame, SupportEntry(row_y=row_y))
+            self.assertIsNotNone(point, f"行 {row_y} 应能定位到名字")
+            self.assertAlmostEqual(point[0], expect_x, delta=12, msg=f"行 {row_y} 名字起点")
+            self.assertTrue(300 < point[0] < 420, f"点应落在名字首字上，实际 {point}")
+
+    def test_servant_name_point_none_without_text(self):
+        """没有名字文字时返回 None（fail-closed，不乱点）。"""
+        import numpy as np
+
+        from agent.flow.support_select import SupportEntry, servant_name_point
+
+        blank = np.zeros((720, 1280, 3), dtype=np.uint8)
+        self.assertIsNone(servant_name_point(blank, SupportEntry(row_y=285)))
+
+    def test_add_support_button_identified(self):
+        """编队页助战位的「+助战」按钮模板必须能识别。"""
+        from agent.vision.matcher import TemplateLibrary
+
+        lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        hit = lib.match(self._frame("04_formation.png"), "support/btn_add_support.png",
+                        roi=(470, 160, 180, 70))
+        self.assertTrue(hit.matched, "编队页应命中「+助战」按钮")
+
+    def test_add_support_button_absent_on_support_page(self):
+        """助战选择页不该命中「+助战」按钮（那是编队页的东西）。"""
+        from agent.vision.matcher import TemplateLibrary
+
+        lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        hit = lib.match(self._frame("03_list.png"), "support/btn_add_support.png",
+                        roi=(470, 160, 180, 70))
+        self.assertFalse(hit.matched, "助战页不该命中「+助战」按钮")
 
 
 class TestBattleTracker(unittest.TestCase):

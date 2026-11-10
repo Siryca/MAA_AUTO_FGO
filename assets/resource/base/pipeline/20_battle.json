@@ -73,5 +73,53 @@
     "next": [
       "收尾-调度"
     ]
+  },
+  "编队-点加助战": {
+    "doc": "队伍确认页：点助战位的「+助战」红字按钮打开助战选择页。⚠ 助战位不固定在第 N 格（1~6 格都可能是），判据是「从者职阶图标右侧有『助战』二字标记」的那一格；这个按钮就出现在当前要填的助战位上。模板 support/btn_add_support.png（实测 1.000 vs 噪声 ≤0.353）。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "support/btn_add_support.png",
+        "roi": [
+          470,
+          160,
+          180,
+          70
+        ],
+        "threshold": 0.85
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_delay": 1500,
+    "next": [
+      "助战-选择"
+    ]
+  },
+  "助战-选择": {
+    "doc": "助战选择页：运行 select_support 动作，按候选链挑一条助战并**点它的从者名**完成选择。⚠ 确认助战是点从者名（点一下即填入助战位并返回队伍确认页）；右侧那个「助战确认人」是查看该好友各职阶助战位都放了谁的信息按钮，**不是确认键**。候选链由 custom_action_param 传入，缺省时退回「任意一条」。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "助战选择界面标记.png",
+        "roi": [
+          980,
+          0,
+          320,
+          75
+        ],
+        "threshold": 0.9
+      }
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "select_support",
+        "custom_action_param": "{\"candidates\": [{\"class_name\": \"Caster\"}, {\"source\": \"guest\"}, {\"source\": \"any\"}]}"
+      }
+    },
+    "post_delay": 1200,
+    "next": []
   }
 }

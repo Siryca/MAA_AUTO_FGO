@@ -1058,6 +1058,39 @@
       "green_ratio": 0.0,
       "green_mask": false,
       "method": "ccoeff"
+    },
+    "support/btn_add_support.png": {
+      "layer": "cn",
+      "content": "队伍确认页助战位的「+助战」红字按钮",
+      "role": "click_target",
+      "sub_state": "add_support",
+      "host": [
+        "formation"
+      ],
+      "anchor": [
+        500,
+        182,
+        106,
+        30
+      ],
+      "roi": [
+        470,
+        160,
+        180,
+        70
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "队伍确认页（助战位）",
+        "miss": 0.353,
+        "miss_page": "助战选择页/主界面/其它页（最大分）"
+      },
+      "threshold": 0.85,
+      "status": "verified",
+      "note": "编队页的助战位入口。⚠ **助战位不是固定的第 N 格**（用户指出）：1~6 格都可以是助战位，判据是**从者职阶图标右侧有「助战」二字标记**的那一格。这个按钮出现在「当前要填的助战位」上，实测位于 x506~600 / y186~208。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
     }
   },
   "battle_anchors_missing": {

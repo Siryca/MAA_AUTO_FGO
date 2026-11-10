@@ -87,11 +87,23 @@ ROI_LABEL_SERVANT = (230, 175, 140, 545)
 #: 标签命中阈值（实测 1.000 vs ≤0.438）
 _LABEL_MIN_SCORE = 0.80
 
-#: 从者名 ROI：相对标签顶边的偏移 (x, y, w, h)
-#: y 取 -8 是因为名字字形比标签略高（实测标签顶 496 → 名字 ROI 490 最佳）
-OFFSET_SERVANT_NAME = (300, -8, 480, 42)
-#: 宝具名 ROI：宝具行比从者行低 40px，名字起点在宝具图标右侧（x=332）
-OFFSET_TREASURE_NAME = (332, 40, 600, 40)
+#: 从者行 OCR ROI：(x, dy, w, h)，x 绝对、dy 相对「从者」标签顶边。
+#:
+#: **为什么读整行（含标签）而不是只读名字**：实测只取名字区（x=332 起）会引入
+#: 噪声——「永世隔绝的理想乡等级5**福**」；而整行读（x=200 起，含「宝具」标签）
+#: 得到的是干净的「宝具永世隔绝的理想乡等级5」。
+#:
+#: 好处是**不依赖精确的 x 坐标**，只依赖行 y（由「从者」标签模板给出）。
+OFFSET_SERVANT_NAME = (200, -3, 560, 26)
+#: 宝具行 OCR ROI：比从者行低 37px（实测标签顶 483 → 宝具行 520）
+OFFSET_TREASURE_NAME = (200, 37, 560, 26)
+
+#: 行首的固定标签（OCR 读到后剥掉）
+LABEL_SERVANT = "从者"
+LABEL_TREASURE = "宝具"
+
+#: 从者名文字的亮度阈值（灰白字带深色描边，纯白会漏笔画）
+_NAME_TEXT_LUMA = 180
 
 #: 「助战确认人」按钮：相对条目标签行的偏移 (x, y, w, h)
 OFFSET_CONFIRM_BTN = (1115, -192, 100, 64)
@@ -356,14 +368,22 @@ def _ocr_field(
     ocr: Callable[[tuple[int, int, int, int]], str],
     label_y: int,
     offset: tuple[int, int, int, int],
+    label: str = "",
 ) -> str:
-    """对某个条目的一行做定点 OCR。"""
+    """对某个条目的一行做定点 OCR，并剥掉行首的固定标签。
+
+    实测整行读会带上「从者」「宝具」这两个字（它们是固定文案），
+    剥掉后剩下的才是名字。
+    """
     dx, dy, w, h = offset
     roi = (dx, max(0, label_y + dy), w, h)
     try:
-        return (ocr(roi) or "").strip()
+        text = (ocr(roi) or "").strip()
     except Exception:  # noqa: BLE001 - OCR 失败按读不到处理
         return ""
+    if label and text.startswith(label):
+        text = text[len(label):]
+    return text.strip()
 
 
 def read_entries(
@@ -373,36 +393,58 @@ def read_entries(
     *,
     servant_vocab: NameVocabulary | None = None,
     treasure_vocab: NameVocabulary | None = None,
+    servant_index: object | None = None,
 ) -> list[SupportEntry]:
     """读一屏助战列表。
 
     每条读两个字段：从者名、宝具名。词表用于把 OCR 文本纠正成规范名
     （「山脉震撼明星之薪等级5▲」→「山脉震撼明星之薪」）。
     读不出名字的条目**名字字段留空**，匹配时会被跳过。
+
+    `servant_index` 传 `ServantIndex` 时，会用从者 ID 查表补上**职阶**——
+    职阶不必从 UI 读（左边那个职阶图标很小且叠在立绘上），
+    而查表是 100% 准确的。等级（左侧框里的「等级 120/129」）是描边艺术字，
+    OCR 不可靠，暂不读——职阶相性够用才是硬需求。
     """
     entries: list[SupportEntry] = []
     for label_y in find_label_rows(frame, library):
-        servant_text = _ocr_field(ocr, label_y, OFFSET_SERVANT_NAME)
-        treasure_text = _ocr_field(ocr, label_y, OFFSET_TREASURE_NAME)
+        servant_text = _ocr_field(ocr, label_y, OFFSET_SERVANT_NAME, LABEL_SERVANT)
+        treasure_text = _ocr_field(ocr, label_y, OFFSET_TREASURE_NAME, LABEL_TREASURE)
         servant_name = (
             servant_vocab.resolve_name(servant_text) if servant_vocab else None
         ) or normalize_name(servant_text)
         treasure_name = (
             treasure_vocab.resolve_name(treasure_text) if treasure_vocab else None
         ) or normalize_name(treasure_text)
+        servant_ids = servant_vocab.resolve(servant_text) if servant_vocab else ()
         entries.append(
             SupportEntry(
                 row_y=label_y,
                 servant_text=servant_text,
                 treasure_text=treasure_text,
-                servant_ids=servant_vocab.resolve(servant_text) if servant_vocab else (),
+                servant_ids=servant_ids,
                 treasure_ids=treasure_vocab.resolve(treasure_text) if treasure_vocab else (),
                 servant_name=servant_name,
                 treasure_name=treasure_name,
+                class_name=_class_of(servant_ids, servant_index),
                 is_guest=label_y < 320,
             )
         )
     return entries
+
+
+def _class_of(ids: tuple[str, ...], servant_index: object | None) -> str | None:
+    """从从者 ID 查职阶（比读 UI 上的职阶图标准得多）。"""
+    if servant_index is None or not ids:
+        return None
+    for ident in ids:
+        try:
+            entry = servant_index.get(int(ident))  # type: ignore[attr-defined]
+        except (TypeError, ValueError):
+            continue
+        if entry is not None:
+            return getattr(entry, "class_name", None)
+    return None
 
 
 # ---------------------------------------------------------------- 匹配
@@ -455,13 +497,39 @@ def pick_support(
     return None
 
 
-def confirm_button_point(entry: SupportEntry) -> tuple[int, int]:
-    """该条目「助战确认人」按钮的点击点。
+def servant_name_point(frame, entry: SupportEntry) -> tuple[int, int] | None:
+    """该条目「从者名」的点击点。
 
-    按钮在条目右上角，位置随条目上下移动（相对标签行固定偏移）。
+    **确认助战就是点从者名**（用户实测确认：点一下即填入助战位并返回编队页）。
+    右侧那个「助战确认人」是**查看该好友各职阶助战位都放了谁**的信息按钮，
+    不是确认键——别点错。
+
+    名字的**起点不固定**（实测客将「梅林」在 x≈368、好友「阿尔托莉雅·卡斯特」
+    在 x≈335），因为客将区块与好友区块的布局不同。所以不能写死 x，
+    改成在行内找**最靠左的白色文字簇**——那必然是名字的第一个字。
+
+    名字是灰白字带深色描边，阈值取 180（纯白会漏掉描边内的笔画）。
     """
-    dx, dy, w, h = OFFSET_CONFIRM_BTN
-    return (dx + w // 2, entry.row_y + dy + h // 2)
+    import cv2  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    y0 = max(0, entry.row_y - 12)
+    y1 = entry.row_y + 18
+    band = gray[y0:y1, 305:700]
+    if band.size == 0:
+        return None
+    col_max = band.max(axis=0)
+    cols = np.where(col_max > _NAME_TEXT_LUMA)[0] + 305
+    if len(cols) == 0:
+        return None
+    # 最左的簇（间隙 ≤ 12px 视为同一个字/相邻字）
+    start = prev = int(cols[0])
+    for c in cols[1:]:
+        if int(c) - prev > 12:
+            break
+        prev = int(c)
+    return (start + 8, entry.row_y + 4)
 
 
 # ---------------------------------------------------------------- 词表加载
@@ -523,7 +591,7 @@ __all__ = [
     "NameVocabulary",
     "SupportCandidate",
     "SupportEntry",
-    "confirm_button_point",
+    "servant_name_point",
     "edit_distance",
     "entry_matches",
     "find_label_rows",
