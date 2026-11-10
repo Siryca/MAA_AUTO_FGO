@@ -756,6 +756,99 @@ class TestReturnHome(unittest.TestCase):
         self.assertEqual(clicks, [], "认不出就不该点")
 
 
+@needs_cv2
+class TestEnterDailyQuest(unittest.TestCase):
+    """流程导航：从主界面走进副本（模板定位，不用硬编码坐标）。
+
+    11-10 实机一天之内坐标漂了三次：主页迦勒底之门、每日任务入口、
+    编队页「开始任务」都变过，盲点会落进错页面。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from agent.vision.matcher import TemplateLibrary
+
+        cls.lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        cls.dir = ROOT / "tests/fixtures/captures/enter-quest"
+
+    def _frame(self, name):
+        from agent.infra.imaging import load_image
+
+        return load_image(str(self.dir / name))
+
+    def _decide(self, name):
+        from agent.flow.enter_quest import EnterDailyQuest
+
+        nav = EnterDailyQuest(lambda: None, lambda x, y: True, self.lib)
+        return nav._decide(self._frame(name))
+
+    def test_home_clicks_gate_tab(self):
+        """主界面：点「迦勒底之门」页签。"""
+        action, point = self._decide("04_home.png")
+        self.assertEqual(action, "gate_tab")
+        self.assertIsNotNone(point)
+        # 页签在右侧中下区域
+        self.assertTrue(690 <= point[0] <= 1020, f"x={point[0]}")
+        self.assertTrue(130 <= point[1] <= 620, f"y={point[1]}")
+
+    def test_gate_page_clicks_daily_entry(self):
+        """迦勒底之门：点「每日任务」绿色横幅。"""
+        action, point = self._decide("01_gate_page.png")
+        self.assertEqual(action, "daily_entry")
+        self.assertIsNotNone(point)
+
+    def test_daily_list_picks_mid(self):
+        """每日任务列表：点「中级」难度标签。"""
+        action, point = self._decide("02_daily_list.png")
+        self.assertEqual(action, "pick_mid")
+        self.assertIsNotNone(point)
+        self.assertTrue(1000 <= point[0] <= 1200, f"x={point[0]}")
+
+    def test_support_page_is_terminal(self):
+        """助战选择页：判定为终点。"""
+        action, point = self._decide("03_support.png")
+        self.assertEqual(action, "reached_support")
+        self.assertIsNone(point)
+
+    def test_full_navigation_sequence(self):
+        """整条链路：主界面 → 迦勒底之门 → 每日任务列表 → 助战页。"""
+        from agent.flow.enter_quest import EnterDailyQuest
+
+        frames = [
+            self._frame("04_home.png"),
+            self._frame("01_gate_page.png"),
+            self._frame("02_daily_list.png"),
+            self._frame("03_support.png"),
+        ]
+        state = {"i": 0}
+        clicks: list[tuple[int, int]] = []
+
+        def grab():
+            i = min(state["i"], len(frames) - 1)
+            state["i"] += 1
+            return frames[i]
+
+        nav = EnterDailyQuest(grab, lambda x, y: clicks.append((x, y)) or True, self.lib,
+                              sleep=lambda _s: None)
+        result = nav.run()
+        self.assertTrue(result.ok, f"导航失败: {result.reason} / {result.trace}")
+        self.assertEqual(len(clicks), 3, f"应点 3 次，实际 {clicks}")
+
+    def test_support_marker_threshold_is_usable(self):
+        """「助战选择界面标记」之前 threshold=null 永不命中，必须已标定。"""
+        from agent.vision.matcher import TemplateLibrary
+
+        lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        hit = lib.match(self._frame("03_support.png"), "助战选择界面标记.png",
+                        roi=(980, 0, 320, 75))
+        self.assertTrue(hit.matched, "助战页模板必须能命中")
+        # 其它页不能命中
+        for name in ("04_home.png", "01_gate_page.png"):
+            other = lib.match(self._frame(name), "助战选择界面标记.png",
+                              roi=(980, 0, 320, 75))
+            self.assertFalse(other.matched, f"{name} 不该命中助战页标记")
+
+
 class TestBattleTracker(unittest.TestCase):
     def test_advance_only_forward(self):
         from agent.battle.runtime import BattleTracker

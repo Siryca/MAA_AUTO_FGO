@@ -424,13 +424,22 @@
         "support_select"
       ],
       "measured": {
-        "hit": 0.2601
+        "hit": 0.995,
+        "hit_page": "助战选择页（实测 2026-11-10）",
+        "miss": 0.217,
+        "miss_page": "每日任务列表/迦勒底之门/主界面（最大分）"
       },
-      "threshold": null,
-      "status": "unverified",
-      "note": "助战选择页标题。与 formation（队伍确认）是两页，不能混用。进本必经过这一页，优先级高。",
+      "threshold": 0.9,
+      "status": "verified",
+      "note": "「助战选择」页标题（右上角）。⚠ 这条模板之前是 status=unverified、threshold=null，**永远不会命中**——实机导航到助战页后状态机不认得终点，连点 22 次「画面未识别」。2026-11-10 实测标定：0.995 vs 其它页 ≤0.217，阈值 0.90。ROI 与 scene_daily_title 同位置（右上角标题区），互不干扰。",
       "green_ratio": 0.0,
-      "green_mask": false
+      "green_mask": false,
+      "roi": [
+        980,
+        0,
+        320,
+        75
+      ]
     },
     "断网重连.png": {
       "layer": "cn",
@@ -947,6 +956,72 @@
       "threshold": 0.9,
       "status": "verified",
       "note": "打完一关后 FGO 会问「是否连续进行同一关卡？」。收尾时要点左边的「关闭」退出，但「关闭」二字在多个页面都有（判别力只有 0.808，阈值不够）；「连续出击」只在这个弹窗里出现（1.000 vs ≤0.706），所以用它定位弹窗，再按固定相对偏移点「关闭」（实测「连续出击」中心 (800,560)，「关闭」中心 (400,560)）。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
+    },
+    "chaldea_gate/daily_quest_zh.png": {
+      "layer": "cn",
+      "content": "迦勒底之门页面的中文「每日任务」绿色横幅入口",
+      "role": "click_target",
+      "sub_state": "daily_quest_entry",
+      "host": [
+        "chaldea_gate"
+      ],
+      "anchor": [
+        925,
+        215,
+        165,
+        30
+      ],
+      "roi": [
+        850,
+        150,
+        400,
+        140
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "迦勒底之门（每日任务横幅）",
+        "miss": 0.286,
+        "miss_page": "每日任务列表/主界面/结算页（最大分）"
+      },
+      "threshold": 0.85,
+      "status": "verified",
+      "note": "⚠ 仓库原有 chaldea_gate/日常副本.png 是**日文「醒目クエスト」**，中文 UI 下靠绿色横幅的背景轮廓偶然命中（0.980），字形其实对不上——这种命中不可靠（换配色/换活动就废）。本模板是裁自中文版「每日任务」四字，判别力 1.000 vs 噪声 ≤0.286。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
+    },
+    "chaldea_gate/difficulty_mid_zh.png": {
+      "layer": "cn",
+      "content": "每日任务列表里关卡行的难度标签「中级」",
+      "role": "click_target",
+      "sub_state": "daily_quest_mid",
+      "host": [
+        "daily_quest_list"
+      ],
+      "anchor": [
+        1078,
+        180,
+        36,
+        20
+      ],
+      "roi": [
+        1000,
+        160,
+        200,
+        60
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "每日任务列表页",
+        "miss": 0.69,
+        "miss_page": "迦勒底之门/主界面/结算页（最大分）"
+      },
+      "threshold": 0.85,
+      "status": "verified",
+      "note": "选关卡时不用识别关卡名（名字长、随活动变、还会被截断），而是用**难度标签**定位——「中级」两字固定在行尾，位置稳定。⚠ 只在每日任务列表页（page_anchor chaldea_gate/scene_daily_title.png）内使用：同一个列表页也有「中级」，这是预期的；其它页面最高 0.690。",
       "green_ratio": 0.0,
       "green_mask": false,
       "method": "ccoeff"

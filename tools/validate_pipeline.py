@@ -179,6 +179,42 @@ def _forbidden_templates(path: Path | None) -> set[str]:
     return out
 
 
+def _template_thresholds(path: Path | None) -> dict[str, float | None]:
+    """读出模板清单里每个模板的阈值（None = 未标定）。"""
+    if path is None or not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+    out: dict[str, float | None] = {}
+    for name, meta in (data.get("templates") or {}).items():
+        if isinstance(meta, dict):
+            out[name] = meta.get("threshold")
+    return out
+
+
+def _uncalibrated_templates(path: Path | None) -> dict[str, str]:
+    """读出所有「已登记但阈值未标定」的模板。
+
+    `threshold` 为 null 的模板**永远不会命中**（matcher 里 score >= threshold 恒为假）。
+    这类模板最危险：不报错、只是不工作，很容易被当成「识别能力不足」去查错方向。
+    """
+    if path is None or not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+    out: dict[str, str] = {}
+    for name, meta in (data.get("templates") or {}).items():
+        if not isinstance(meta, dict):
+            continue
+        if meta.get("threshold") is None:
+            out[name] = str(meta.get("status", "unknown"))
+    return out
+
+
 def scan_registered_actions(custom_dir: Path) -> tuple[set[str], set[str]]:
     """AST 扫描装饰器注册名，不 import 任何模块。
 
@@ -273,6 +309,60 @@ def validate(
     )
 
     sub_names: dict[str, str] = {}
+
+    # 被 pipeline 引用、但阈值未标定的模板 → error（永远不命中，且不报错）
+    uncalibrated = _uncalibrated_templates(
+        templates_file or resource_root / "base" / "templates.json"
+    )
+    if uncalibrated:
+        referenced: set[str] = set()
+        for nodes in by_pack.values():
+            for node in nodes.values():
+                if not isinstance(node, dict):
+                    continue
+                for template in _collect_templates(node.get("recognition")):
+                    referenced.add(template)
+        for template in sorted(referenced & set(uncalibrated)):
+            issues.append(
+                Issue(
+                    "error",
+                    str(templates_file or resource_root / "base" / "templates.json"),
+                    f"模板 {template!r} 被 pipeline 引用但 threshold 未标定"
+                    f"（status={uncalibrated[template]}），运行时永远不会命中。"
+                    f"请补测判别力并标定阈值，或从 pipeline 中移除引用。",
+                )
+            )
+
+    # pipeline 里的 threshold 参数与 templates.json 不一致 → error
+    # 两条执行路径（MaaFW C++ 与本项目 Python matcher）取阈值的来源不同：
+    # pipeline 用 recognition.param.threshold，Python matcher 只认清单里的 threshold。
+    # 两处不一致会导致「同一个节点在两边行为不同」，很难查。
+    thresholds = _template_thresholds(
+        templates_file or resource_root / "base" / "templates.json"
+    )
+    for pack, nodes in by_pack.items():
+        for name, node in nodes.items():
+            if not isinstance(node, dict):
+                continue
+            for param in _iter_params(node.get("recognition")):
+                tpl_name = param.get("template")
+                if not isinstance(tpl_name, str) or tpl_name not in thresholds:
+                    continue
+                pipe_th = param.get("threshold")
+                spec_th = thresholds[tpl_name]
+                if spec_th is None:
+                    continue
+                if isinstance(pipe_th, (int, float)) and abs(float(pipe_th) - float(spec_th)) > 1e-6:
+                    issues.append(
+                        Issue(
+                            "error",
+                            f"{pack}/{name}",
+                            f"模板 {tpl_name!r} 的阈值两处不一致："
+                            f"pipeline recognition.param.threshold={pipe_th}，"
+                            f"templates.json threshold={spec_th}。"
+                            f"Python matcher 只认清单里的值，两条路径会表现不同。",
+                        )
+                    )
 
     for pack, nodes in by_pack.items():
         for name, node in nodes.items():

@@ -39,7 +39,7 @@
       "type": "TemplateMatch",
       "param": {
         "template": "battle/scene_result.png",
-        "threshold": 0.9
+        "threshold": 0.7
       }
     },
     "action": {
