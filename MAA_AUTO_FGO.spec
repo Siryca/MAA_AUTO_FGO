@@ -1,0 +1,74 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller 打包配置（onedir）。
+
+三个关键点：
+
+1. **onedir 而不是 onefile。** onefile 每次启动要把 300+ MB 解压到临时目录，
+   冷启动几十秒；而且杀软对自解压行为更敏感。onedir 双击即用。
+2. **maa 的 bin 必须按原结构收集。** `maa/__init__.py` 用
+   `Path(__file__).parent / "bin"` 找 dll，`collect_all` 会保留这个布局；
+   手工逐个拷 dll 到别处反而会让它找不到。
+3. **assets 与 interface.json 要落在 exe 同级**（由 tools/build_exe.py 复制）。
+   `agent/infra/paths.py` 在冻结态把 root 定为 exe 所在目录，不认 _internal。
+"""
+
+from PyInstaller.utils.hooks import collect_all
+
+hiddenimports = ["cv2", "numpy"]
+datas = []
+binaries = []
+
+for _pkg in ("maa", "maaagentbinary"):
+    _d, _b, _h = collect_all(_pkg)
+    datas += _d
+    binaries += _b
+    hiddenimports += _h
+
+a = Analysis(
+    ["run.py"],
+    pathex=[],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[
+        # 本机没装，显式排除以防将来被间接引入
+        "PySide6", "PyQt5", "PyQt6", "tkinter",
+        # 用不到的重型包
+        "matplotlib", "pandas", "scipy", "pytest", "PIL",
+        "setuptools", "pip", "wheel",
+    ],
+    noarchive=False,
+    optimize=0,
+)
+
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="MAA_AUTO_FGO",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=True,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    name="MAA_AUTO_FGO",
+)

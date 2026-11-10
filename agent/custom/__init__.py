@@ -1,0 +1,20 @@
+"""MaaFW Custom Action 层：战斗引擎与 pipeline 的桥接。
+
+识别出战从者（identify_formation）与自动战斗（auto_battle）通过进程级单例
+（context.py）共享出战从者映射。
+
+注意：register_all 里的 register_custom_action 调用会被
+tools/validate_pipeline.py 的 AST 扫描识别为「已注册的 custom_action 名」，
+pipeline 里的 custom_action 节点必须与这里的名字一致。
+"""
+
+from agent.custom.auto_battle import AutoBattleAction
+from agent.custom.identify_formation import IdentifyFormationAction
+
+__all__ = ["AutoBattleAction", "IdentifyFormationAction", "register_all"]
+
+
+def register_all(resource) -> None:
+    """把所有 Custom Action 注册到 Resource。headless 加载资源后调用。"""
+    resource.register_custom_action("auto_battle", AutoBattleAction())
+    resource.register_custom_action("identify_formation", IdentifyFormationAction())

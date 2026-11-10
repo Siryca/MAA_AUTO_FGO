@@ -1,0 +1,936 @@
+{
+  "schema_version": 2,
+  "description": "模板清单与标定结果。声明每个模板「实际内容是什么、应该出现在哪个页面、承担什么角色、阈值多少」。验证工具据此判定，而不是拿模板去所有截图上盲试。",
+  "updated_at": "2026-11-08",
+  "region": "cn",
+  "coordinate_space": "1280x720（MaaFW display_short_side=720 归一化后）",
+  "principles": [
+    "模板只有相对「它该出现的页面」才有可判定性。模板不在某张截图里，是截图的缺口，不是模板的缺陷。",
+    "阈值必须逐模板标定：threshold = noise_floor + 裕度。低对比度模板的噪声底可达 0.92，全局 0.85 会产生静默误命中。",
+    "共享 UI（菜单/返回）在多页同坐标命中是正确行为，只能当点击目标，不能当页面锚点。",
+    "整屏模板包含动态内容（从者立绘、数值），必然失效。只用稳定子区域。",
+    "图标锚点只能定位元素，不能定位页面：同一图标可能出现在多个页面。",
+    "文件名不可信：日常副本.png 实际是「每日任务」，石头不足.png 实际是「购买圣晶石」。一律以 content 字段为准。",
+    "点击落点必须落在识别 ROI 之内。识别在左上角、点击在右下角，是「认了 A 点了 B」类事故的根源。",
+    "ROI 圈的是「这个元素可能出现的全部位置」，不是「它上次出现的位置」。同一页面的列表可滚动，元素会有多个合法位置；把偶然位置写成 ROI，换一次滚动就失效。",
+    "可点击元素一律用识别结果中心作为落点，不写死坐标。写死坐标与写死 ROI 是同一个错误的两种表现。"
+  ],
+  "captured_pages": {
+    "home": "captures/20261108-161000/home.png",
+    "quest_gate": "captures/20261108-161000/quest_gate.png",
+    "quest_gate_scrolled": "captures/20261108-161000/quest_gate_scrolled.png",
+    "daily": "captures/20261108-161000/daily.png",
+    "formation": "captures/20261108-161000/formation.png",
+    "battle_skill": "captures/20261108-161000/battle_skill.png",
+    "battle_card": "captures/20261108-161000/battle_card.png",
+    "home_alt": "captures/20261108-161000/home_alt.png"
+  },
+  "templates": {
+    "main_ui.png": {
+      "layer": "cn",
+      "content": "「通知」标签",
+      "role": "page_anchor",
+      "host": [
+        "home",
+        "home_alt"
+      ],
+      "anchor": [
+        83,
+        15,
+        51,
+        54
+      ],
+      "roi": [
+        40,
+        0,
+        140,
+        90
+      ],
+      "measured": {
+        "hit": 0.9931,
+        "noise_floor": 0.7015,
+        "noise_page": "quest_gate_scrolled"
+      },
+      "threshold": 0.95,
+      "status": "verified",
+      "note": "主界面左上角的通知标签，是当前唯一可用的主界面锚点。但只凭它不够：菜单展开态可能仍显示，需与「迦勒底之门」入口组合判定。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "chaldea_gate/主界面页签-迦勒底之门.png": {
+      "layer": "cn",
+      "content": "「迦勒底之门」入口横幅",
+      "role": "click_target",
+      "host": [
+        "home",
+        "home_alt"
+      ],
+      "roi": [
+        690,
+        130,
+        330,
+        490
+      ],
+      "measured": {
+        "hit": 0.9859,
+        "hit_page": "home（列表下滚）",
+        "hit_alt": 0.9614,
+        "hit_alt_page": "home_alt（列表上滚）",
+        "noise_floor": 0.3364
+      },
+      "threshold": 0.95,
+      "status": "verified",
+      "note": "主界面右侧列表可滚动，同一入口在图内出现过 y=521 与 y=204 两个位置（差 317px）。ROI 必须覆盖全部可能位置，不能用某次截图的位置当 ROI。点击不要写死坐标，用识别结果中心——否则会点在一个空地方。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "chaldea_gate/日常副本.png": {
+      "layer": "cn",
+      "content": "「每日任务 / Daily Quest」横幅",
+      "role": "click_target",
+      "host": [
+        "quest_gate_scrolled"
+      ],
+      "roi": [
+        860,
+        100,
+        300,
+        460
+      ],
+      "measured": {
+        "hit": 0.9801,
+        "noise_floor": 0.298
+      },
+      "threshold": 0.95,
+      "status": "verified",
+      "note": "文件名是「日常副本」，实际是每日任务入口。位于迦勒底之门右侧可滚动列表内，位置随滚动变化，点击必须用识别中心。默认顶部是活动区，需先向下滚动才可见。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "battle/开始任务.png": {
+      "layer": "cn",
+      "content": "「开始任务」按钮",
+      "role": "click_target",
+      "host": [
+        "formation"
+      ],
+      "anchor": [
+        1101,
+        649,
+        134,
+        49
+      ],
+      "roi": [
+        1060,
+        620,
+        200,
+        90
+      ],
+      "measured": {
+        "hit": 0.9995,
+        "noise_floor": 0.6118
+      },
+      "threshold": 0.95,
+      "status": "verified",
+      "note": "编队确认页右下角。这是进本前的最后一步，之后进入战斗。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "菜单.png": {
+      "layer": "cn",
+      "content": "「菜单」按钮",
+      "role": "shared_element",
+      "host": [
+        "home",
+        "home_alt",
+        "quest_gate",
+        "quest_gate_scrolled",
+        "daily"
+      ],
+      "anchor": [
+        1109,
+        616,
+        149,
+        61
+      ],
+      "roi": [
+        1080,
+        590,
+        190,
+        100
+      ],
+      "measured": {
+        "hit": 0.9989,
+        "noise_floor": 0.9721,
+        "same_anchor": true
+      },
+      "threshold": 0.99,
+      "status": "verified",
+      "note": "五页同坐标同像素命中，是真正的共享 UI。禁止当页面锚点；当点击目标可靠（阈值须 0.99，否则会被 battle 的 0.9464 蹭到）。",
+      "green_ratio": 0.3505,
+      "green_mask": true
+    },
+    "back.png": {
+      "layer": "cn",
+      "content": "左上角「返回」",
+      "role": "shared_element",
+      "host": [
+        "quest_gate",
+        "quest_gate_scrolled",
+        "daily"
+      ],
+      "anchor": [
+        81,
+        27,
+        55,
+        31
+      ],
+      "roi": [
+        40,
+        0,
+        140,
+        80
+      ],
+      "measured": {
+        "hit": 0.9701,
+        "noise_floor": 0.5392,
+        "same_anchor": true
+      },
+      "threshold": 0.95,
+      "status": "verified",
+      "note": "主界面无返回（0.5392），所以它可作为「非主界面」的弱证据。ROI 限定左上角是关键安全属性：战斗里的返回在右下角 (1135,656)，永远不会被这个 ROI 命中。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "battle/scene_main_battle.png": {
+      "layer": "cn",
+      "content": "「攻击」按钮上部",
+      "role": "phase_indicator",
+      "sub_state": "skill_phase",
+      "host": [
+        "battle_skill"
+      ],
+      "anchor": [
+        1058,
+        508,
+        152,
+        54
+      ],
+      "roi": [
+        1000,
+        470,
+        260,
+        120
+      ],
+      "measured": {
+        "hit": 0.9999,
+        "hit_page": "技能阶段",
+        "miss": 0.8845,
+        "miss_page": "出卡阶段"
+      },
+      "threshold": 0.98,
+      "status": "verified",
+      "note": "战斗技能/指令阶段（可放技能、右下有攻击按钮）的指示灯。出卡阶段只有 0.8845，因为按钮被手牌与返回按钮取代。注意：模板只覆盖按钮上半部，点击攻击应另设落点，不要用这个框。",
+      "green_ratio": 0.3504,
+      "green_mask": true
+    },
+    "battle/scene_command_selection.png": {
+      "layer": "cn",
+      "content": "出卡阶段右下角「返回」按钮",
+      "role": "phase_indicator",
+      "sub_state": "card_phase",
+      "host": [
+        "battle_card"
+      ],
+      "anchor": [
+        1135,
+        656,
+        128,
+        51
+      ],
+      "roi": [
+        1100,
+        630,
+        180,
+        90
+      ],
+      "measured": {
+        "hit": 0.9998,
+        "hit_page": "出卡阶段",
+        "miss": 0.8788,
+        "miss_page": "技能阶段"
+      },
+      "threshold": 0.98,
+      "status": "verified",
+      "note": "重大纠正：文件名标称 scene_，实际是出卡阶段的「返回」按钮，与技能阶段的「攻击」按钮互补，合起来可区分两个阶段。绝不能点击——战斗中点返回会打开撤退菜单，属于硬停区域。",
+      "green_ratio": 0.2744,
+      "green_mask": true
+    },
+    "battle/skill_cd_label.png": {
+      "layer": "cn",
+      "content": "技能冷却中的「剩余」二字（不含数字）",
+      "role": "state_indicator",
+      "sub_state": "skill_on_cooldown",
+      "host": [
+        "battle_skill"
+      ],
+      "anchor": [
+        35,
+        596,
+        34,
+        20
+      ],
+      "roi": [
+        20,
+        594,
+        70,
+        24
+      ],
+      "measured": {
+        "hit": 0.9926,
+        "hit_label": "冷却图标最小分（全库 305 个正样本）",
+        "miss": 0.9761,
+        "miss_label": "可用图标最大分（全库 2575 个负样本）"
+      },
+      "threshold": 0.984,
+      "status": "verified",
+      "note": "冷却图标左下角浮现的「剩余N」字样，只截「剩余」两字（数字随 CD 回合变化，不能入模板）。用途：判定技能是否在 CD。旧判据「图标饱和度」实测失效（CD 图标只是压暗不变灰，9 个里 0 个能分出），「亮度均值」也不行（伊吹1 可用时 mV=101.8、冷却时 107.9）。CCOEFF 相关系数也不行：摩根3 亮金底图上「剩余7」只有 0.699，压线漏判。最终用 SQDIFF_NORMED（越小越像）反相成相似度，冷却 0.9926+ / 可用 ≤0.9761，0.980~0.990 区间零样本。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "white_mask": true,
+      "method": "sqdiff"
+    },
+    "组队.png": {
+      "layer": "cn",
+      "content": "编队页整屏",
+      "role": "deprecated",
+      "host": [
+        "formation"
+      ],
+      "size": [
+        1280,
+        720
+      ],
+      "measured": {
+        "hit": 0.5971
+      },
+      "threshold": null,
+      "status": "rejected",
+      "note": "整屏模板，包含从者立绘等动态内容，换队伍即失效（0.5971）。留作反例：禁止整屏模板。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "石头不足.png": {
+      "layer": "cn",
+      "content": "「购买圣晶石」按钮",
+      "role": "forbidden",
+      "host": [
+        "dialog"
+      ],
+      "measured": {},
+      "threshold": 0.9,
+      "status": "unverified",
+      "note": "文件名有误导性：实际是付费购买按钮。已登记进 forbidden.json，命中即硬停。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "决定.png": {
+      "layer": "cn",
+      "content": "「决定」确认按钮",
+      "role": "click_target",
+      "host": [
+        "dialog"
+      ],
+      "measured": {
+        "hit": 0.5459,
+        "noise_floor": 0.4856
+      },
+      "threshold": null,
+      "status": "unverified",
+      "note": "通用确认按钮，只出现在确认弹窗。当前 6 张截图无任何弹窗，无从验证。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "每日1石.png": {
+      "layer": "cn",
+      "content": "「召唤×1次」",
+      "role": "click_target",
+      "host": [
+        "summon"
+      ],
+      "measured": {
+        "hit": 0.2869
+      },
+      "threshold": null,
+      "status": "unverified",
+      "note": "在召唤页内，未采集该页。属于付费路径（有偿石），使用前必须过 allow_consume。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "召唤.png": {
+      "layer": "cn",
+      "content": "召唤入口图标",
+      "role": "click_target",
+      "host": [
+        "home"
+      ],
+      "measured": {
+        "hit": 0.3732
+      },
+      "threshold": null,
+      "status": "unverified",
+      "note": "标准主界面截图上未命中，可能位于菜单展开态或需滚动。需补截确认。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "close_botton.png": {
+      "layer": "cn",
+      "content": "「关闭」按钮",
+      "role": "click_target",
+      "host": [
+        "quest_gate",
+        "dialog"
+      ],
+      "measured": {
+        "hit": 0.4406
+      },
+      "threshold": null,
+      "status": "unverified",
+      "note": "文件名为 close_botton（拼写如此）。当前 quest_gate 截图上未命中，可能是另一状态下的关闭按钮。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "dungeon_enter.png": {
+      "layer": "cn",
+      "content": "「任务开始」",
+      "role": "click_target",
+      "host": [
+        "daily"
+      ],
+      "measured": {
+        "hit": 0.3318
+      },
+      "threshold": null,
+      "status": "unverified",
+      "note": "每日任务列表上的「任务开始」，但当前 quest_list 是难度列表页，尚未选中具体副本，按钮未出现。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "助战选择界面标记.png": {
+      "layer": "cn",
+      "content": "「助战选择」页标题",
+      "role": "page_anchor",
+      "host": [
+        "support_select"
+      ],
+      "measured": {
+        "hit": 0.2601
+      },
+      "threshold": null,
+      "status": "unverified",
+      "note": "助战选择页标题。与 formation（队伍确认）是两页，不能混用。进本必经过这一页，优先级高。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "断网重连.png": {
+      "layer": "cn",
+      "content": "断线重连弹窗",
+      "role": "page_anchor",
+      "host": [
+        "dialog"
+      ],
+      "measured": {
+        "hit": 0.5579
+      },
+      "threshold": null,
+      "status": "unverified",
+      "note": "断线重连弹窗，属于软停触发条件之一，优先级高。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "chaldea_gate/scene_gate_title.png": {
+      "layer": "cn",
+      "content": "「迦勒底之门」页面标题",
+      "role": "page_anchor",
+      "host": [
+        "quest_gate",
+        "quest_gate_scrolled"
+      ],
+      "anchor": [
+        1015,
+        5,
+        265,
+        60
+      ],
+      "roi": [
+        960,
+        0,
+        320,
+        75
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.4584,
+        "noise_page": "daily"
+      },
+      "threshold": 0.95,
+      "status": "verified",
+      "green_mask": false,
+      "green_ratio": 0.0,
+      "note": "标题固定不随列表滚动，默认态与滚动态都命中（1.0000 / 0.9997），因此一个锚点可覆盖迦勒底之门的两种滚动状态。这是该页目前唯一的页面锚点。"
+    },
+    "chaldea_gate/scene_daily_title.png": {
+      "layer": "cn",
+      "content": "「每日任务 / Daily Quest」页面标题",
+      "role": "page_anchor",
+      "host": [
+        "daily"
+      ],
+      "anchor": [
+        1035,
+        5,
+        245,
+        60
+      ],
+      "roi": [
+        980,
+        0,
+        300,
+        75
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.3436,
+        "noise_page": "quest_gate"
+      },
+      "threshold": 0.95,
+      "status": "verified",
+      "green_mask": false,
+      "green_ratio": 0.0,
+      "note": "每日任务列表页的锚点。与入口横幅「日常副本.png」区分：那个是入口，这个是页面本身。"
+    },
+    "home/icon_level.png": {
+      "layer": "cn",
+      "content": "御主等级图标（金色四芒星花）",
+      "role": "numeric_anchor",
+      "host": [
+        "home"
+      ],
+      "anchor": [
+        166,
+        605,
+        48,
+        51
+      ],
+      "roi": [
+        150,
+        510,
+        340,
+        170
+      ],
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "measured": {
+        "hit": 0.9345,
+        "noise_floor": 0.42,
+        "noise_page": "home_menu_open"
+      },
+      "note": "主界面数值面板锚点。菜单展开态（home_menu_open）面板不可见，实测 0.4158，天然拒绝——这正好实现「非标准态不可读数」。跨图：6 张标准态全部 0.9345。"
+    },
+    "home/icon_quartz_fragment.png": {
+      "layer": "cn",
+      "content": "圣晶石碎片图标（彩色菱形）",
+      "role": "numeric_anchor",
+      "host": [
+        "home"
+      ],
+      "anchor": [
+        304,
+        574,
+        21,
+        22
+      ],
+      "roi": [
+        150,
+        510,
+        340,
+        170
+      ],
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.68,
+        "noise_page": "home_menu_open"
+      },
+      "note": "顶行（圣晶石/碎片）锚点。不用 icon_quartz 做锚点：它的背景是轮换的主界面立绘，跨图只有 0.7269，阈值压不住；碎片图标是自包含图形，跨图 1.0000。圣晶石/碎片两个数值区的偏移都以它为基准。"
+    },
+    "login/请点击游戏界面.png": {
+      "layer": "cn",
+      "content": "「请点击游戏界面」提示（冷启动从者信息页）",
+      "role": "click_target",
+      "host": [
+        "title_splash"
+      ],
+      "anchor": [
+        428,
+        575,
+        234,
+        52
+      ],
+      "roi": [
+        300,
+        520,
+        680,
+        130
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.616,
+        "same_anchor": true
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "note": "冷启动第一页底部提示，点画面任意处继续。页面从者立绘/介绍会变，此提示固定。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "white_mask": false
+    },
+    "login/点击屏幕.png": {
+      "layer": "cn",
+      "content": "「点击屏幕」提示（FGO 标题页）",
+      "role": "click_target",
+      "host": [
+        "title"
+      ],
+      "anchor": [
+        540,
+        600,
+        200,
+        40
+      ],
+      "roi": [
+        460,
+        570,
+        360,
+        90
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.384,
+        "same_anchor": true
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "note": "FGO 标题页底部「点击屏幕」提示（白色+蓝色描边），y585-620。之前误把副标题「命运—冠位指定」当成了它，已修正。点其中心推进。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "white_mask": true
+    },
+    "login/公告关闭.png": {
+      "layer": "cn",
+      "content": "公告/弹窗右上角 × 关闭按钮",
+      "role": "click_target",
+      "host": [
+        "announcement"
+      ],
+      "anchor": [
+        1018,
+        0,
+        62,
+        58
+      ],
+      "roi": [
+        990,
+        0,
+        200,
+        90
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.564,
+        "same_anchor": true
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "note": "黑色方形带白×，公告/弹窗通用关闭按钮。内容天天变，此按钮固定。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "daily/召唤十连.png": {
+      "layer": "cn",
+      "content": "「召唤×10次」按钮（友情点 10 连）",
+      "role": "click_target",
+      "host": [
+        "friend_pool"
+      ],
+      "anchor": [
+        455,
+        400,
+        175,
+        80
+      ],
+      "roi": [
+        400,
+        350,
+        300,
+        150
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.378,
+        "same_anchor": true
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "note": "友情点召唤页底部中间，消耗 2000 友情点。MaaFgo 旧模板已过时，本模板从当前版本截图提取。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "daily/全部领取.png": {
+      "layer": "cn",
+      "content": "礼物盒「全部领取」绿色按钮",
+      "role": "click_target",
+      "host": [
+        "gift_box"
+      ],
+      "anchor": [
+        824,
+        165,
+        224,
+        54
+      ],
+      "roi": [
+        780,
+        130,
+        300,
+        100
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.562,
+        "same_anchor": true
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "note": "礼物盒右上绿色大按钮，一键领取。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "daily/交换.png": {
+      "layer": "cn",
+      "content": "种树/苹果兑换「交换」按钮",
+      "role": "click_target",
+      "host": [
+        "apple_tree"
+      ],
+      "anchor": [
+        590,
+        478,
+        190,
+        55
+      ],
+      "roi": [
+        500,
+        440,
+        350,
+        100
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.452,
+        "same_anchor": true
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "note": "苹果兑换弹窗底部右侧「交换」按钮。注意：行动力不足时点了也不生效，需先校验 AP。",
+      "green_ratio": 0.0,
+      "green_mask": false
+    },
+    "login/清除缓存.png": {
+      "layer": "cn",
+      "content": "标题页左下「清除缓存」按钮（稳定锚点）",
+      "role": "click_target",
+      "host": [
+        "title"
+      ],
+      "anchor": [
+        25,
+        555,
+        155,
+        40
+      ],
+      "roi": [
+        0,
+        540,
+        240,
+        90
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.642,
+        "same_anchor": true
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "note": "标题页永久按钮，不随剧情/背景变化。用作标题页锚点比发光的「点击屏幕」更稳。点击应点屏幕中央而非本按钮。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "white_mask": true
+    },
+    "battle/scene_result.png": {
+      "layer": "cn",
+      "content": "战斗结果标题「战斗结果」",
+      "role": "phase_indicator",
+      "sub_state": "result",
+      "host": [
+        "battle_result"
+      ],
+      "anchor": [
+        543,
+        30,
+        215,
+        62
+      ],
+      "roi": [
+        460,
+        10,
+        360,
+        110
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "战斗结果页",
+        "miss": 0.111,
+        "miss_page": "战斗/主界面（最大分）"
+      },
+      "threshold": 0.7,
+      "status": "verified",
+      "note": "战斗胜利后出现的结果页标题。带蓝白描边的四字，位于画面顶部正中。实测同批负样本（主界面/技能阶段/出卡阶段）≤0.111，判别力 9 倍。用于让 runtime 判定「这场打完了」，此前只有 RESULT 枚举没有模板，永远判不到，循环会一直空转。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "white_mask": true,
+      "method": "ccoeff"
+    },
+    "battle/np_full_label.png": {
+      "layer": "cn",
+      "content": "宝具槽「100%」字样",
+      "role": "state_indicator",
+      "sub_state": "np_charged",
+      "host": [
+        "battle_skill",
+        "battle_card"
+      ],
+      "anchor": [
+        548,
+        656,
+        74,
+        22
+      ],
+      "roi": [
+        500,
+        640,
+        190,
+        60
+      ],
+      "measured": {
+        "hit": 0.932,
+        "hit_label": "NP 满时最小分",
+        "miss": 0.703,
+        "miss_label": "未满时最大分"
+      },
+      "threshold": 0.85,
+      "status": "verified",
+      "note": "宝具槽满时的「100%」白色数字。用来看「谁可以放宝具」——宝具卡位置随张数变化，没有这个判定就无法选宝具卡。每槽一个固定 ROI（x 255/500/820，宽 190，y 640~700），实测 100% → 0.93~1.00，80%/72%/45%/9%/0% → ≤0.703，阈值 0.85 两边余量 0.08/0.15。注意 ROI 必须收紧到文字带，放宽到整条槽会把别的亮字当模板（曾出现负样本 0.912）。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
+    },
+    "battle/target_select.png": {
+      "layer": "cn",
+      "content": "「请选择对象」目标选择遮罩",
+      "role": "phase_indicator",
+      "sub_state": "target_select",
+      "host": [
+        "battle_skill",
+        "battle_card"
+      ],
+      "anchor": [
+        548,
+        158,
+        182,
+        58
+      ],
+      "roi": [
+        500,
+        140,
+        280,
+        100
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "目标选择遮罩",
+        "miss": 0.139,
+        "miss_page": "技能/出卡/结果页（最大分）"
+      },
+      "threshold": 0.7,
+      "status": "verified",
+      "note": "从者技能或御主技能需要指定目标时弹出的全屏遮罩标题。没有它，循环会把遮罩当成 other 一直等下去（实机卡死过一次：伊吹2 弹目标选择，80 次循环全在 other）。白字掩码 + CCOEFF，实测正样本 1.000、负样本 ≤0.139。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "white_mask": true,
+      "method": "ccoeff"
+    }
+  },
+  "battle_anchors_missing": {
+    "severity": "medium",
+    "resolved": "已解决：scene_main_battle 与 scene_command_selection 实测确认是「攻击按钮」与「出卡返回按钮」，两者互补，可区分技能阶段与出卡阶段。",
+    "still_missing": [
+      "battle/skill_panel.png    技能面板展开态",
+      "battle/attack_center.png  「攻击」按钮完整区域（作为点击落点，现有模板只覆盖上半部）",
+      "battle/card_slot_1.png    手牌卡框（不含卡面内容）",
+      "battle/turn_area.png      回合数区域（配合数字字形读回合）",
+      "battle/result.png         结算/奖励页",
+      "battle/defeat_dialog.png  战败弹窗（安全红线依赖）"
+    ],
+    "consequence": "技能阶段与出卡阶段已可判定，但「技能面板是否展开」「是否已在结算页」「是否战败」仍不可判，这三项是 M2 战斗循环的最小闭环。"
+  },
+  "pending_captures": [
+    {
+      "page": "battle_skill_panel",
+      "why": "技能面板展开态，战斗感知的真正起点"
+    },
+    {
+      "page": "battle_result",
+      "why": "结算页，日常刷本循环的出口"
+    },
+    {
+      "page": "dialog_defeat",
+      "why": "战败弹窗，安全红线硬停判据"
+    },
+    {
+      "page": "dialog_purchase_quartz",
+      "why": "验证 forbidden 模板，安全红线依赖它"
+    },
+    {
+      "page": "support_select",
+      "why": "验证 助战选择界面标记.png，进本必经过"
+    },
+    {
+      "page": "summon",
+      "why": "验证 召唤.png / 每日1石.png"
+    },
+    {
+      "page": "dialog_confirm",
+      "why": "验证 决定.png / 编队决定.png"
+    },
+    {
+      "page": "quest_gate_default",
+      "why": "迦勒底之门默认顶部，验证「需先滚动」判据"
+    }
+  ]
+}

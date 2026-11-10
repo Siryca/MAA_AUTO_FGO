@@ -1,0 +1,189 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+/* 注意：不要给 body 加 overflow:hidden —— 它会传播到视口，
+   导致在普通浏览器里窗口小于设计稿时既不能滚动又看不到底部。
+   背景放在 html 上，缩放/滚动时视口剩余区域不会露白。 */
+html { overflow: auto; min-height: 100%;
+       background: radial-gradient(circle at 20% 0%, #1b2a44 0%, #0b1018 62%); }
+body { width: 1280px; height: 800px;
+       font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+       color: #e6edf7; }
+.canvas { width: 1280px; height: 800px; display: flex; align-items: center;
+          justify-content: center; }
+.window { width: 1232px; height: 752px; display: flex; flex-direction: column;
+          background: #131a26; border: 1px solid #34435c; border-radius: 12px;
+          box-shadow: 0 24px 70px rgba(0,0,0,.55); overflow: hidden; }
+.titlebar { height: 40px; flex: none; display: flex; align-items: center;
+            gap: 10px; padding: 0 16px; background: #0e1420;
+            border-bottom: 1px solid #2a3648; font-size: 13px; }
+.logo { color: #4aa3ff; font-size: 16px; }
+.title-sub { color: #7f92ae; font-size: 12px; }
+.traffic { margin-left: auto; display: flex; gap: 6px; }
+.traffic i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+.tabs { height: 46px; flex: none; display: flex; align-items: stretch;
+        background: #111927; border-bottom: 1px solid #2a3648; padding: 0 12px; }
+.tab { min-width: 110px; display: flex; align-items: center; justify-content: center;
+       font-size: 13px; color: #899cb8; border-bottom: 2px solid transparent; }
+.tab.active { color: #dce9ff; border-bottom-color: #4aa3ff;
+              background: linear-gradient(180deg, rgba(74,163,255,.12), transparent); }
+.tab.active b { color: #4aa3ff; }
+.content { flex: 1; display: flex; gap: 14px; padding: 16px; min-height: 0; }
+.main { flex: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.legend { width: 252px; flex: none; background: #18212f; border: 1px solid #2a3648;
+          border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.legend h3 { font-size: 13px; color: #cfe0fa; padding-bottom: 8px;
+             border-bottom: 1px solid #2a3648; }
+.leg { display: flex; gap: 9px; align-items: flex-start; font-size: 11.5px;
+       line-height: 1.55; color: #a9bbd3; }
+.leg b { color: #e6edf7; font-weight: 600; }
+.tag { flex: none; width: 19px; height: 19px; border-radius: 50%; background: #2566b8;
+       color: #fff; font-size: 11px; display: flex; align-items: center;
+       justify-content: center; font-weight: 700; margin-top: 1px; }
+.tag.dim { background: #4a5568; }
+.card { background: #18212f; border: 1px solid #2a3648; border-radius: 10px;
+        padding: 13px 15px; }
+.card h3 { font-size: 13px; color: #cfe0fa; margin-bottom: 11px;
+           display: flex; align-items: center; gap: 8px; }
+.card h3 .hint { margin-left: auto; font-size: 11px; color: #7f92ae; font-weight: 400; }
+.cols { display: flex; gap: 12px; }
+.col { flex: 1; min-width: 0; }
+.row { display: flex; align-items: center; gap: 9px; margin: 8px 0; font-size: 12px; }
+.row .label { width: 96px; flex: none; color: #93a6c1; }
+.control { flex: 1; height: 30px; background: #0f1622; border: 1px solid #33425a;
+           border-radius: 6px; display: flex; align-items: center; padding: 0 10px;
+           font-size: 12px; color: #dbe7f8; justify-content: space-between; }
+.control .caret { color: #6f83a0; }
+.control.muted { color: #6f83a0; }
+.btn { height: 32px; padding: 0 16px; border-radius: 6px; border: 1px solid #3a72c8;
+       background: #235aa8; color: #fff; font-size: 12px; display: inline-flex;
+       align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.btn.ghost { background: #1a2434; border-color: #3a4962; color: #b9c9e0; }
+.btn.danger { background: #7a2530; border-color: #b6424e; }
+.btn.amber { background: #6b4a12; border-color: #a8791f; }
+.btn.small { height: 26px; padding: 0 11px; font-size: 11px; }
+.note { font-size: 11px; color: #7f92ae; line-height: 1.6; }
+.ok { color: #43d39b; } .warn { color: #f0b429; } .err { color: #f07373; }
+.pill { display: inline-flex; align-items: center; gap: 5px; border-radius: 20px;
+        padding: 3px 9px; font-size: 11px; background: #1d3a30; color: #58d5a3; }
+.pill.off { background: #3a2a2a; color: #e79b9b; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #43d39b; display: inline-block; }
+.dot.red { background: #ef5d5d; }
+.list { display: flex; flex-direction: column; gap: 6px; }
+.item { height: 34px; background: #0f1622; border: 1px solid #2a3648; border-radius: 6px;
+        display: flex; align-items: center; gap: 10px; padding: 0 11px; font-size: 12px; }
+.item.sel { background: #1b3355; border-color: #4aa3ff; }
+.item .right { margin-left: auto; color: #7f92ae; font-size: 11px; }
+.chk { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #5a6d8a;
+       flex: none; display: flex; align-items: center; justify-content: center;
+       font-size: 10px; color: #fff; }
+.chk.on { background: #2f7bd8; border-color: #2f7bd8; }
+.bar { height: 7px; border-radius: 4px; background: #0f1622; overflow: hidden; }
+.bar i { display: block; height: 100%; background: #4aa3ff; }
+.bar.amber i { background: #f0b429; }
+.screen { height: 218px; background: linear-gradient(180deg, #17233a, #0d1524 70%);
+          border: 1px solid #34435c; border-radius: 8px; position: relative;
+          overflow: hidden; }
+.screen .enemies { display: flex; gap: 26px; padding: 14px 22px; }
+.enemy { width: 96px; }
+.enemy .hp { height: 6px; background: #3a2530; border-radius: 3px; margin-top: 6px; }
+.enemy .hp i { display: block; height: 100%; width: 72%; background: #d05b6c; border-radius: 3px; }
+.screen .labelbar { position: absolute; top: 10px; right: 12px; font-size: 10px;
+                    color: #7f92ae; }
+.cards5 { position: absolute; left: 0; right: 0; bottom: 14px; display: flex;
+          justify-content: center; gap: 20px; }
+.cardc { width: 86px; height: 88px; border-radius: 8px; border: 2px solid rgba(255,255,255,.12);
+         display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px;
+         font-size: 11px; color: #fff; }
+.cardc.r { background: linear-gradient(160deg, #8e2230, #3d1420); }
+.cardc.b { background: linear-gradient(160deg, #1c4f9e, #102641); }
+.cardc.g { background: linear-gradient(160deg, #1d7250, #0e3327); }
+.matchbox { position: absolute; left: 26px; top: 74px; width: 122px; height: 52px;
+            border: 1.5px dashed #4aa3ff; border-radius: 4px; }
+.matchbox span { position: absolute; top: -17px; left: -1px; font-size: 10px;
+                 color: #0b1018; background: #4aa3ff; padding: 1px 5px; border-radius: 3px; }
+table { width: 100%; border-collapse: collapse; font-size: 11px; }
+th { text-align: left; color: #7f92ae; font-weight: 500; padding: 5px 6px;
+     border-bottom: 1px solid #2a3648; }
+td { padding: 5px 6px; border-bottom: 1px solid #202b3b; color: #b9c9e0; }
+.dashed { border: 1px dashed #4a5b76; background: rgba(74,163,255,.04); }
+.statusbar { height: 28px; flex: none; background: #0e1420; border-top: 1px solid #2a3648;
+             display: flex; align-items: center; gap: 14px; padding: 0 16px;
+             font-size: 10.5px; color: #7f92ae; }
+.statusbar .right { margin-left: auto; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+.kv { display: flex; justify-content: space-between; font-size: 11.5px; padding: 5px 0; }
+.kv span { color: #93a6c1; } .kv b { color: #dbe7f8; font-weight: 600; }
+.smallcard { background: #0f1622; border: 1px solid #2a3648; border-radius: 8px; padding: 10px; }
+.smallcard h4 { font-size: 11.5px; color: #cfe0fa; margin-bottom: 8px; }
+</style></head><body><div class="canvas"><div class="window"><div class="titlebar"><span class="logo">◆</span> MAA_AUTO_FGO<span class="title-sub">· 战斗配置</span><span class="traffic"><i style="background:#ef5d5d"></i><i style="background:#f0b429"></i><i style="background:#43d39b"></i></span></div><div class="tabs"><div class="tab">连接</div><div class="tab">任务</div><div class="tab">运行</div><div class="tab active"><b>◆</b> 战斗配置</div><div class="tab">调试</div></div><div class="content"><div class="main">
+<div class="card" style="flex:none;display:flex;align-items:center;gap:12px;border-color:#2f5f9e">
+  <span class="tag">1</span>
+  <div style="font-size:11.5px;line-height:1.6"><b>技能释放策略</b>　不配置 = 默认第 1 回合技能全开；
+  之后每次技能阶段按配置顺序释放「CD 已好」的技能；同一回合内顺序生效。</div>
+  <div class="pill" style="margin-left:auto">已实现</div>
+</div>
+<div class="cols" style="flex:1;min-height:0">
+  <div class="col" style="display:flex;flex-direction:column;gap:12px">
+    <div class="card" style="flex:1;display:flex;flex-direction:column">
+      <h3><span class="tag">2</span> 从者检索 <span class="hint">ServantIndex.search() · 481 从者</span></h3>
+      <div class="row" style="margin:0 0 10px 0">
+        <div class="control">输入中文名 / 日文名 / 职阶 / ID…</div>
+        <div class="btn small">搜索</div></div>
+      <div class="row" style="margin-bottom:7px"><span class="tag">3</span>
+        <span class="note">搜索结果（示例：阿尔托莉雅）</span></div>
+      <div class="list">
+        <div class="item sel"><span class="chk on">✓</span>阿尔托莉雅·潘德拉贡<span class="right">Saber · 5★ · #2</span></div>
+        <div class="item">阿尔托莉雅〔Alter〕<span class="right">Saber · 4★</span></div>
+        <div class="item">阿尔托莉雅·卡斯特<span class="right">Caster · 5★</span></div>
+        <div class="item">阿尔托莉雅〔Lancer〕<span class="right">Lancer · 5★</span></div>
+        <div class="item">谜之女主角 X<span class="right">Assassin · 5★</span></div>
+        <div class="item">奥尔加玛丽<span class="right">Beast · 5★</span></div>
+      </div>
+      <div class="note" style="margin-top:auto;padding-top:9px">中文名来自 servant_names_cn.json；缺失时回退日文原名。</div>
+    </div>
+  </div>
+  <div class="col" style="display:flex;flex-direction:column;gap:12px;max-width:340px">
+    <div class="card" style="flex:1">
+      <h3>当前从者：<b style="color:#4aa3ff">阿尔托莉雅·潘德拉贡</b></h3>
+      <div class="note" style="margin-bottom:12px">设置 3 个技能的释放先后（不能有重复）</div>
+      <div class="row"><span class="tag">4</span><span class="label">第 1 个释放</span>
+        <div class="control">技能 2<span class="caret">▾</span></div></div>
+      <div class="row"><span class="label">第 2 个释放</span>
+        <div class="control">技能 1<span class="caret">▾</span></div></div>
+      <div class="row"><span class="label">第 3 个释放</span>
+        <div class="control">技能 3<span class="caret">▾</span></div></div>
+      <div class="note" style="margin-top:12px;border-left:2px solid #4aa3ff;padding-left:9px">
+        当前顺序 <b class="ok">2 → 1 → 3</b>；保存时校验不重复，运行时过滤 CD 中技能。</div>
+      <div class="row" style="margin-top:16px"><span class="tag">5</span>
+        <div class="btn small">保存配置</div><div class="btn small ghost">清除配置</div></div>
+      <div class="note" style="margin-top:9px">写入 config/servant_skills.json；清除后恢复默认 (1,2,3)。</div>
+    </div>
+    <div class="card dashed">
+      <h4 style="font-size:11.5px;color:#8fa0b8;margin-bottom:8px"><span class="tag dim">6</span> 二期规划（虚线 = 未实现）</h4>
+      <div class="note">编队六宫格 · 御主礼装选择 · 助战筛选 · 回合动作表 · 保存前 schema 校验<br>
+      <span class="warn">技术选型偏离：</span>docs/08 原计划 pywebview+Vue 独立窗口，现合并进 PySide6 主窗口。</div>
+    </div>
+  </div>
+</div>
+</div><div class="legend"><h3>元素功能说明</h3><div class="leg"><span class="tag">1</span><div><b>策略说明卡</b><br>默认第 1 回合全开，之后按序放 CD 好的</div></div><div class="leg"><span class="tag">2</span><div><b>搜索框</b><br>中文名 / 日文名 / 职阶 / ID</div></div><div class="leg"><span class="tag">3</span><div><b>从者列表</b><br>中文名 + 职阶 + 星数，选中载入配置</div></div><div class="leg"><span class="tag">4</span><div><b>顺序下拉 ×3</b><br>技能释放先后，保存时校验不重复</div></div><div class="leg"><span class="tag">5</span><div><b>保存 / 清除</b><br>写 config/servant_skills.json / 恢复默认</div></div><div class="leg"><span class="tag dim">6</span><div><b>二期规划</b><br>编队六宫格 / 回合表（未实现）</div></div><div class="leg"><span class="tag">·</span><div><b>唯一已实现</b><br>app/window.py · 其余 4 页为设计稿</div></div></div></div><div class="statusbar"><span>● 设备就绪</span><span>PySide6 6.12</span><span>逻辑坐标 1280×720</span><span>深色主题（可跟随系统）</span><span class="right">M0–M6 里程碑 · 设计稿 v1</span></div></div></div>
+<script>
+(function () {
+  // 分页（800 高）：宽高一起约束，缩到一次看全。
+  // 总览（1600 高长图）：只按宽度缩放，纵向交给滚动条，否则字会小到看不清。
+  var W = 1280, H = 800, fitHeight = true;
+  function fit() {
+    var cw = document.documentElement.clientWidth;
+    var ch = document.documentElement.clientHeight;
+    var s = 1;
+    if (cw < W - 24 || (fitHeight && ch < H - 24)) {
+      s = Math.min(cw / W, 1);
+      if (fitHeight) { s = Math.min(s, ch / H); }
+    }
+    document.body.style.zoom = s;
+  }
+  fit();
+  window.addEventListener('resize', fit);
+})();
+</script>
+</body></html>

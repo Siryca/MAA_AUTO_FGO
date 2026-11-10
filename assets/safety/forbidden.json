@@ -1,0 +1,51 @@
+{
+  "schema_version": 2,
+  "description": "危险模板清单。静态校验（validate_pipeline）与运行时 SafetyStop 都读这一份，禁止各写一份。",
+  "updated_at": "2026-11-08",
+  "matching": {
+    "threshold": 0.90,
+    "note": "危险模板一律用高召回阈值：宁可误报停一次（用户点一下继续），不可漏报点一次（不可逆）。"
+  },
+  "templates": [
+    {
+      "path": "石头不足.png",
+      "layer": "cn",
+      "content": "购买圣晶石",
+      "kind": "paid",
+      "status": "available",
+      "note": "文件名叫「石头不足」，实测内容是付费购买按钮。保留文件名以对齐上游资源。"
+    },
+    { "path": "safety/quartz_continue.png", "content": "圣晶石续关", "kind": "paid", "status": "pending" },
+    { "path": "safety/quartz_ap_refill.png", "content": "圣晶石回复AP", "kind": "paid", "status": "pending" },
+    { "path": "safety/revive_stone.png", "content": "灵脉石续关", "kind": "item", "status": "pending" },
+    { "path": "safety/spell_use.png", "content": "令咒使用", "kind": "paid", "status": "pending" },
+    { "path": "safety/retreat.png", "content": "撤退/放弃任务", "kind": "destructive", "status": "pending" },
+    { "path": "safety/burn_servant.png", "content": "从者灵基变还", "kind": "destructive", "status": "pending" },
+    { "path": "safety/burn_equip.png", "content": "礼装卖出", "kind": "destructive", "status": "pending" },
+    { "path": "safety/holy_grail.png", "content": "圣杯/传承结晶消耗", "kind": "destructive", "status": "pending" },
+    { "path": "safety/transfer_code.png", "content": "引继码", "kind": "account", "status": "pending" },
+    { "path": "safety/logout.png", "content": "登出", "kind": "account", "status": "pending" }
+  ],
+  "actions": [
+    "retreat",
+    "use_quartz",
+    "use_spell",
+    "use_revive_stone",
+    "burn_servant",
+    "burn_equip",
+    "use_grail",
+    "transfer_account",
+    "logout"
+  ],
+  "action_policy": {
+    "retreat": "forbidden",
+    "use_quartz": "requires allow_consume(PAID_QUARTZ)",
+    "use_spell": "forbidden",
+    "use_revive_stone": "requires explicit option",
+    "burn_servant": "forbidden",
+    "burn_equip": "forbidden",
+    "use_grail": "forbidden",
+    "transfer_account": "forbidden",
+    "logout": "forbidden"
+  }
+}

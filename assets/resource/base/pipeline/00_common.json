@@ -1,0 +1,226 @@
+{
+  "通用-打开菜单": {
+    "doc": "打开右下角菜单。菜单按钮在多页同坐标出现（主界面/迦勒底之门/每日任务），是共享 UI，不是页面锚点。该模板是绿幕抠图（35% 纯绿背景），必须 green_mask=true——漏写会让分值从 0.9987 掉到 0.4189，表现为「永远点不到菜单」。阈值 0.99 是因为它在战斗画面也能蹭到 0.9464。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "菜单.png",
+        "roi": [1080, 590, 190, 100],
+        "threshold": 0.99,
+        "green_mask": true
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_wait_freezes": 600,
+    "next": []
+  },
+
+  "回主界面": {
+    "doc": "M0-8 通用兜底：从任意非战斗页面退回主界面。只点击左上角的返回按钮，不使用 ESC 键——ESC 在战斗内会打开撤退菜单，属于硬停区域。循环上限由「回主界面-点返回」的 max_hit 控制。",
+    "next": [
+      "回主界面-已到达",
+      "回主界面-点返回"
+    ],
+    "max_hit": 30
+  },
+
+  "回主界面-已到达": {
+    "doc": "主界面判定：左上角「通知」标签。实测 home 两种滚动状态均为 0.9931，噪声底 0.7045，阈值 0.95。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "main_ui.png",
+        "roi": [40, 0, 140, 90],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "DoNothing"
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "已回到主界面"
+    },
+    "next": []
+  },
+
+  "回主界面-点返回": {
+    "doc": "左上角返回按钮。ROI 限定在左上角是关键安全属性：战斗内的返回按钮位于右下角 (1135,656)，永远落不进这个 ROI，因此本节点不可能误触战斗撤退菜单。点击用识别结果中心，不写死坐标。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "back.png",
+        "roi": [40, 0, 140, 80],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_delay": 600,
+    "max_hit": 15,
+    "next": [
+      "回主界面"
+    ]
+  },
+
+  "进入迦勒底之门": {
+    "doc": "从主界面进入迦勒底之门。主界面右侧列表可滚动，入口可能已被滑出屏幕（实测同一入口出现过 y=521 与 y=204，也出现过完全不可见的第三种状态）。所以：先尝试识别，未命中则手指向下滑（列表回到更早条目）再试。「迦勒底之门」是列表第一项，滑到顶必然可见。最多 10 次滑动，仍找不到就失败。",
+    "next": [
+      "进入迦勒底之门-点击",
+      "进入迦勒底之门-回顶部"
+    ],
+    "max_hit": 8
+  },
+
+  "进入迦勒底之门-点击": {
+    "doc": "命中入口则点击。ROI 覆盖列表整个可滚动范围，点击用识别中心——写死坐标会点在空处。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chaldea_gate/主界面页签-迦勒底之门.png",
+        "roi": [690, 130, 330, 490],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_wait_freezes": 800,
+    "focus": {
+      "Node.Action.Succeeded": "已点击迦勒底之门入口"
+    },
+    "next": [
+      "进入迦勒底之门-已到达"
+    ]
+  },
+
+  "进入迦勒底之门-回顶部": {
+    "doc": "手指向下滑 = 列表回到更早的条目。起止点选在列表空白处，避开条目中心，减少被识别成点击的可能。",
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [900, 560, 60, 60],
+        "end": [
+          [900, 160, 60, 60]
+        ],
+        "duration": 500
+      }
+    },
+    "post_wait_freezes": 600,
+    "max_hit": 10,
+    "next": [
+      "进入迦勒底之门"
+    ]
+  },
+
+  "进入迦勒底之门-已到达": {
+    "doc": "到达确认：右上角「迦勒底之门」标题。标题固定不随列表滚动（默认态 1.0000 / 滚动态 0.9997），是这一页目前唯一的页面锚点。识别不到说明点击没落地，直接失败而不是继续往下走。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chaldea_gate/scene_gate_title.png",
+        "roi": [960, 0, 320, 75],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "DoNothing"
+    },
+    "next": []
+  },
+
+  "日常-进入每日任务": {
+    "doc": "前置校验：必须已经站在迦勒底之门页面上。没有这道门，本流程会在任意页面执行滑动——实测发生过一次：在主界面上滑了 8 次，把「迦勒底之门」入口滑出了屏幕，后续所有步骤全部失效。校验失败就整体失败，绝不带病滑动。",
+    "next": [
+      "日常-进入每日任务-就绪"
+    ]
+  },
+
+  "日常-进入每日任务-就绪": {
+    "doc": "迦勒底之门页面确认。通过后才允许滚动。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chaldea_gate/scene_gate_title.png",
+        "roi": [960, 0, 320, 75],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "DoNothing"
+    },
+    "next": [
+      "日常-查找每日任务"
+    ]
+  },
+
+  "日常-查找每日任务": {
+    "doc": "分流节点：命中则点击，未命中则滚动一次。",
+    "next": [
+      "日常-点击每日任务",
+      "日常-向下滚动"
+    ]
+  },
+
+  "日常-点击每日任务": {
+    "doc": "「每日任务 / Daily Quest」入口横幅。文件名是「日常副本」，内容已实测确认。位于右侧可滚动列表内，位置随滚动变化，因此 ROI 覆盖整个列表高度，点击用识别中心。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chaldea_gate/日常副本.png",
+        "roi": [860, 100, 300, 460],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_wait_freezes": 800,
+    "focus": {
+      "Node.Action.Succeeded": "已点击每日任务入口"
+    },
+    "next": [
+      "日常-每日任务-已进入"
+    ]
+  },
+
+  "日常-向下滚动": {
+    "doc": "在右侧列表区向上滑（内容上移）。滑动是唯一没有识别依据的动作，所以滑后必须等画面稳定再识别，否则会拿到中间帧。起点避开列表项中心，减少被当成点击的可能。",
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [1050, 480, 60, 60],
+        "end": [
+          [1050, 260, 60, 60]
+        ],
+        "duration": 500
+      }
+    },
+    "post_wait_freezes": 400,
+    "max_hit": 8,
+    "next": [
+      "日常-查找每日任务"
+    ]
+  },
+
+  "日常-每日任务-已进入": {
+    "doc": "到达确认：右上角「每日任务 / Daily Quest」标题。实测 1.0000，噪声底 0.3436。识别不到说明没进到列表页，直接失败。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chaldea_gate/scene_daily_title.png",
+        "roi": [980, 0, 300, 75],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "DoNothing"
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "已进入每日任务列表"
+    },
+    "next": []
+  }
+}

@@ -1,0 +1,203 @@
+"""战斗运行时：回合循环（docs/05 §5.3）。
+
+把感知、决策、执行串起来，跑完整场战斗。核心是一个 while 循环：
+
+    每帧截图 → 判阶段 → 可决策阶段则 decide + execute → 等待 → 下一帧
+
+纪律：runtime 负责**节奏**（等待间隔、停止检查、超时保护），不做「选哪张卡」
+的判断——那是 decider 的事。executor 也不判断成败，runtime 用 `expect_phase`
+在下一帧校验「点了没反应」的静默失败。
+
+设备/依赖全部通过可注入的函数传入，便于单测（mock 截图 + mock 点击）。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Callable
+
+from agent.battle.decider import ActionPlan, decide
+from agent.battle.executor import Executor, execute
+from agent.battle.perception import BattlePhase, perceive
+from agent.vision.matcher import TemplateLibrary
+
+# 等待下一帧的默认间隔（秒）。动画/过场阶段用长间隔，避免高频截图。
+_WAIT_ANIMATION = 0.5
+_WAIT_IDLE = 0.2
+
+
+class BattleResult(str, Enum):
+    """一场战斗的结束原因。"""
+
+    WIN = "win"
+    LOSE = "lose"
+    ABORTED = "aborted"  # 收到停止信号
+    TIMEOUT = "timeout"  # 超过 max_turns
+    RESULT = "result"  # 进入结算页（胜负未判，由 pipeline 继续处理）
+
+
+@dataclass
+class BattleOutcome:
+    result: BattleResult
+    turns: int
+    note: str = ""
+
+    def describe(self) -> str:
+        return f"{self.result.value}（{self.turns} 回合）{self.note or ''}"
+
+
+# 依赖注入类型：截图 () -> frame，点击 (x,y) -> bool，停止探测 () -> bool，
+# 等待 (秒) -> None（测试注入 no-op）。
+Screencap = Callable[[], Any]
+Click = Callable[[int, int], bool]
+StopProbe = Callable[[], bool]
+Sleeper = Callable[[float], None]
+# 波次探测：读一帧战斗状态 -> 当前波次（1 起），识别不到返回 None。
+# 敌方感知尚未接入（ADR-005），默认 None 表示「波次未知，恒为 1」。
+WaveProbe = Callable[[Any], int | None]
+
+
+def _noop_sleep(_s: float) -> None:
+    return None
+
+
+@dataclass
+class BattleTracker:
+    """波次状态机：跨帧维护「当前波次」与「本波是否已放宝具」。
+
+    由 runtime 持有并驱动；decider 通过 BattleContext 读取（保持无状态）。
+    波次推进依赖敌方感知（wave_probe），在敌方感知未接入前恒为 1，表现为
+    「第 1 波放宝具后，后续一直走残留波次补伤害」——fail-closed。
+    """
+
+    wave: int = 1
+    np_fired: set[int] = field(default_factory=set)
+
+    def advance_to(self, wave: int) -> None:
+        """推进到更大波次（只增不减；跃迁不合法时忽略）。"""
+        if wave > self.wave:
+            self.wave = wave
+
+    def mark_np_fired(self) -> None:
+        """标记当前波次的宝具已放。"""
+        self.np_fired.add(self.wave)
+
+    def context(self) -> "BattleContext":
+        from agent.battle.decider import BattleContext  # noqa: PLC0415
+
+        return BattleContext(wave=self.wave, wave_np_fired=frozenset(self.np_fired))
+
+
+class BattleRuntime:
+    """回合循环。构造时注入设备能力，`run()` 驱动完整一场。"""
+
+    def __init__(
+        self,
+        screencap: Screencap,
+        click: Click,
+        library: TemplateLibrary,
+        *,
+        max_turns: int = 40,
+        stop_probe: StopProbe | None = None,
+        sleep: Sleeper = _noop_sleep,
+        plan: object | None = None,
+        servant_map: dict[int, str] | None = None,
+        skill_config: object | None = None,
+        event_sink: Callable[[object], None] | None = None,
+        wave_probe: WaveProbe | None = None,
+    ) -> None:
+        self._screencap = screencap
+        self._executor = Executor(click, sleep)
+        self._library = library
+        self._max_turns = max_turns
+        self._stop_probe = stop_probe or (lambda: False)
+        self._sleep = sleep
+        self._plan = plan
+        self._servant_map = servant_map
+        self._skill_config = skill_config
+        self._event_sink = event_sink
+        self._wave_probe = wave_probe
+        # 最近一次施放技能的从者槽位：技能弹「请选择对象」时用来点对应立绘。
+        self._last_caster: int = 1
+
+    def _emit(self, type_: str, value: object = None, turn: int = 0) -> None:
+        """发一个 §3.2 事件。无 sink 时零开销。"""
+        if self._event_sink is None:
+            return
+        from agent.qa.metrics import BattleEvent  # noqa: PLC0415
+
+        self._event_sink(BattleEvent(type=type_, value=value, turn=turn))
+
+    def _finish(self, outcome: BattleOutcome, started: float) -> BattleOutcome:
+        import time  # noqa: PLC0415
+
+        self._emit("end", outcome.result.value, outcome.turns)
+        self._emit("battle_duration", time.perf_counter() - started, outcome.turns)
+        return outcome
+
+    def run(self) -> BattleOutcome:
+        import time  # noqa: PLC0415
+
+        started = time.perf_counter()
+        turn = 0
+        tracker = BattleTracker()
+        while turn < self._max_turns:
+            if self._stop_probe():
+                return self._finish(BattleOutcome(BattleResult.ABORTED, turn, "收到停止信号"), started)
+
+            frame = self._screencap()
+            if frame is None:
+                self._sleep(_WAIT_IDLE)
+                continue
+
+            t0 = time.perf_counter()
+            state = perceive(frame, self._library)
+            self._emit("perception_ms", (time.perf_counter() - t0) * 1000, turn + 1)
+            self._emit("phase", (None, state.phase.value), turn + 1)
+
+            if state.phase == BattlePhase.RESULT:
+                return self._finish(BattleOutcome(BattleResult.RESULT, turn, "进入结算页"), started)
+            if state.phase == BattlePhase.DEFEAT:
+                return self._finish(BattleOutcome(BattleResult.LOSE, turn, "战败"), started)
+
+            # 波次推进：敌方感知（wave_probe）识别到更大波次时更新状态机。
+            # 未接入时恒为 None → 波次停在 1（fail-closed）。
+            if self._wave_probe is not None:
+                probed = self._wave_probe(state)
+                if probed is not None:
+                    tracker.advance_to(probed)
+
+            if state.phase == BattlePhase.TARGET_SELECT:
+                # 技能弹出了「请选择对象」：点回施法者自己的立绘。
+                # 没有这一步，遮罩会被当成 other，循环一直空等到超时。
+                self._executor.select_servant_target(self._last_caster)
+                self._emit("target_select", self._last_caster, turn + 1)
+                self._sleep(_WAIT_IDLE)
+                continue
+
+            if state.phase in (BattlePhase.SKILL, BattlePhase.CARD):
+                plan = decide(
+                    state, self._plan, turn + 1, self._servant_map,
+                    self._skill_config, tracker.context(),
+                )
+                self._sleep(_WAIT_IDLE)  # 点击间隔，避免叠点
+                for _a in plan.actions:
+                    if getattr(_a, "kind", "") == "skill" and getattr(_a, "slot", None):
+                        self._last_caster = int(_a.slot)
+                self._apply(plan, state.phase)
+                if state.phase == BattlePhase.CARD and plan.actions:
+                    if any(a.kind == "np" for a in plan.actions):
+                        tracker.mark_np_fired()
+                    turn += 1
+                    self._emit("turn", turn, turn)
+            else:
+                self._sleep(_WAIT_ANIMATION)  # 动画/过场，等待
+
+        return self._finish(
+            BattleOutcome(BattleResult.TIMEOUT, turn, f"超过 {self._max_turns} 回合"), started
+        )
+
+    def _apply(self, plan: ActionPlan, phase: BattlePhase) -> None:
+        """执行决策。runtime 不判断成败，只记录并等待下一帧校验。"""
+        execute(self._executor, plan)

@@ -1,0 +1,146 @@
+"""无界面运行入口。
+
+两种用法：
+    --headless                 探测设备 → 连接 → 截图 → 打印诊断信息（M0a 验证路径）
+    --headless --task <name>   加载资源并执行指定任务
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from agent.device.controller import MaaDevice
+from agent.device.probe import probe_default_device
+from agent.infra.errors import DeviceError
+from agent.infra.paths import paths as get_paths
+from agent.infra.logging import get_logger
+
+log = get_logger("headless")
+
+
+def _diagnose() -> int:
+    """M0a 冒烟：探测 → 连接 → 截图 → 报告。"""
+    app = get_paths()
+    app.ensure_userdata()
+
+    print("== 设备探测 ==")
+    info = probe_default_device()
+    if info is None:
+        print("未发现可用设备。请启动 MuMu 12 或雷电 9 后重试。")
+        return 6
+    print(f"  {info.label}  {info.address}")
+    print(f"  adb: {info.adb_path}")
+
+    print("\n== 连接 ==")
+    device = MaaDevice(info)
+    try:
+        device.connect()
+    except DeviceError as exc:
+        print(f"  失败: {exc}")
+        return 6
+    print("  已连接")
+
+    print("\n== 截图 ==")
+    try:
+        image = device.screencap()
+        height, width = image.shape[:2]
+    except DeviceError as exc:
+        print(f"  失败: {exc}")
+        return 6
+
+    ratio = width / height if height else 0
+    orientation = "横屏" if width > height else "竖屏"
+    print(f"  {width}x{height}  {orientation}  宽高比 {ratio:.3f}")
+    if not (1.70 <= ratio <= 1.85):
+        print("  ⚠ 不是 16:9，FGO 需要横屏 16:9（推荐 1280x720）")
+
+    try:
+        ms = device.benchmark_screencap(rounds=5)
+        print(f"  单帧耗时 {ms:.0f} ms")
+        if ms > 200:
+            print("  ⚠ 超过 200ms，将使用兼容模式（放宽动作间隔）")
+    except DeviceError as exc:
+        print(f"  测速失败: {exc}")
+
+    shot_dir = app.logs / "shots"
+    shot_dir.mkdir(parents=True, exist_ok=True)
+    target = shot_dir / f"diag-{time.strftime('%Y%m%d-%H%M%S')}.png"
+    try:
+        import cv2  # noqa: PLC0415
+
+        cv2.imwrite(str(target), image)
+        print(f"\n  截图已保存: {target}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"  截图保存失败: {exc}")
+
+    print("\nM0a 冒烟通过。")
+    return 0
+
+
+def _ordered_packs(resource_root: Path, region: str) -> list[Path]:
+    """按 base → 区服 的顺序返回要加载的资源包。
+
+    顺序即覆盖优先级，后加载者覆盖同名文件。这里必须显式指定区服，
+    不能用 sorted() 把 jp 也带上——那会让国服用户加载到日服模板，
+    表现为「所有带文字的识别全部失配」，而且不会报任何错。
+    """
+    packs: list[Path] = []
+    base = resource_root / "base"
+    if base.is_dir():
+        packs.append(base)
+    if region != "base":
+        pack = resource_root / region
+        if pack.is_dir():
+            packs.append(pack)
+    return packs
+
+
+def _run_task(task: str, region: str = "cn") -> int:
+    """加载资源并执行任务。"""
+    from maa.resource import Resource  # noqa: PLC0415
+    from maa.tasker import Tasker  # noqa: PLC0415
+
+    app = get_paths()
+    info = probe_default_device()
+    if info is None:
+        print("未发现可用设备")
+        return 6
+
+    device = MaaDevice(info)
+    device.connect()
+
+    resource = Resource()
+    packs = _ordered_packs(app.resource, region)
+    if not packs:
+        print(f"没有可加载的资源包: {app.resource}")
+        return 3
+    for pack in packs:
+        job = resource.post_bundle(str(pack)).wait()
+        if not getattr(job.status, "succeeded", False):
+            print(f"资源加载失败: {pack} -> {job.status}")
+            return 3
+        print(f"资源已加载: {pack.name}")
+
+    # 注册战斗引擎 Custom Action（识别出战从者 + 自动战斗）。
+    # 出战从者映射是「本场战斗」临时状态，任务开始时清空，避免跨场串用。
+    from agent.custom import context as battle_ctx  # noqa: PLC0415
+    from agent.custom import register_all  # noqa: PLC0415
+
+    battle_ctx.clear_servant_map()
+    register_all(resource)
+
+    tasker = Tasker()
+    tasker.bind(resource, device.controller)
+    job = tasker.post_task(task).wait()
+    ok = bool(getattr(job.status, "succeeded", False))
+    print(f"任务 {task}: {'成功' if ok else '失败'} ({job.status})")
+    return 0 if ok else 1
+
+
+def run_headless(task: str | None = None, region: str = "cn") -> int:
+    app = get_paths()
+    app.ensure_userdata()
+    if task:
+        return _run_task(task, region)
+    return _diagnose()

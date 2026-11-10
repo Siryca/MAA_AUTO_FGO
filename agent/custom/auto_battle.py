@@ -1,0 +1,72 @@
+"""Custom Action：自动战斗（进入战斗画面后触发）。
+
+读取 identify_formation 节点写入的出战从者映射，结合从者技能顺序配置，
+驱动 BattleRuntime 跑完整场。识别不到从者的位回退默认（第 1 回合全开）。
+
+pipeline 用法（节点 recognition 识别战斗画面，action 触发本动作）：
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "auto_battle",
+        "custom_action_param": "{\"max_turns\": 40}"
+      }
+    }
+"""
+
+from __future__ import annotations
+
+import json
+
+from maa.context import Context
+from maa.custom_action import CustomAction
+
+from agent.custom import context
+from agent.infra.logging import get_logger
+
+log = get_logger("auto_battle")
+
+_DEFAULT_MAX_TURNS = 40
+
+
+class AutoBattleAction(CustomAction):
+    def run(self, context_: Context, argv: CustomAction.RunArg):
+        import time  # noqa: PLC0415
+
+        max_turns = _parse_max_turns(argv.custom_action_param)
+
+        try:
+            screencap, click = context.controller_adapters(context_)
+            library = context.get_library()
+            skill_config = context.get_skill_config()
+            servant_map = context.get_servant_map()
+
+            from agent.battle.runtime import BattleResult, BattleRuntime  # noqa: PLC0415
+
+            runtime = BattleRuntime(
+                screencap,
+                click,
+                library,
+                max_turns=max_turns,
+                stop_probe=lambda: bool(getattr(context_.tasker, "stopping", False)),
+                sleep=time.sleep,
+                servant_map=servant_map,
+                skill_config=skill_config,
+            )
+            outcome = runtime.run()
+            log.info("自动战斗结束: %s（出战 %s）", outcome.describe(), servant_map or "未识别")
+            # 战败 / 超时视为失败，其余（胜利 / 结算 / 主动中止）算成功，交给 pipeline 收尾
+            return outcome.result in (BattleResult.WIN, BattleResult.RESULT, BattleResult.ABORTED)
+        except Exception:  # noqa: BLE001
+            log.exception("自动战斗异常")
+            return False
+
+
+def _parse_max_turns(param: str) -> int:
+    """从 custom_action_param 解析 max_turns，解析失败用默认值。"""
+    if not param:
+        return _DEFAULT_MAX_TURNS
+    try:
+        data = json.loads(param)
+        return int(data.get("max_turns", _DEFAULT_MAX_TURNS))
+    except (json.JSONDecodeError, ValueError, TypeError):
+        return _DEFAULT_MAX_TURNS

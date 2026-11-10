@@ -1,0 +1,278 @@
+"""模拟器探测。纯标准库实现，不依赖 MaaFW，便于单测与自检。
+
+探测顺序（找到即停）：
+1. 上次成功连接（调用方传入）
+2. MuMu 12：MuMuManager.exe info -v <idx> 解析 adb_port
+3. 雷电 9：ldconsole.exe list2 解析实例，端口 5555 + 2*index
+4. 系统 adb devices
+
+原则：端口一律探测获得，不硬编码。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from agent.infra.errors import DeviceError
+from agent.infra.logging import get_logger
+
+log = get_logger("device")
+
+_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+MUMU_CANDIDATES = (
+    "MuMu/nx_main/MuMuManager.exe",
+    "MuMu/nx_device/12.0/shell/MuMuManager.exe",
+    "Program Files/Netease/MuMu Player 12/shell/MuMuManager.exe",
+    "Program Files/Netease/MuMuPlayerGlobal-12.0/shell/MuMuManager.exe",
+    "Program Files/Netease/MuMu/nx_main/MuMuManager.exe",
+)
+
+LD_CANDIDATES = (
+    "LDPlayer/LDPlayer9/ldconsole.exe",
+    "LDPlayer9/ldconsole.exe",
+    "leidian/LDPlayer9/ldconsole.exe",
+)
+
+_DRIVES = ("C:", "D:", "E:", "F:", "G:")
+
+
+@dataclass(frozen=True)
+class DeviceInfo:
+    emulator: str  # mumu / ldplayer / adb
+    adb_path: Path
+    address: str
+    instance: int = 0
+    manager: Path | None = None
+    running: bool = True
+    """实例是否已启动。未启动时需要先 start_emulator()，否则 connect 必然失败。"""
+
+    @property
+    def label(self) -> str:
+        if self.emulator == "mumu":
+            state = "" if self.running else "（未启动）"
+            return f"MuMu 12 实例 {self.instance}{state}"
+        if self.emulator == "ldplayer":
+            state = "" if self.running else "（未启动）"
+            return f"雷电 9 实例 {self.instance}{state}"
+        return f"ADB {self.address}"
+
+
+def _run(args: list[str], timeout: float = 10.0) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        args,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        creationflags=_NO_WINDOW,
+        check=False,
+    )
+
+
+def _find(candidates: tuple[str, ...]) -> Path | None:
+    for drive in _DRIVES:
+        for rel in candidates:
+            path = Path(drive) / rel
+            if path.is_file():
+                return path.resolve()
+    return None
+
+
+def find_mumu_manager() -> Path | None:
+    env = os.environ.get("MUMU_MANAGER")
+    if env:
+        path = Path(env).expanduser()
+        if path.is_file():
+            return path.resolve()
+    return _find(MUMU_CANDIDATES)
+
+
+def find_ld_console() -> Path | None:
+    env = os.environ.get("LDPLAYER_PATH")
+    if env:
+        base = Path(env).expanduser()
+        for name in ("ldconsole.exe", "LDPlayer9/ldconsole.exe"):
+            path = base / name
+            if path.is_file():
+                return path.resolve()
+    return _find(LD_CANDIDATES)
+
+
+def _mumu_info(manager: Path, index: int) -> dict | None:
+    """读单个实例信息。实例不存在时 MuMu 返回全 null，视为 None。"""
+    try:
+        result = _run([str(manager), "info", "-v", str(index)])
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log.debug("MuMu info(%s) 调用失败: %s", index, exc)
+        return None
+
+    if result.returncode != 0:
+        return None
+
+    try:
+        data = json.loads(result.stdout or "{}")
+    except json.JSONDecodeError:
+        return None
+
+    if not isinstance(data, dict) or data.get("index") is None:
+        return None
+    return data
+
+
+def probe_mumu(
+    instance: int | None = None,
+    manager: Path | None = None,
+    max_index: int = 16,
+) -> DeviceInfo | None:
+    """探测 MuMu 实例。
+
+    instance=None 时扫描 0..max_index-1：优先返回**运行中且有 adb_port** 的实例，
+    没有则返回第一个存在的实例（running=False，调用方需要先启动）。
+    """
+    manager = manager or find_mumu_manager()
+    if manager is None:
+        return None
+
+    adb = manager.with_name("adb.exe")
+    if not adb.is_file():
+        log.warning("MuMu 目录下未找到 adb.exe: %s", manager)
+        return None
+
+    indexes = [instance] if instance is not None else range(max_index)
+    fallback: DeviceInfo | None = None
+
+    for idx in indexes:
+        data = _mumu_info(manager, idx)
+        if data is None:
+            continue
+
+        port = data.get("adb_port")
+        started = bool(data.get("is_process_started")) and bool(data.get("is_android_started"))
+
+        if started and port:
+            return DeviceInfo(
+                emulator="mumu",
+                adb_path=adb.resolve(),
+                address=f"127.0.0.1:{int(port)}",
+                instance=idx,
+                manager=manager,
+                running=True,
+            )
+
+        if fallback is None:
+            # 实例存在但没启动：记下备用，端口用官方推导规则 16384 + 32*index
+            fallback = DeviceInfo(
+                emulator="mumu",
+                adb_path=adb.resolve(),
+                address=f"127.0.0.1:{16384 + 32 * idx}",
+                instance=idx,
+                manager=manager,
+                running=False,
+            )
+
+    return fallback
+
+
+def probe_ldplayer(instance: int = 0, console: Path | None = None) -> DeviceInfo | None:
+    console = console or find_ld_console()
+    if console is None:
+        return None
+
+    adb = console.with_name("adb.exe")
+    if not adb.is_file():
+        log.warning("雷电目录下未找到 adb.exe: %s", console)
+        return None
+
+    try:
+        result = _run([str(console), "list2"])
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log.warning("ldconsole 调用失败: %s", exc)
+        return None
+
+    for line in (result.stdout or "").splitlines():
+        parts = line.split(",")
+        if len(parts) < 6:
+            continue
+        try:
+            index = int(parts[0])
+            started = parts[4].strip() == "1"
+        except ValueError:
+            continue
+        if index != instance or not started:
+            continue
+        # 雷电默认 5555 起，多开步长 2
+        return DeviceInfo(
+            emulator="ldplayer",
+            adb_path=adb.resolve(),
+            address=f"127.0.0.1:{5555 + index * 2}",
+            instance=index,
+            manager=console,
+        )
+
+    return None
+
+
+def probe_adb_devices(adb: Path | None = None) -> list[str]:
+    binary = adb or shutil.which("adb")
+    if not binary:
+        return []
+    try:
+        result = _run([str(binary), "devices"])
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    serials = []
+    for line in (result.stdout or "").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device":
+            serials.append(parts[0])
+    return serials
+
+
+def probe_default_device() -> DeviceInfo | None:
+    """按优先级找第一个可用设备。找不到返回 None（是环境问题，不是异常）。"""
+    for probe in (probe_mumu, probe_ldplayer):
+        try:
+            info = probe()
+        except Exception as exc:  # noqa: BLE001 探测不应因单个模拟器异常而中断
+            log.warning("%s 探测异常: %s", probe.__name__, exc)
+            continue
+        if info is not None:
+            return info
+    return None
+
+
+def connect_adb(info: DeviceInfo, timeout: float = 20.0) -> None:
+    """确保设备在线。失败抛 DeviceError。"""
+    try:
+        result = _run([str(info.adb_path), "connect", info.address], timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DeviceError(f"adb connect 失败: {exc}") from exc
+
+    output = f"{result.stdout or ''}{result.stderr or ''}"
+    if "cannot connect" in output or "failed" in output.lower():
+        raise DeviceError(f"无法连接到 {info.address}: {output.strip()[:200]}")
+
+
+def start_emulator(info: DeviceInfo, timeout: float = 90.0) -> None:
+    """启动模拟器实例。MaaFramework 不负责拉起进程，必须自己补。"""
+    if info.manager is None:
+        raise DeviceError("没有模拟器管理器路径，无法启动")
+
+    if info.emulator == "mumu":
+        args = [str(info.manager), "control", "-v", str(info.instance), "launch"]
+    elif info.emulator == "ldplayer":
+        args = [str(info.manager), "launch", "--index", str(info.instance)]
+    else:
+        raise DeviceError(f"不支持启动 {info.emulator}")
+
+    result = _run(args, timeout=timeout)
+    if result.returncode != 0:
+        raise DeviceError(f"启动模拟器失败: {(result.stderr or '').strip()[:200]}")

@@ -1,0 +1,2042 @@
+{
+  "schema_version": 1,
+  "frames": [
+    {
+      "path": "captures/20261108-140513/home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=3/139; quartz=633; quartz_fragment=340",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-141607/battle.png",
+      "domain": "battle",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "card",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "hand",
+          "expect": "BRRRB",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-141607/formation.png",
+      "domain": "formation",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "class_icons",
+          "expect": 6,
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-141607/home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "unreadable",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-141607/quest_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-141607/quest_list.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-143000/battle.png",
+      "domain": "battle",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "card",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "hand",
+          "expect": "RBBRB",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-143000/formation.png",
+      "domain": "formation",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "class_icons",
+          "expect": 6,
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-143000/home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=8/139; quartz=633; quartz_fragment=341",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-143000/quest_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-143000/quest_gate_scrolled.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-143000/quest_list.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-154000/battle_card.png",
+      "domain": "battle",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "card",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "hand",
+          "expect": "RBBRB",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-154000/battle_skill.png",
+      "domain": "battle",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "skill",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "skills",
+          "expect": 8,
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-154000/formation.png",
+      "domain": "formation",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "class_icons",
+          "expect": 6,
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-154000/home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=8/139; quartz=633; quartz_fragment=341",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-154000/quest_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-154000/quest_gate_scrolled.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-154000/quest_list.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-161000/battle_card.png",
+      "domain": "battle",
+      "verified": true,
+      "origin": "measured",
+      "note": "实测复核",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "card",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "hand",
+          "expect": "RBBRB",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-161000/battle_skill.png",
+      "domain": "battle",
+      "verified": true,
+      "origin": "measured",
+      "note": "实测复核",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "skill",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "skills",
+          "expect": 8,
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-161000/daily.png",
+      "domain": "daily",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-161000/formation.png",
+      "domain": "formation",
+      "verified": true,
+      "origin": "measured",
+      "note": "实测复核",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "class_icons",
+          "expect": 6,
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-161000/home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=8/139; quartz=633; quartz_fragment=341",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-161000/home_alt.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=28/139; quartz=646; quartz_fragment=354",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-161000/quest_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-161000/quest_gate_scrolled.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-195034/announcement.png",
+      "domain": "login",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "main_ui.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-195034/title.png",
+      "domain": "login",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "main_ui.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-195814/announcement.png",
+      "domain": "login",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "main_ui.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-195814/title.png",
+      "domain": "login",
+      "verified": true,
+      "origin": "measured",
+      "note": "实测复核",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "main_ui.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-195814/title_splash.png",
+      "domain": "login",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "main_ui.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-195931/apple_tree.png",
+      "domain": "daily",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-195931/friend_pool.png",
+      "domain": "daily",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200041/battle.png",
+      "domain": "battle",
+      "verified": true,
+      "origin": "measured",
+      "note": "实测复核",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "card",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "hand",
+          "expect": "RRBBB",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200041/formation.png",
+      "domain": "formation",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "class_icons",
+          "expect": 6,
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200041/home.png",
+      "domain": "home",
+      "verified": true,
+      "origin": "measured",
+      "note": "实测复核",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "unreadable",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200041/quest_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200041/quest_gate_scrolled.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200041/quest_list.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200224/battle_skill.png",
+      "domain": "battle",
+      "verified": true,
+      "origin": "measured",
+      "note": "实测复核",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "skill",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "skills",
+          "expect": 9,
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200224/gacha.png",
+      "domain": "daily",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200224/gift_box.png",
+      "domain": "daily",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200224/map.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200224/result.png",
+      "domain": "result",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-200224/support.png",
+      "domain": "daily",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-203643/result_bond.png",
+      "domain": "result",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-203643/result_exp.png",
+      "domain": "result",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-203643/result_material.png",
+      "domain": "result",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_command_selection.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-221900/title_alt.png",
+      "domain": "login",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "main_ui.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/20261108-223440/title.png",
+      "domain": "login",
+      "verified": true,
+      "origin": "measured",
+      "note": "实测复核",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "main_ui.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160446/00_start.png",
+      "domain": "other",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160446/01_home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "unreadable",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160457/00_start.png",
+      "domain": "other",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160457/01_home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "unreadable",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160457/02_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160457/03_daily.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160457/04_back.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=28/139; quartz=646; quartz_fragment=354",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160808/00_start.png",
+      "domain": "other",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160808/01_home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=28/139; quartz=646; quartz_fragment=354",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160808/02_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160808/03_daily.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-160808/04_back.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=28/139; quartz=646; quartz_fragment=354",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161124/00_start.png",
+      "domain": "other",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161124/01_home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=28/139; quartz=646; quartz_fragment=354",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161124/02_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161124/03_daily.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161124/04_back.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=28/139; quartz=646; quartz_fragment=354",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161433/00_start.png",
+      "domain": "other",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161433/01_home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=28/139; quartz=646; quartz_fragment=354",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161433/02_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161433/04_back.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "level=136/170; ap=28/139; quartz=646; quartz_fragment=354",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161537/00_start.png",
+      "domain": "other",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161537/01_home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "unreadable",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161537/02_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161537/04_back.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "unreadable",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161822/00_start.png",
+      "domain": "other",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161822/01_home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "unreadable",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161822/02_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161822/03_daily.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161822/04_back.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "unreadable",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161904/00_start.png",
+      "domain": "other",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161904/01_home.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "unreadable",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161904/02_gate.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161904/03_daily.png",
+      "domain": "quest",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/20261108-161904/04_back.png",
+      "domain": "home",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "numeric",
+          "expect": "unreadable",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    },
+    {
+      "path": "captures/verify/scan/after_scan.png",
+      "domain": "other",
+      "verified": false,
+      "origin": "auto_baseline",
+      "note": "当前行为快照（回归基线，非专家真值）",
+      "assertions": [
+        {
+          "kind": "phase",
+          "expect": "other",
+          "target": "",
+          "negative": false
+        },
+        {
+          "kind": "template",
+          "expect": true,
+          "target": "battle/scene_main_battle.png",
+          "negative": true
+        }
+      ]
+    }
+  ]
+}

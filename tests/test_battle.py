@@ -1,0 +1,790 @@
+"""战斗感知测试：阶段判定。
+
+用 8 张真实战斗截图（CARD 5 张 / SKILL 3 张）验证两个阶段指示灯无歧义。
+"""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+MANIFEST = ROOT / "assets" / "resource" / "base" / "templates.json"
+IMAGE_ROOT = ROOT / "assets" / "resource"
+
+# (截图相对路径, 期望阶段)
+CASES = [
+    ("tests/fixtures/captures/20261108-141607/battle.png", "card"),
+    ("tests/fixtures/captures/20261108-143000/battle.png", "card"),
+    ("tests/fixtures/captures/20261108-154000/battle_card.png", "card"),
+    ("tests/fixtures/captures/20261108-161000/battle_card.png", "card"),
+    ("tests/fixtures/captures/20261108-200041/battle.png", "card"),
+    ("tests/fixtures/captures/20261108-154000/battle_skill.png", "skill"),
+    ("tests/fixtures/captures/20261108-161000/battle_skill.png", "skill"),
+    ("tests/fixtures/captures/20261108-200224/battle_skill.png", "skill"),
+]
+
+
+def _has_cv2() -> bool:
+    try:
+        import cv2  # noqa: F401
+        import numpy  # noqa: F401
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
+
+needs_cv2 = unittest.skipUnless(_has_cv2(), "需要 cv2/numpy")
+
+
+@needs_cv2
+class TestPerceivePhase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from agent.vision.matcher import TemplateLibrary
+
+        cls.lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+
+    def test_phase_discriminates_all_captures(self):
+        from agent.battle.perception import perceive_phase
+        from agent.infra.imaging import load_image
+
+        for rel, expect in CASES:
+            frame = load_image(str(ROOT / rel))
+            state = perceive_phase(frame, self.lib)
+            self.assertEqual(state.phase.value, expect, f"{rel}: 期望 {expect}，实际 {state.phase.value}")
+
+    def test_result_page_detected(self):
+        """战斗结果页要判成 result，否则 runtime 永远不知道打完了。
+
+        此前 BattlePhase.RESULT 只有枚举没有模板 —— 枚举是摆设，循环空转。
+        """
+        from agent.battle.perception import perceive_phase
+        from agent.infra.imaging import load_image
+
+        frame = load_image(str(ROOT / "tests/fixtures/captures/v3-result.png"))
+        self.assertEqual(perceive_phase(frame, self.lib).phase.value, "result")
+
+    def test_result_template_does_not_fire_on_home(self):
+        """主界面顶部同样是亮色 UI，但结果标题不出现，不能误判。"""
+        from agent.battle.perception import perceive_phase
+        from agent.infra.imaging import load_image
+
+        frame = load_image(str(ROOT / "tests/fixtures/captures/20261108-200041/home.png"))
+        self.assertEqual(perceive_phase(frame, self.lib).phase.value, "other")
+
+    def test_home_is_other(self):
+        """主界面不是战斗，两个指示灯都不该命中 → OTHER。"""
+        from agent.battle.perception import perceive_phase
+        from agent.infra.imaging import load_image
+
+        frame = load_image(str(ROOT / "tests/fixtures/captures/20261108-200041/home.png"))
+        state = perceive_phase(frame, self.lib)
+        self.assertEqual(state.phase.value, "other")
+
+
+@needs_cv2
+class TestTargetSelectPhase(unittest.TestCase):
+    """「请选择对象」遮罩必须被识别成独立阶段。
+
+    不识别的话，技能弹出目标选择后循环把它当 other，一直空等到超时
+    （实机复现：伊吹2 弹遮罩，80 次循环全在 other，最后只能人工点掉）。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from agent.vision.matcher import TemplateLibrary
+
+        cls.lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+
+    def test_target_overlay_detected(self):
+        from agent.battle.perception import perceive_phase
+        from agent.infra.imaging import load_image
+
+        frame = load_image(str(ROOT / "tests/fixtures/captures/v3-target-select.png"))
+        self.assertEqual(perceive_phase(frame, self.lib).phase.value, "target_select")
+
+    def test_normal_battle_not_target_select(self):
+        from agent.battle.perception import perceive_phase
+        from agent.infra.imaging import load_image
+
+        frame = load_image(str(ROOT / "tests/fixtures/captures/v3-wave2-skill.png"))
+        self.assertEqual(perceive_phase(frame, self.lib).phase.value, "skill")
+
+
+@needs_cv2
+class TestReadHand(unittest.TestCase):
+    """手牌识别：出卡阶段 5 张卡的卡色（红/蓝/绿）。"""
+
+    # 卡色基准：由列颜色直方图 + HSV 主导色双重验证得出
+    HAND_CASES = [
+        ("tests/fixtures/captures/20261108-141607/battle.png", "BRRRB"),
+        ("tests/fixtures/captures/20261108-143000/battle.png", "RBBRB"),
+        ("tests/fixtures/captures/20261108-161000/battle_card.png", "RBBRB"),
+        ("tests/fixtures/captures/20261108-200041/battle.png", "RRBBB"),
+    ]
+
+    def _color_str(self, hand) -> str:
+        return "".join({"buster": "R", "arts": "B", "quick": "G", "unknown": "?"}[c.color.value] for c in hand.cards)
+
+    def test_read_hand_matches_known_cards(self):
+        from agent.battle.hand import read_hand
+        from agent.infra.imaging import load_image
+
+        for rel, expect in self.HAND_CASES:
+            frame = load_image(str(ROOT / rel))
+            got = self._color_str(read_hand(frame))
+            self.assertEqual(got, expect, f"{rel}: 期望 {expect}，实际 {got}")
+
+    def test_read_hand_returns_five_cards(self):
+        from agent.battle.hand import read_hand
+        from agent.infra.imaging import load_image
+
+        frame = load_image(str(ROOT / "tests/fixtures/captures/20261108-161000/battle_card.png"))
+        hand = read_hand(frame)
+        self.assertEqual(len(hand.cards), 5)
+        self.assertEqual(hand.count, 5)
+
+    def test_card_enum_maps_to_types(self):
+        from agent.battle.hand import CardColor
+
+        self.assertEqual(CardColor.BUSTER.value, "buster")
+        self.assertEqual(CardColor.ARTS.value, "arts")
+        self.assertEqual(CardColor.QUICK.value, "quick")
+
+
+def _make_hand(colors: str) -> object:
+    """构造 HandState：'R'=buster, 'B'=arts, 'G'=quick。"""
+    from agent.battle.hand import Card, CardColor, HandState
+
+    m = {"R": CardColor.BUSTER, "B": CardColor.ARTS, "G": CardColor.QUICK}
+    cxs = (140, 388, 640, 905, 1160)
+    cards = tuple(Card(slot=i, cx=cxs[i], color=m[c], dominant_ratio=0.8) for i, c in enumerate(colors))
+    return HandState(cards=cards)
+
+
+@needs_cv2
+class TestDecideCards(unittest.TestCase):
+    """启发式选卡：同色三连优先，否则 Buster>Arts>Quick。"""
+
+    def test_chain_priority_picks_arts_triple(self):
+        from agent.battle.decider import decide
+        from agent.battle.perception import BattlePhase, BattleState
+
+        state = BattleState(phase=BattlePhase.CARD, hand=_make_hand("RBBRB"))
+        plan = decide(state)
+        # B(arts) 有 3 张 → 选 slot1,2,4 三张 arts
+        self.assertEqual([a.card_type for a in plan.actions], ["arts", "arts", "arts"])
+        self.assertEqual([a.slot for a in plan.actions], [1, 2, 4])
+
+    def test_chain_priority_prefers_buster_over_arts(self):
+        from agent.battle.decider import decide
+        from agent.battle.perception import BattlePhase, BattleState
+
+        # R(3张) 和 B(2张) → 选 buster 三连
+        state = BattleState(phase=BattlePhase.CARD, hand=_make_hand("RRRBB"))
+        plan = decide(state)
+        self.assertEqual([a.card_type for a in plan.actions], ["buster", "buster", "buster"])
+
+    def test_no_triple_falls_back_to_priority(self):
+        from agent.battle.decider import decide
+        from agent.battle.perception import BattlePhase, BattleState
+
+        # 无任何同色 3 连 → 按 Buster>Arts>Quick 补足 3 张
+        state = BattleState(phase=BattlePhase.CARD, hand=_make_hand("RRBBG"))
+        plan = decide(state)
+        self.assertEqual(len(plan.actions), 3)
+        self.assertEqual(plan.actions[0].card_type, "buster")
+
+    def test_skill_phase_without_cd_data_opens_cards(self):
+        """技能阶段拿不到 CD 数据时，不放技能但要进攻击——空计划会死等。
+
+        旧断言是「输出空计划」，实机证明那等于卡死（见 ADR-007 § 三.4）。
+        """
+        from agent.battle.decider import decide
+        from agent.battle.perception import BattlePhase, BattleState
+
+        state = BattleState(phase=BattlePhase.SKILL)
+        plan = decide(state)
+        self.assertEqual([a.kind for a in plan.actions], ["open_cards"])
+
+
+class TestDecideCardsWithNp(unittest.TestCase):
+    """出卡阶段：能放宝具就先放宝具，再补两张卡（宝具算一张，凑满 3 张自动开打）。
+
+    宝具卡坐标还在验证中（coords.NP_CARD_CLICK_VERIFIED=False），这里临时打开
+    开关来单独验证**决策逻辑**；坐标本身由 select_np 的测试守。
+    """
+
+    def setUp(self):
+        from agent.battle import coords
+
+        self._coords = coords
+        self._saved = coords.NP_CARD_CLICK_VERIFIED
+        coords.NP_CARD_CLICK_VERIFIED = True
+
+    def tearDown(self):
+        self._coords.NP_CARD_CLICK_VERIFIED = self._saved
+
+    def _state(self, charged, colors="RRBBG"):
+        from agent.battle.perception import BattlePhase, BattleState
+
+        return BattleState(phase=BattlePhase.CARD, hand=_make_hand(colors), np_charged=charged)
+
+    def test_np_goes_first_with_two_cards(self):
+        from agent.battle.decider import decide
+
+        plan = decide(self._state((2,)))
+        kinds = [a.kind for a in plan.actions]
+        self.assertEqual(kinds, ["np", "card", "card"], "宝具 + 2 张卡，凑满 3 张")
+        np_action = plan.actions[0]
+        self.assertEqual((np_action.slot, np_action.index, np_action.np_charged), (2, 1, 1))
+
+    def test_two_charged_np_uses_index_by_order(self):
+        """两人 NP 满时，靠前槽位是第 1 张宝具卡（卡位置随张数变，索引必须对）。"""
+        from agent.battle.decider import decide
+
+        plan = decide(self._state((2, 3)))
+        np_action = plan.actions[0]
+        self.assertEqual((np_action.slot, np_action.index, np_action.np_charged), (2, 1, 2))
+
+    def test_only_one_np_per_turn(self):
+        """用户定的规则：一回合只用一张宝具卡，剩下两张用普通卡。
+
+        三人全满时也只能出 1 个 np 动作——多张宝具卡位置各不相同，
+        一次点错的代价远大于多打一回合。
+        """
+        from agent.battle.decider import decide
+
+        plan = decide(self._state((1, 2, 3)))
+        self.assertEqual(sum(1 for a in plan.actions if a.kind == "np"), 1, "只允许一张宝具卡")
+        self.assertEqual(len(plan.actions), 3, "宝具 1 张 + 普通卡 2 张")
+        self.assertEqual(plan.actions[0].np_charged, 3)
+
+    def test_no_np_keeps_three_cards(self):
+        from agent.battle.decider import decide
+
+        plan = decide(self._state(()))
+        self.assertEqual([a.kind for a in plan.actions], ["card", "card", "card"])
+
+
+class TestExecutor(unittest.TestCase):
+    """执行层：ActionPlan → 坐标点击（mock clicker 断言坐标）。"""
+
+    def test_select_card_hits_correct_coords(self):
+        from agent.battle.executor import Executor
+        from agent.battle import coords
+
+        clicks: list[tuple[int, int]] = []
+
+        def mock_click(x, y):
+            clicks.append((x, y))
+            return True
+
+        ex = Executor(mock_click)
+        ex.select_card(1)  # 手牌槽位 1 → 第 2 张卡
+        self.assertEqual(clicks, [coords.CARD_CLICK[2]])
+
+    def test_execute_plan_records_actions(self):
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import Executor, execute
+
+        plan = ActionPlan(
+            actions=(
+                Action(kind="card", slot=0, card_type="buster"),
+                Action(kind="card", slot=1, card_type="arts"),
+                Action(kind="card", slot=2, card_type="arts"),
+            ),
+            expect_phase="next",
+        )
+        clicks: list[tuple[int, int]] = []
+
+        def mock_click(x, y):
+            clicks.append((x, y))
+            return True
+
+        executed = execute(Executor(mock_click), plan)
+        self.assertEqual(len(executed), 3)
+        self.assertEqual(len(clicks), 3)
+
+    def test_no_dangerous_operations(self):
+        """安全红线：executor 不提供令咒/氪金/抽卡入口。"""
+        from agent.battle.executor import Executor
+
+        ex = Executor(lambda x, y: True)
+        for forbidden in ("use_command_seal", "revive", "summon", "refill_ap"):
+            self.assertFalse(hasattr(ex, forbidden), f"executor 不应暴露 {forbidden}")
+
+
+class TestBattleRuntime(unittest.TestCase):
+    """回合循环：停止 / 超时 / 出卡驱动（mock 截图 + 点击）。"""
+
+    def _make_runtime(self, frames, *, stop_after=0, max_turns=3):
+        from agent.battle.runtime import BattleRuntime
+        from agent.vision.matcher import TemplateLibrary
+
+        lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        clicks: list[tuple[int, int]] = []
+        calls = [0]
+
+        def screencap():
+            i = min(calls[0], len(frames) - 1)
+            calls[0] += 1
+            return frames[i]
+
+        def click(x, y):
+            clicks.append((x, y))
+            return True
+
+        rt = BattleRuntime(
+            screencap, click, lib, max_turns=max_turns,
+            stop_probe=(lambda: calls[0] > stop_after) if stop_after else None,
+        )
+        return rt, clicks, calls
+
+    def test_stop_signal_aborts(self):
+        from agent.infra.imaging import load_image
+
+        frame = load_image(str(ROOT / "tests/fixtures/captures/20261108-161000/battle_card.png"))
+        rt, clicks, _ = self._make_runtime([frame], stop_after=1)
+        outcome = rt.run()
+        self.assertEqual(outcome.result.value, "aborted")
+
+    def test_card_phase_drives_card_selection(self):
+        from agent.infra.imaging import load_image
+
+        frame = load_image(str(ROOT / "tests/fixtures/captures/20261108-161000/battle_card.png"))
+        rt, clicks, _ = self._make_runtime([frame], max_turns=2)
+        outcome = rt.run()
+        self.assertEqual(outcome.result.value, "timeout")
+        self.assertGreater(outcome.turns, 0, "出卡阶段应至少推进 1 回合")
+        self.assertGreater(len(clicks), 0, "应执行了选卡点击")
+
+
+@needs_cv2
+class TestDecideSkills(unittest.TestCase):
+    """技能释放：按从者配置顺序 + CD 状态。"""
+
+    def _skill_state(self, available: dict[tuple[int, int], bool]):
+        from agent.battle.perception import BattlePhase, BattleState
+        from agent.battle.skills import SkillState
+
+        skills = tuple(
+            SkillState(servant_slot=s, index=i, available=available.get((s, i), True))
+            for s in (1, 2, 3)
+            for i in (1, 2, 3)
+        )
+        return BattleState(phase=BattlePhase.SKILL, skills=skills)
+
+    def test_one_skill_per_step(self):
+        """每步只放一个技能：连放多个会被技能动画吞掉（实机 9 连点只成 1 个）。"""
+        from agent.battle.decider import decide
+
+        state = self._skill_state({})  # 全部可用
+        plan = decide(state)
+        self.assertEqual(len(plan.actions), 1)
+        self.assertEqual((plan.actions[0].slot, plan.actions[0].index), (1, 1))
+
+    def test_cd_filters_out_unavailable(self):
+        from agent.battle.decider import decide
+
+        # 从者1技能1 CD 中 → 下一步应挑 (1,2)，跳过 CD 的那个
+        state = self._skill_state({(1, 1): False})
+        plan = decide(state)
+        slots = [(a.slot, a.index) for a in plan.actions]
+        self.assertNotIn((1, 1), slots, "CD 中的技能不应释放")
+        self.assertEqual(slots, [(1, 2)])
+
+    def test_config_order_is_respected(self):
+        from agent.battle.decider import decide
+        from agent.battle.skill_config import SkillConfigStore
+
+        import tempfile
+        from pathlib import Path
+
+        store = SkillConfigStore(Path(tempfile.mkdtemp()) / "x.json")
+        store.set_order("2500100", (1, 3, 2))  # 从者1 顺序 1→3→2
+        state = self._skill_state({(1, 1): False})  # 技能1 CD 中
+        plan = decide(state, servant_map={1: "2500100"}, skill_config=store)
+        # 配置顺序 1→3→2，1 号 CD 中 → 这一步应挑 3 号（顺序生效 → 不是 2 号）
+        servant1 = [(a.slot, a.index) for a in plan.actions if a.slot == 1]
+        self.assertEqual(servant1, [(1, 3)])
+
+    def test_unconfigured_servant_defaults(self):
+        from agent.battle.decider import decide
+        from agent.battle.skill_config import SkillConfigStore
+
+        import tempfile
+        from pathlib import Path
+
+        store = SkillConfigStore(Path(tempfile.mkdtemp()) / "x.json")
+        state = self._skill_state({})
+        plan = decide(state, servant_map={1: "999999"}, skill_config=store)
+        # 未配置从者 → 默认 (1,2,3)，这一步取 1
+        servant1 = [a.index for a in plan.actions if a.slot == 1]
+        self.assertEqual(servant1, [1])
+
+
+class TestDecisionModel(unittest.TestCase):
+    """决策数据模型：Action / ActionPlan 契约（docs/05 §4.3）。"""
+
+    def test_action_fields_by_kind(self):
+        from agent.battle.decider import Action
+
+        skill = Action(kind="skill", slot=1, index=2, target="self")
+        self.assertEqual(skill.kind, "skill")
+        self.assertEqual(skill.index, 2)
+
+        np_ = Action(kind="np", slot=1)
+        self.assertEqual(np_.slot, 1)
+
+        card = Action(kind="card", card_type="buster")
+        self.assertEqual(card.card_type, "buster")
+
+    def test_actionplan_expect_phase(self):
+        from agent.battle.decider import Action, ActionPlan
+
+        plan = ActionPlan(actions=(Action(kind="np", slot=1),), expect_phase="card")
+        self.assertEqual(plan.expect_phase, "card")
+        self.assertIn("np", plan.describe())
+
+
+class TestDecideWavePlan(unittest.TestCase):
+    """wave 方案：新波次放宝具 / 残留波次补伤害 / 波次未知 fail-closed（ADR-005）。"""
+
+    def _wave_plan(self):
+        from agent.battle.plan import load
+
+        return load({
+            "schema_version": 1,
+            "name": "3T 速刷",
+            "formation": {"servants": [{"slot": 1, "id": 1, "name": "x"}]},
+            "waves": [
+                {"wave": 1, "actions": [{"type": "np", "slot": 1}]},
+                {"wave": 2, "actions": [{"type": "np", "slot": 2}]},
+            ],
+        })
+
+    def _card_state(self):
+        from agent.battle.perception import BattlePhase, BattleState
+
+        return BattleState(phase=BattlePhase.CARD, hand=_make_hand("RRBBB"))
+
+    def test_fresh_wave_fires_np(self):
+        from agent.battle.decider import BattleContext, decide
+
+        plan = self._wave_plan()
+        state = self._card_state()
+        ctx = BattleContext(wave=1, wave_np_fired=frozenset())
+        result = decide(state, plan, turn=1, context=ctx)
+        kinds = [a.kind for a in result.actions]
+        self.assertIn("np", kinds)
+        self.assertIn("第 1 波", result.note)
+
+    def test_leftover_wave_plays_cards_only(self):
+        from agent.battle.decider import BattleContext, decide
+
+        plan = self._wave_plan()
+        state = self._card_state()
+        ctx = BattleContext(wave=1, wave_np_fired=frozenset({1}))
+        result = decide(state, plan, turn=2, context=ctx)
+        self.assertTrue(all(a.kind == "card" for a in result.actions))
+        self.assertIn("残留", result.note)
+
+    def test_unknown_wave_fails_closed(self):
+        from agent.battle.decider import decide
+
+        plan = self._wave_plan()
+        state = self._card_state()
+        result = decide(state, plan, turn=1, context=None)
+        # 波次未知 → 不放方案宝具，退回启发式（出卡阶段选卡）
+        self.assertTrue(all(a.kind == "card" for a in result.actions))
+
+
+class TestDecideCombination(unittest.TestCase):
+    """方案未覆盖回合退回启发式，且透传 skill_config（修复缺口 2）。"""
+
+    def test_undefined_turn_falls_back_with_skill_config(self):
+        import tempfile
+        from pathlib import Path
+
+        from agent.battle.decider import decide
+        from agent.battle.perception import BattlePhase, BattleState
+        from agent.battle.plan import load
+        from agent.battle.skill_config import SkillConfigStore
+        from agent.battle.skills import SkillState
+
+        plan = load({
+            "schema_version": 1,
+            "name": "only turn1",
+            "formation": {"servants": [{"slot": 1, "id": 1, "name": "x"}]},
+            "turns": [{"turn": 1, "actions": [{"type": "skill", "slot": 1, "index": 1}]}],
+        })
+        skills = tuple(
+            SkillState(servant_slot=s, index=i, available=True)
+            for s in (1, 2, 3)
+            for i in (1, 2, 3)
+        )
+        state = BattleState(phase=BattlePhase.SKILL, skills=skills)
+
+        store = SkillConfigStore(Path(tempfile.mkdtemp()) / "x.json")
+        store.set_order("2500100", (1, 3, 2))
+
+        # turn=3 未定义 → 退回启发式，skill_config 应生效（从者1 顺序 1→3→2）
+        # 每步只放一个：取配置顺序里的第一个 = (1,1)
+        result = decide(state, plan, turn=3, servant_map={1: "2500100"}, skill_config=store)
+        servant1 = [(a.slot, a.index) for a in result.actions if a.slot == 1]
+        self.assertEqual(servant1, [(1, 1)])
+        self.assertEqual(len(result.actions), 1, "一次只放一个技能")
+
+
+class TestBattleTracker(unittest.TestCase):
+    def test_advance_only_forward(self):
+        from agent.battle.runtime import BattleTracker
+
+        t = BattleTracker()
+        t.advance_to(2)
+        self.assertEqual(t.wave, 2)
+        t.advance_to(1)  # 回退应被忽略
+        self.assertEqual(t.wave, 2)
+
+    def test_mark_np_fired_and_context(self):
+        from agent.battle.runtime import BattleTracker
+
+        t = BattleTracker()
+        ctx = t.context()
+        self.assertEqual(ctx.wave, 1)
+        self.assertEqual(ctx.wave_np_fired, frozenset())
+        t.mark_np_fired()
+        self.assertEqual(t.context().wave_np_fired, frozenset({1}))
+
+
+class TestExecutorTargetSelection(unittest.TestCase):
+    """目标选择：skill/np 带敌方目标时补一次点敌方站位（修复缺口 4）。"""
+
+    def test_skill_with_enemy_target_clicks_enemy(self):
+        from agent.battle import coords
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import Executor, execute
+
+        clicks: list[tuple[int, int]] = []
+        ex = Executor(lambda x, y: clicks.append((x, y)) or True)
+        plan = ActionPlan(actions=(Action(kind="skill", slot=1, index=1, target=2),))
+        executed = execute(ex, plan)
+        self.assertIn("skill@1#1", executed)
+        self.assertIn("target@enemy2", executed)
+        self.assertEqual(clicks[-1], coords.ENEMY_POINT[2])
+
+    def test_self_target_is_not_enemy_click(self):
+        """target="self" 不能被当成敌方槽位（那会点到敌人身上）。
+
+        旧断言是「什么都不点」——当时友方立绘坐标还没标定。现在标定完了，
+        self 要落到施法者自己的立绘上（ADR-010）。
+        """
+        from agent.battle import coords
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import Executor, execute
+
+        clicks: list[tuple[int, int]] = []
+        ex = Executor(lambda x, y: clicks.append((x, y)) or True)
+        plan = ActionPlan(actions=(Action(kind="skill", slot=1, index=1, target="self"),))
+        executed = execute(ex, plan)
+        targets = [e for e in executed if e.startswith("target@")]
+        self.assertEqual(targets, ["target@servant1"])
+        self.assertNotIn(clicks[-1], coords.ENEMY_POINT.values())
+
+
+@needs_cv2
+class TestReadSkills(unittest.TestCase):
+    """技能 CD 识别：「剩余N」白字模板（ADR-007）。
+
+    两个夹具都来自同一场实机战斗，技能使用历史已知：
+    - v3-now/current.png：伊吹1/2、摩根1/2 已用 → 5/9 可用；
+    - v3-open/frame-0002.png：刚进战斗，一个技能都没放 → 9/9 可用。
+    这两个用例同时守住了旧判据的两个坑：饱和度判据两帧都报 9/9（对前者错），
+    亮度判据在 v3-open 上会把画风偏暗的伊吹1 误判成 CD（对后者错）。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from agent.vision.matcher import TemplateLibrary
+
+        cls.lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+
+    def _cd_slots(self, rel: str) -> set[tuple[int, int]]:
+        from agent.battle.skills import read_skills
+        from agent.infra.imaging import load_image
+
+        states = read_skills(load_image(str(ROOT / rel)), self.lib)
+        return {(s.servant_slot, s.index) for s in states if not s.available}
+
+    def test_detects_cooldown_slots(self):
+        self.assertEqual(self._cd_slots("tests/fixtures/captures/v3-now/current.png"), {(1, 1), (1, 2), (3, 1), (3, 2)})
+
+    def test_fresh_battle_all_available(self):
+        self.assertEqual(self._cd_slots("tests/fixtures/captures/v3-open/frame-0002.png"), set())
+
+    def test_all_on_cooldown(self):
+        """9 个技能全在 CD 的帧（3T 第 3 回合实测），不能漏判任何一个。
+
+        这一帧就是压线漏判的现场：摩根3 的「剩余7」在 CCOEFF 下只有 0.699，
+        被报成可用。换 SQDIFF 后 9 个全中。
+        """
+        self.assertEqual(len(self._cd_slots("tests/fixtures/captures/v3-t3-all-cd.png")), 9)
+
+    def test_cd_score_separates_two_classes(self):
+        """冷却侧与可用侧分数不可重叠（相似度语义：越大越像）。"""
+        from agent.battle.skills import read_skills
+        from agent.infra.imaging import load_image
+
+        states = read_skills(load_image(str(ROOT / "tests/fixtures/captures/v3-now/current.png")), self.lib)
+        cd = [s.cd_score for s in states if not s.available]
+        ok = [s.cd_score for s in states if s.available]
+        self.assertGreaterEqual(min(cd), 0.99)
+        self.assertLessEqual(max(ok), 0.97)
+
+    def test_label_roi_stays_inside_frame(self):
+        from agent.battle.skills import label_roi
+
+        for cx in (69, 4, 1276):
+            x, y, w, h = label_roi(cx, (720, 1280, 3))
+            self.assertGreater(w, 34, "窗宽必须容得下 34px 模板")
+            self.assertGreater(h, 20, "窗高必须容得下 20px 模板")
+            self.assertLessEqual(x + w, 1280)
+            self.assertLessEqual(y + h, 720)
+
+    def test_no_skills_left_opens_cards(self):
+        """9 个技能全 CD 时必须主动进攻击，不能返回空计划死等。
+
+        实机复现：第 3 回合 9/9 全 CD，旧 decider 给空计划 → runtime 不动作、
+        turn 不涨 → 画面永远停在技能阶段。这是自动打卡住的根因。
+        """
+        from agent.battle.decider import decide
+        from agent.battle.perception import BattlePhase
+        from agent.battle.skills import SkillState
+
+        state = type("S", (), {})()
+        state.phase = BattlePhase.SKILL
+        state.hand = None
+        state.skills = tuple(
+            SkillState(servant_slot=s, index=i, available=False) for s in (1, 2, 3) for i in (1, 2, 3)
+        )
+        plan = decide(state)
+        self.assertEqual([a.kind for a in plan.actions], ["open_cards"])
+        self.assertEqual(plan.expect_phase, "card")
+
+    def test_open_cards_taps_attack_button(self):
+        from agent.battle import coords
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import Executor, execute
+
+        clicks: list[tuple[int, int]] = []
+        ex = Executor(lambda x, y: clicks.append((x, y)) or True)
+        executed = execute(ex, ActionPlan(actions=(Action(kind="open_cards"),)))
+        self.assertEqual(executed, ["open_cards"])
+        self.assertEqual(clicks, [coords.ATTACK_BTN])
+
+    def test_select_np_refuses_unverified_layout(self):
+        """坐标表已被证伪（同一「2 张」在另一场跑到 660/883），必须拒绝盲点。
+
+        旧用例断言能按 (572)/(324,520) 点出去，实机证明那会放到别人的宝具上。
+        """
+        from agent.battle.executor import Executor
+
+        ex = Executor(lambda x, y: True)
+        with self.assertRaises(NotImplementedError):
+            ex.select_np(1, 1)
+        with self.assertRaises(NotImplementedError):
+            ex.select_np(2, 2)
+
+    def test_select_np_refuses_unmeasured_count(self):
+        """3 张宝具卡的坐标没实测，必须抛错而不是猜一个位置去点。"""
+        from agent.battle.executor import Executor
+
+        ex = Executor(lambda x, y: True)
+        with self.assertRaises(NotImplementedError):
+            ex.select_np(3, 1)
+
+    def test_card_click_settles_before_next(self):
+        """连点三张卡必须在每张之后等落位动画，否则下一击被吞（实机漏选）。"""
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import CARD_SETTLE_S, Executor, execute
+
+        sleeps: list[float] = []
+        ex = Executor(lambda x, y: True, sleeps.append)
+        execute(ex, ActionPlan(actions=(Action(kind="card", slot=0), Action(kind="card", slot=2))))
+        self.assertEqual(sleeps, [CARD_SETTLE_S, CARD_SETTLE_S])
+
+    def test_self_target_clicks_own_portrait(self):
+        """target="self" 指向施法者自己那张立绘（技能弹『请选择对象』时用）。"""
+        from agent.battle import coords
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import Executor, execute
+
+        clicks: list[tuple[int, int]] = []
+        ex = Executor(lambda x, y: clicks.append((x, y)) or True)
+        plan = ActionPlan(actions=(Action(kind="skill", slot=2, index=2, target="self"),))
+        executed = execute(ex, plan)
+        self.assertIn("target@servant2", executed)
+        self.assertEqual(clicks[-1], coords.TARGET_SELECT_PORTRAIT[2])
+
+    def test_skill_without_target_does_not_click_portrait(self):
+        """没声明目标就不要乱点立绘——遮罩没弹出来时那一下会点到战场。"""
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import Executor, execute
+
+        clicks: list[tuple[int, int]] = []
+        ex = Executor(lambda x, y: clicks.append((x, y)) or True)
+        execute(ex, ActionPlan(actions=(Action(kind="skill", slot=1, index=3),)))
+        self.assertEqual(len(clicks), 1, "只有技能那一下，没有额外的目标点击")
+
+    def test_available_skills_lists_indices(self):
+        from agent.battle.skills import SkillState, available_skills
+
+        states = tuple(
+            SkillState(servant_slot=s, index=i, available=(s, i) != (1, 2))
+            for s in (1, 2, 3)
+            for i in (1, 2, 3)
+        )
+        self.assertEqual(available_skills(states, 1), [1, 3])
+        self.assertEqual(available_skills(states, 2), [1, 2, 3])
+
+
+    def test_master_skill_targets_servant_portrait(self):
+        """御主技能带 slotN 目标时，要在「请选择对象」弹层点该从者立绘。
+
+        这个缺口是实机踩出来的：技能点完弹出全屏立绘三连，程序不点的话
+        技能就停在「等你选对象」的遮罩里，下一帧识别成 OTHER。
+        """
+        from agent.battle import coords
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import Executor, execute
+
+        clicks: list[tuple[int, int]] = []
+        sleeps: list[float] = []
+        ex = Executor(lambda x, y: clicks.append((x, y)) or True, sleeps.append)
+        plan = ActionPlan(actions=(Action(kind="master_skill", index=2, target="slot2"),))
+        executed = execute(ex, plan)
+        self.assertIn("master_skill#2", executed)
+        self.assertIn("target@servant2", executed)
+        self.assertEqual(clicks, [coords.MASTER_SKILL_MENU_BTN, coords.MASTER_SKILL_CLICK[2], coords.TARGET_SELECT_PORTRAIT[2]])
+        self.assertEqual(len(sleeps), 2, "菜单展开与弹层出现各要等一次")
+
+    def test_master_skill_without_target_stops_after_skill(self):
+        from agent.battle import coords
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import Executor, execute
+
+        clicks: list[tuple[int, int]] = []
+        ex = Executor(lambda x, y: clicks.append((x, y)) or True)
+        plan = ActionPlan(actions=(Action(kind="master_skill", index=1),))
+        execute(ex, plan)
+        self.assertEqual(clicks, [coords.MASTER_SKILL_MENU_BTN, coords.MASTER_SKILL_CLICK[1]])
+
+
+if __name__ == "__main__":
+    unittest.main()

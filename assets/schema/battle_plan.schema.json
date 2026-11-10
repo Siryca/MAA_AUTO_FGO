@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://maafgo.local/schema/battle_plan.schema.json",
+  "title": "BattlePlan",
+  "description": "战斗方案。真源为 agent/battle/plan.py 的 pydantic 模型，本文件由 CI 生成，禁止手改。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "name",
+    "formation"
+  ],
+  "oneOf": [
+    {
+      "required": [
+        "turns"
+      ]
+    },
+    {
+      "required": [
+        "waves"
+      ]
+    }
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "formation": {
+      "type": "object",
+      "required": [
+        "servants",
+        "mystic_code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "servants": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "required": [
+              "slot",
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "slot": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "craft_essences": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "mystic_code": {
+          "type": "string"
+        },
+        "support": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 6
+            },
+            "by": {
+              "type": "string",
+              "enum": [
+                "first_available",
+                "chaldea_config",
+                "custom"
+              ]
+            },
+            "criteria": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "turns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "turn",
+          "actions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "turn": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "skill",
+                    "np",
+                    "cards",
+                    "order_change",
+                    "master_skill"
+                  ]
+                },
+                "slot": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 6
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3
+                },
+                "target": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "cards": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "busters",
+                      "arts",
+                      "quick"
+                    ]
+                  }
+                },
+                "from": {
+                  "type": "integer"
+                },
+                "to": {
+                  "type": "integer"
+                },
+                "np_charged": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3,
+                  "description": "type=np 时：本回合共有几张宝具卡（决定宝具卡排布，见 coords.NP_CARD_CLICK）"
+                },
+                "np_index": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3,
+                  "description": "type=np 时：本动作是第几张宝具卡（从 1 起）"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "waves": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "wave",
+          "actions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "wave": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "fallback": {
+            "type": "string",
+            "enum": [
+              "cards",
+              "none"
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "skill",
+                    "np",
+                    "cards",
+                    "order_change",
+                    "master_skill"
+                  ]
+                },
+                "slot": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 6
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3
+                },
+                "target": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "cards": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "busters",
+                      "arts",
+                      "quick"
+                    ]
+                  }
+                },
+                "from": {
+                  "type": "integer"
+                },
+                "to": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "card_fill": {
+          "type": "string",
+          "enum": [
+            "balanced",
+            "damage",
+            "np",
+            "none"
+          ]
+        },
+        "wait_for_key_cards": {
+          "type": "boolean"
+        },
+        "max_turns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "auto_skill": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

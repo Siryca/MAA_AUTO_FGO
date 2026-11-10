@@ -1,0 +1,43 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { overflow: auto; min-height: 100%;
+       background: radial-gradient(circle at 20% 0%, #1b2a44 0%, #0b1018 60%); }
+body { width: 1280px; min-height: 1600px;
+       font-family: "Microsoft YaHei", "Segoe UI", sans-serif; color: #e6edf7; }
+.wrap { padding: 28px 26px; }
+h1 { font-size: 25px; letter-spacing: 1px; }
+.sub { font-size: 12.5px; color: #8fa0b8; margin: 7px 0 20px; line-height: 1.7; }
+.chips { display: flex; gap: 9px; margin-bottom: 20px; }
+.chip { font-size: 11.5px; padding: 5px 11px; border-radius: 20px; border: 1px solid #34435c;
+        background: #18212f; color: #b9c9e0; }
+.chip.hi { border-color: #4aa3ff; color: #dce9ff; background: #1b3355; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.cell { background: #131a26; border: 1px solid #34435c; border-radius: 10px; padding: 11px; }
+.cell h2 { font-size: 13px; margin-bottom: 8px; color: #cfe0fa; }
+.cell h2 span { color: #7f92ae; font-weight: 400; font-size: 11px; }
+.cell img { width: 100%; display: block; border-radius: 6px; border: 1px solid #2a3648; }
+.cell p { font-size: 11px; color: #8fa0b8; margin-top: 8px; line-height: 1.6; }
+.summary { background: #18212f; border: 1px solid #2a3648; border-radius: 10px; padding: 14px 16px; }
+.summary h2 { font-size: 13px; color: #cfe0fa; margin-bottom: 9px; }
+.summary ul { margin-left: 18px; font-size: 11.5px; color: #a9bbd3; line-height: 1.9; }
+</style></head><body><div class="wrap"><h1>MAA_AUTO_FGO · 主窗口 UI 布局设计稿 v1</h1><div class="sub">PySide6 桌面窗口 · 5 个页签 · 1280×800 设计画布 · 每张分页右侧「元素功能说明」逐项标注控件编号与用途<br>依据：docs/06 GUI 与打包分发 §2、docs/08 战斗方案编辑器、docs/09 F10、当前 app/window.py 实现</div><div class="chips"><span class="chip hi">5 页签主窗口</span><span class="chip">M0 连接自检</span><span class="chip">M1 任务编排</span><span class="chip">M2 战斗引擎</span><span class="chip">M5 正式 GUI</span><span class="chip">深色主题</span></div><div class="grid"><div class="cell"><h2>① 连接页 <span>· 设备探测 · 区服/渠道 · 自检结果</span></h2><img src="01_connection.png"><p>5 项自检分段退出码；只做连通，不触发游戏内点击</p></div><div class="cell"><h2>② 任务页 <span>· 任务勾选 · 反射生成选项 · 授权门</span></h2><img src="02_tasks.png"><p>新增任务只改 interface.json，GUI 不用动</p></div><div class="cell"><h2>③ 运行页 <span>· 实时画面 · 状态卡 · 日志 · 停止</span></h2><img src="03_runtime.png"><p>停止按钮常驻；从者映射由编队自动识别带入</p></div><div class="cell"><h2>④ 战斗配置页（已实现） <span>· 从者检索 · 技能顺序 · 保存/清除</span></h2><img src="04_battle_config.png"><p>唯一已实现页面 app/window.py；虚线为二期规划</p></div><div class="cell"><h2>⑤ 调试页 <span>· 单节点试跑 · 语料回放 · 过程判据</span></h2><img src="05_debug.png"><p>把 M2 验收门（verified/golden/回放）放进 GUI</p></div><div class="summary"><h2>待拍板的三个设计决策</h2><ul><li><b>页签数量</b>：docs/06 规划 4 页、docs/08 把编辑器设为独立 pywebview+Vue 窗口；本稿合并为 5 页签主窗口（同进程、无 IPC、无 Node 构建）。</li><li><b>调试页范围</b>：语料回放 / §3.2 验收是否留在调试页，还是独立「验收」页或纯 CLI。</li><li><b>主题</b>：本稿为深色；正式 GUI 可跟随系统主题或固定深色。</li><li><b>实现状态</b>：仅第 4 页已实现；其余 4 页属 M5 正式 GUI，当前为设计稿。</li></ul></div></div></div>
+<script>
+(function () {
+  // 分页（800 高）：宽高一起约束，缩到一次看全。
+  // 总览（1600 高长图）：只按宽度缩放，纵向交给滚动条，否则字会小到看不清。
+  var W = 1280, H = 1600, fitHeight = false;
+  function fit() {
+    var cw = document.documentElement.clientWidth;
+    var ch = document.documentElement.clientHeight;
+    var s = 1;
+    if (cw < W - 24 || (fitHeight && ch < H - 24)) {
+      s = Math.min(cw / W, 1);
+      if (fitHeight) { s = Math.min(s, ch / H); }
+    }
+    document.body.style.zoom = s;
+  }
+  fit();
+  window.addEventListener('resize', fit);
+})();
+</script>
+</body></html>

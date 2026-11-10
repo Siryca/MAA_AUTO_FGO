@@ -1,0 +1,76 @@
+{
+  "友情十连": {
+    "doc": "友情十连任务入口。⚠ TODO：从主界面进入「召唤 → 友情点召唤」的导航未标定（需要菜单展开态截图 + 召唤/友情池入口按钮模板）。当前版本假定已站在友情点召唤页。MaaFgo 旧模板（召唤.png/免费友情池.png）已过时（对当前 UI 匹配 ≤0.62），必须重新采集。",
+    "next": [
+      "友情十连-点十连"
+    ],
+    "max_hit": 3
+  },
+
+  "友情十连-点十连": {
+    "doc": "点「召唤×10次」（daily/召唤十连.png，实测 1.0 vs 噪声 0.378）。消耗 2000 友情点，无付费资源风险。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "daily/召唤十连.png",
+        "roi": [400, 350, 300, 150],
+        "threshold": 0.90
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_wait_freezes": 1200,
+    "next": []
+  },
+
+  "礼物盒整理": {
+    "doc": "礼物盒任务入口。⚠ TODO：从主界面进入礼物盒的导航未标定。当前版本假定已站在礼物盒页。",
+    "next": [
+      "礼物盒整理-全部领取"
+    ],
+    "max_hit": 3
+  },
+
+  "礼物盒整理-全部领取": {
+    "doc": "点绿色「全部领取」（daily/全部领取.png，实测 1.0 vs 噪声 0.562）。一键领取全部礼物。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "daily/全部领取.png",
+        "roi": [780, 130, 300, 100],
+        "threshold": 0.90
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_wait_freezes": 800,
+    "next": []
+  },
+
+  "种树": {
+    "doc": "种树（苹果兑换）任务入口。⚠ TODO：进入苹果兑换页的导航未标定，且需先校验行动力（截图里行动力 34 < 40，点「交换」也不会生效）。当前版本假定已站在兑换弹窗。",
+    "next": [
+      "种树-交换"
+    ],
+    "max_hit": 3
+  },
+
+  "种树-交换": {
+    "doc": "点「交换」（daily/交换.png，实测 1.0 vs 噪声 0.452）。注意：行动力不足时按钮可点但不会兑换成功，正式版需在点之前读 AP 并校验。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "daily/交换.png",
+        "roi": [500, 440, 350, 100],
+        "threshold": 0.90
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_wait_freezes": 800,
+    "next": []
+  }
+}
