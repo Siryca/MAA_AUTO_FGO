@@ -41,6 +41,7 @@ class AutoBattleAction(CustomAction):
             servant_map = context.get_servant_map()
 
             from agent.battle.runtime import BattleResult, BattleRuntime  # noqa: PLC0415
+            from agent.battle.settle import ContextFreezeSettler  # noqa: PLC0415
 
             runtime = BattleRuntime(
                 screencap,
@@ -51,6 +52,8 @@ class AutoBattleAction(CustomAction):
                 sleep=time.sleep,
                 servant_map=servant_map,
                 skill_config=skill_config,
+                # 等画面静止，替代 CARD/SKILL/MENU_SETTLE_S 那些猜出来的毫秒数
+                settle=ContextFreezeSettler(context_),
             )
             outcome = runtime.run()
             log.info("自动战斗结束: %s（出战 %s）", outcome.describe(), servant_map or "未识别")

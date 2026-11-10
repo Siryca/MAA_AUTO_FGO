@@ -105,7 +105,7 @@ def main() -> int:
             from agent.battle.executor import Executor
 
             device_click = _make_device_click()
-            _run_once(frame, library, plan, Executor(device_click, time.sleep))
+            _run_once(frame, library, plan, Executor(device_click, time.sleep, _settler(dev)))
         else:
             _diagnose(frame, library, plan)
     return 0
@@ -126,3 +126,10 @@ def _make_device_click():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def _settler(dev):
+    """工具里的画面静止等待（没有 MaaFW Context，用两帧比对实现）。"""
+    from agent.battle.settle import FrameFreezeSettler  # noqa: PLC0415
+
+    return FrameFreezeSettler(dev.screencap, time.sleep)

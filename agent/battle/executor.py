@@ -40,9 +40,27 @@ SKILL_SETTLE_S = 0.55
 class Executor:
     """原子动作层。无状态、不管理节奏（间隔/重试归 runtime）。"""
 
-    def __init__(self, click: Click, sleep: Sleeper | None = None) -> None:
+    def __init__(
+        self,
+        click: Click,
+        sleep: Sleeper | None = None,
+        settle: Callable[[], bool] | None = None,
+    ) -> None:
         self._click = click
         self._sleep = sleep or (lambda _s: None)
+        # 画面静止等待（见 agent/battle/settle.py）。装了就用它替代固定毫秒数；
+        # 没装（旧调用方/部分单测）就退回下面的常量，行为与改造前一致。
+        self._settle = settle
+
+    def _pause(self, fallback_s: float) -> None:
+        """动作内部两下点击之间的等待。
+
+        优先等画面静止；静止判不出来（超时）或没装 settle 时，用固定值兜底。
+        """
+        if self._settle is not None:
+            if self._settle():
+                return
+        self._sleep(fallback_s)
 
     def _tap(self, xy: tuple[int, int]) -> bool:
         x, y = xy
@@ -65,7 +83,7 @@ class Executor:
         if ui_slot not in coords.CARD_ROI:
             raise ValueError(f"手牌槽位越界: {hand_slot}")
         ok = self._tap(coords.CARD_CLICK[ui_slot])
-        self._sleep(CARD_SETTLE_S)
+        self._pause(CARD_SETTLE_S)
         return ok
 
     def select_np(self, charged: int, index: int) -> bool:
@@ -87,7 +105,7 @@ class Executor:
         if not 1 <= index <= len(points):
             raise ValueError(f"宝具卡序号越界: index={index}, charged={charged}")
         ok = self._tap(points[index - 1])
-        self._sleep(CARD_SETTLE_S)
+        self._pause(CARD_SETTLE_S)
         return ok
 
     # ---- 技能阶段 ----
@@ -101,7 +119,7 @@ class Executor:
         if key not in coords.SERVANT_SKILL_CLICK:
             raise ValueError(f"技能槽越界: servant={servant_slot} skill={skill_index}")
         ok = self._tap(coords.SERVANT_SKILL_CLICK[key])
-        self._sleep(SKILL_SETTLE_S)
+        self._pause(SKILL_SETTLE_S)
         return ok
 
     def cast_master_skill(self, skill_index: int) -> bool:
@@ -109,10 +127,10 @@ class Executor:
         if skill_index not in coords.MASTER_SKILL_CLICK:
             raise ValueError(f"御主技能越界: {skill_index}")
         self._tap(coords.MASTER_SKILL_MENU_BTN)
-        self._sleep(MENU_SETTLE_S)
+        self._pause(MENU_SETTLE_S)
         ok = self._tap(coords.MASTER_SKILL_CLICK[skill_index])
         # 需要指定对象的御主技能会立刻弹「请选择对象」，给弹层留出可点时间。
-        self._sleep(TARGET_SETTLE_S)
+        self._pause(TARGET_SETTLE_S)
         return ok
 
     # ---- 目标选择 ----

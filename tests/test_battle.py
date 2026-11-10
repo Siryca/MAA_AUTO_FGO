@@ -272,6 +272,55 @@ class TestDecideCardsWithNp(unittest.TestCase):
         self.assertEqual([a.kind for a in plan.actions], ["card", "card", "card"])
 
 
+@needs_cv2
+class TestFreezeSettle(unittest.TestCase):
+    """画面静止等待：替代「猜毫秒数」。"""
+
+    def _frames(self, changes: int, total: int):
+        """前 changes 帧在变，之后稳定。"""
+        import numpy as np
+
+        seq = []
+        for i in range(total):
+            frame = np.zeros((180, 320, 3), dtype=np.uint8)
+            if i < changes:
+                frame[:, :, 0] = (i * 37) % 255
+                frame[10:60, 10:60, 1] = 255
+            seq.append(frame)
+        return seq
+
+    def test_detects_stable_screen(self):
+        from agent.battle.settle import FrameFreezeSettler
+
+        frames = self._frames(changes=3, total=40)
+        idx = {"i": 0}
+
+        def grab():
+            i = min(idx["i"], len(frames) - 1)
+            idx["i"] += 1
+            return frames[i]
+
+        settler = FrameFreezeSettler(grab, sleep=lambda _s: None, stable_ms=60,
+                                     timeout_ms=2000, poll_ms=1)
+        self.assertTrue(settler())
+
+    def test_timeout_when_never_stable(self):
+        from agent.battle.settle import FrameFreezeSettler
+        import numpy as np
+
+        idx = {"i": 0}
+
+        def grab():
+            idx["i"] += 1
+            frame = np.zeros((180, 320, 3), dtype=np.uint8)
+            frame[:, :, 0] = (idx["i"] * 53) % 255
+            return frame
+
+        settler = FrameFreezeSettler(grab, sleep=lambda _s: None, stable_ms=50,
+                                     timeout_ms=0.3, poll_ms=1)
+        self.assertFalse(settler())
+
+
 class TestExecutor(unittest.TestCase):
     """执行层：ActionPlan → 坐标点击（mock clicker 断言坐标）。"""
 
@@ -708,6 +757,32 @@ class TestReadSkills(unittest.TestCase):
         ex = Executor(lambda x, y: True)
         with self.assertRaises(NotImplementedError):
             ex.select_np(3, 1)
+
+    def test_settle_replaces_fixed_sleep(self):
+        """装了 settle 就等画面静止，不再睡固定毫秒。"""
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import Executor, execute
+
+        calls: list[str] = []
+        sleeps: list[float] = []
+        ex = Executor(
+            lambda x, y: True,
+            sleeps.append,
+            settle=lambda: (calls.append("settle"), True)[1],
+        )
+        execute(ex, ActionPlan(actions=(Action(kind="card", slot=0),)))
+        self.assertEqual(calls, ["settle"])
+        self.assertEqual(sleeps, [], "静止判定成功时不应再睡固定值")
+
+    def test_settle_failure_falls_back_to_sleep(self):
+        """静止判不出来（超时）时用固定值兜底。"""
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import CARD_SETTLE_S, Executor, execute
+
+        sleeps: list[float] = []
+        ex = Executor(lambda x, y: True, sleeps.append, settle=lambda: False)
+        execute(ex, ActionPlan(actions=(Action(kind="card", slot=0),)))
+        self.assertEqual(sleeps, [CARD_SETTLE_S])
 
     def test_card_click_settles_before_next(self):
         """连点三张卡必须在每张之后等落位动画，否则下一击被吞（实机漏选）。"""

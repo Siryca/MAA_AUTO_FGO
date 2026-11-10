@@ -106,9 +106,10 @@ class BattleRuntime:
         skill_config: object | None = None,
         event_sink: Callable[[object], None] | None = None,
         wave_probe: WaveProbe | None = None,
+        settle: Callable[[], bool] | None = None,
     ) -> None:
         self._screencap = screencap
-        self._executor = Executor(click, sleep)
+        self._executor = Executor(click, sleep, settle)
         self._library = library
         self._max_turns = max_turns
         self._stop_probe = stop_probe or (lambda: False)
