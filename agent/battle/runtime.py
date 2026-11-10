@@ -83,10 +83,15 @@ class BattleTracker:
         """标记当前波次的宝具已放。"""
         self.np_fired.add(self.wave)
 
-    def context(self) -> "BattleContext":
+    def context(self, done_skills: int = 0, done_cards: int = 0) -> "BattleContext":
         from agent.battle.decider import BattleContext  # noqa: PLC0415
 
-        return BattleContext(wave=self.wave, wave_np_fired=frozenset(self.np_fired))
+        return BattleContext(
+            wave=self.wave,
+            wave_np_fired=frozenset(self.np_fired),
+            done_skills=done_skills,
+            done_cards=done_cards,
+        )
 
 
 class BattleRuntime:
@@ -141,9 +146,26 @@ class BattleRuntime:
         import time  # noqa: PLC0415
 
         started = time.perf_counter()
-        turn = 0
+        turn = 1
+        # 本回合内已执行的技能/出卡动作数（方案逐条下发用）。
+        done_skills = 0
+        done_cards = 0
+        prev_phase: BattlePhase | None = None
         tracker = BattleTracker()
-        while turn < self._max_turns:
+        # 步数保护：回合号现在按「出卡→技能」的阶段转移推进，若画面一直停在
+        # 同一阶段（例如识别恒为出卡），回合号不会涨、循环会变成死循环。
+        steps = 0
+        max_steps = max(self._max_turns * 30, 60)
+        while turn <= self._max_turns:
+            steps += 1
+            if steps > max_steps:
+                return self._finish(
+                    BattleOutcome(
+                        BattleResult.TIMEOUT, turn,
+                        f"超过 {self._max_turns} 回合（步数保护 {max_steps}）",
+                    ),
+                    started,
+                )
             if self._stop_probe():
                 return self._finish(BattleOutcome(BattleResult.ABORTED, turn, "收到停止信号"), started)
 
@@ -177,21 +199,32 @@ class BattleRuntime:
                 self._sleep(_WAIT_IDLE)
                 continue
 
+            # 回合推进：出卡阶段结束、回到技能阶段 = 一个回合打完（攻击已演出）。
+            # 不能再按「执行了多少个动作」计回合——方案现在一次只下发一个动作。
+            if prev_phase == BattlePhase.CARD and state.phase == BattlePhase.SKILL:
+                turn += 1
+                done_skills = 0
+                done_cards = 0
+                self._emit("turn", turn, turn)
+            prev_phase = state.phase
+
             if state.phase in (BattlePhase.SKILL, BattlePhase.CARD):
                 plan = decide(
-                    state, self._plan, turn + 1, self._servant_map,
-                    self._skill_config, tracker.context(),
+                    state, self._plan, turn, self._servant_map,
+                    self._skill_config, tracker.context(done_skills, done_cards),
                 )
                 self._sleep(_WAIT_IDLE)  # 点击间隔，避免叠点
                 for _a in plan.actions:
                     if getattr(_a, "kind", "") == "skill" and getattr(_a, "slot", None):
                         self._last_caster = int(_a.slot)
                 self._apply(plan, state.phase)
-                if state.phase == BattlePhase.CARD and plan.actions:
-                    if any(a.kind == "np" for a in plan.actions):
-                        tracker.mark_np_fired()
-                    turn += 1
-                    self._emit("turn", turn, turn)
+                if plan.actions:
+                    if state.phase == BattlePhase.SKILL:
+                        done_skills += len(plan.actions)
+                    elif state.phase == BattlePhase.CARD:
+                        done_cards += len(plan.actions)
+                        if any(a.kind == "np" for a in plan.actions):
+                            tracker.mark_np_fired()
             else:
                 self._sleep(_WAIT_ANIMATION)  # 动画/过场，等待
 

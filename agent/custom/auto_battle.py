@@ -41,7 +41,6 @@ class AutoBattleAction(CustomAction):
             servant_map = context.get_servant_map()
 
             from agent.battle.runtime import BattleResult, BattleRuntime  # noqa: PLC0415
-            from agent.battle.settle import ContextFreezeSettler  # noqa: PLC0415
 
             runtime = BattleRuntime(
                 screencap,
@@ -52,8 +51,10 @@ class AutoBattleAction(CustomAction):
                 sleep=time.sleep,
                 servant_map=servant_map,
                 skill_config=skill_config,
-                # 等画面静止，替代 CARD/SKILL/MENU_SETTLE_S 那些猜出来的毫秒数
-                settle=ContextFreezeSettler(context_),
+                # 注意：这里**不要**注入画面静止等待（2026-11-10 实测否决）。
+                # 战斗画面背景一直在动，整帧相似度只有 0.9957~0.9972，永远达不到
+                # 「静止」阈值 → 每次点击都会等满 3s 超时，反而更慢。
+                # 连点吞的正解是「一次只做一个动作 + 下一帧验证」，见 decider。
             )
             outcome = runtime.run()
             log.info("自动战斗结束: %s（出战 %s）", outcome.describe(), servant_map or "未识别")

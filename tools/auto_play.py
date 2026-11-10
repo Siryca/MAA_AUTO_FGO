@@ -43,7 +43,7 @@ def main() -> int:
     lib = TemplateLibrary(
         ROOT / "assets/resource/base/templates.json", ROOT / "assets/resource"
     )
-    ex = Executor(dev.click, time.sleep, _settler(dev))
+    ex = Executor(dev.click, time.sleep)
 
     out = ROOT / "captures" / "auto"
     out.mkdir(parents=True, exist_ok=True)
@@ -107,10 +107,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-
-def _settler(dev):
-    """工具里的画面静止等待（没有 MaaFW Context，用两帧比对实现）。"""
-    from agent.battle.settle import FrameFreezeSettler  # noqa: PLC0415
-
-    return FrameFreezeSettler(dev.screencap, time.sleep)

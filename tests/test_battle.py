@@ -591,6 +591,55 @@ class TestDecideCombination(unittest.TestCase):
         self.assertEqual(len(result.actions), 1, "一次只放一个技能")
 
 
+class TestPlanOneActionPerStep(unittest.TestCase):
+    """方案路径：一次只下发一个动作（实机发现一次全下发会把点击打在遮罩上）。"""
+
+    def _plan(self):
+        from agent.battle.plan import load
+
+        return load({
+            "schema_version": 1,
+            "name": "4skills",
+            "formation": {"servants": [{"slot": 1, "id": 1, "name": "x"}]},
+            "turns": [{"turn": 1, "actions": [
+                {"type": "skill", "slot": 1, "index": 1},
+                {"type": "skill", "slot": 1, "index": 2},
+                {"type": "skill", "slot": 1, "index": 3},
+                {"type": "skill", "slot": 2, "index": 1},
+            ]}],
+        })
+
+    def _state(self):
+        from agent.battle.perception import BattlePhase, BattleState
+
+        return BattleState(phase=BattlePhase.SKILL)
+
+    def test_first_step_emits_single_action(self):
+        from agent.battle.decider import decide
+
+        plan = decide(self._state(), self._plan(), 1)
+        self.assertEqual(len(plan.actions), 1, "一次只下发一个动作")
+        self.assertEqual((plan.actions[0].slot, plan.actions[0].index), (1, 1))
+
+    def test_progress_advances_one_by_one(self):
+        from agent.battle.decider import BattleContext, decide
+
+        seen = []
+        for done in range(4):
+            ctx = BattleContext(done_skills=done)
+            plan = decide(self._state(), self._plan(), 1, None, None, ctx)
+            seen.append((plan.actions[0].slot, plan.actions[0].index))
+        self.assertEqual(seen, [(1, 1), (1, 2), (1, 3), (2, 1)])
+
+    def test_exhausted_plan_falls_back_to_heuristic(self):
+        from agent.battle.decider import BattleContext, decide
+
+        ctx = BattleContext(done_skills=4)
+        plan = decide(self._state(), self._plan(), 1, None, None, ctx)
+        self.assertNotEqual(plan.note, "", "动作用完后应退回启发式")
+        self.assertTrue(plan.actions, "启发式仍应给出动作")
+
+
 class TestBattleTracker(unittest.TestCase):
     def test_advance_only_forward(self):
         from agent.battle.runtime import BattleTracker

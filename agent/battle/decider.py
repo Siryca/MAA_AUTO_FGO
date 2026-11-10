@@ -91,6 +91,17 @@ class BattleContext:
 
     wave: int | None = None
     wave_np_fired: frozenset[int] = frozenset()
+    # 本回合、当前阶段已执行的动作数（方案路径逐条执行用）。
+    # 方案里一回合可能写多个技能/多张卡，一次全下发会让后面的点击打空
+    # （实测：第一个技能弹「请选择对象」，后面 3 次点击全打在遮罩上）。
+    done_skills: int = 0
+    done_cards: int = 0
+
+    def done_for(self, phase: object) -> int:
+        """当前阶段已执行的动作数。"""
+        from agent.battle.perception import BattlePhase  # noqa: PLC0415
+
+        return self.done_cards if phase == BattlePhase.CARD else self.done_skills
 
 
 # 阶段 → 该阶段允许的动作类型。FGO 一回合三段：技能 → 宝具 → 出卡，宝具卡
@@ -152,11 +163,14 @@ def _decide_by_plan(
         return _decide_by_wave(state, plan, servant_map, skill_config, context)
     actions = _filter_for_phase(plan.to_decider_actions(turn), state.phase)  # type: ignore[attr-defined]
     if actions:
-        return ActionPlan(
-            actions=tuple(actions),
-            expect_phase="next",
-            note=f"方案第 {turn} 回合",
-        )
+        # 逐条下发：一次只做一个动作，下一帧确认后再做下一个（ADR-013）。
+        done = context.done_for(state.phase) if context is not None else 0
+        if done < len(actions):
+            return ActionPlan(
+                actions=(actions[done],),
+                expect_phase="next",
+                note=f"方案第 {turn} 回合 第 {done + 1}/{len(actions)} 个动作",
+            )
     return _decide_heuristic(state, servant_map, skill_config, plan)
 
 
@@ -186,11 +200,13 @@ def _decide_by_wave(
             plan.to_decider_actions_for_wave(wave), state.phase  # type: ignore[attr-defined]
         )
         if actions:
-            return ActionPlan(
-                actions=tuple(actions),
-                expect_phase="next",
-                note=f"方案第 {wave} 波（新波次）",
-            )
+            done = context.done_for(state.phase) if context is not None else 0
+            if done < len(actions):
+                return ActionPlan(
+                    actions=(actions[done],),
+                    expect_phase="next",
+                    note=f"方案第 {wave} 波 第 {done + 1}/{len(actions)} 个动作",
+                )
     return _decide_leftover(state)
 
 
