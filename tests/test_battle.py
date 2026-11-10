@@ -849,6 +849,159 @@ class TestEnterDailyQuest(unittest.TestCase):
             self.assertFalse(other.matched, f"{name} 不该命中助战页标记")
 
 
+@needs_cv2
+class TestSupportSelect(unittest.TestCase):
+    """助战选择：按「从者 + 礼装」挑一条（ADR-016）。
+
+    用户给了两个方案，实测后选了「只识别从者和礼装」——
+    好友名是开放词表还会刷新不稳定，封闭词表（从者/CE）才能做高精度。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from agent.vision.matcher import TemplateLibrary
+
+        cls.lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        cls.dir = ROOT / "tests/fixtures/captures/support"
+
+    def _frame(self, name):
+        from agent.infra.imaging import load_image
+
+        return load_image(str(self.dir / name))
+
+    # ---- 行定位 ----
+
+    def test_label_rows_found(self):
+        """「从者」标签模板定位出每个条目的行 y。"""
+        from agent.flow.support_select import find_label_rows
+
+        rows = find_label_rows(self._frame("01_list.png"), self.lib)
+        self.assertEqual(rows, [285, 483], "客将从者行 + 好友行")
+
+    def test_no_rows_on_other_page(self):
+        """非助战页不产生行（模板判别力 1.000 vs ≤0.438）。"""
+        from agent.flow.support_select import find_label_rows
+
+        from agent.infra.imaging import load_image
+
+        other = load_image(str(ROOT / "tests/fixtures/captures/enter-quest/04_home.png"))
+        self.assertEqual(find_label_rows(other, self.lib), [])
+
+    # ---- 词表 ----
+
+    def test_normalize_strips_level_and_noise(self):
+        """OCR 尾部的「等级N」和噪声字符要剥掉，但顺序要对。"""
+        from agent.flow.support_select import normalize_name
+
+        self.assertEqual(normalize_name("山脉震撼明星之薪 等级5"), "山脉震撼明星之薪")
+        self.assertEqual(normalize_name("山脉震撼明星之薪等级5人"), "山脉震撼明星之薪")
+        self.assertEqual(normalize_name("阿尔托莉雅·卡斯特"), "阿尔托莉雅卡斯特")
+
+    def test_vocabulary_resolves_names(self):
+        """词表能把 OCR 文本纠成规范名并给出 ID 集合。"""
+        from agent.flow.support_select import load_servant_vocabulary
+
+        vocab = load_servant_vocabulary()
+        # 同名多 ID：伊什塔尔有英灵版和泳装版
+        self.assertEqual(set(vocab.resolve("伊什塔尔")), {"202000", "402600"})
+        self.assertEqual(vocab.resolve("梅林"), ("500800",))
+        # 纠错：OCR 把 ▲ 读成「人」
+        self.assertEqual(vocab.resolve("梅林等级5人"), ("500800",))
+
+    def test_equip_vocabulary_covers_treasure_ce(self):
+        """通关宝具（没有稳定 CE ID）也要在词表里。"""
+        from agent.flow.support_select import load_equip_vocabulary
+
+        vocab = load_equip_vocabulary()
+        self.assertTrue(vocab.resolve("山脉震撼明星之薪 等级5"))
+        self.assertTrue(vocab.resolve("永世隔绝的理想乡 等级5"))
+
+    def test_unknown_name_not_resolved(self):
+        """词表里没有的名字解析不出来（宁可漏选不能选错）。"""
+        from agent.flow.support_select import load_servant_vocabulary
+
+        vocab = load_servant_vocabulary()
+        self.assertEqual(vocab.resolve("压根不存在的人xyz"), ())
+
+    # ---- 匹配 ----
+
+    def _entries(self, servant_text, equip_text, guest_servant="梅林",
+                 guest_equip="永世隔绝的理想乡 等级5"):
+        """两条条目：y=285 是客将从者，y=483 是好友。"""
+        from agent.flow.support_select import (
+            SupportEntry,
+            load_equip_vocabulary,
+            load_servant_vocabulary,
+        )
+
+        sv = load_servant_vocabulary()
+        ev = load_equip_vocabulary()
+
+        def make(y, st, et, guest):
+            return SupportEntry(
+                row_y=y,
+                servant_text=st,
+                equip_text=et,
+                servant_ids=sv.resolve(st),
+                equip_ids=ev.resolve(et),
+                servant_name=sv.resolve_name(st) or "",
+                equip_name=ev.resolve_name(et) or "",
+                is_guest=guest,
+            )
+
+        return [
+            make(285, guest_servant, guest_equip, True),
+            make(483, servant_text, equip_text, False),
+        ]
+
+    def test_candidate_chain_prefers_strict_match(self):
+        """候选链按顺序：先满足严格条件的。"""
+        from agent.flow.support_select import SupportCandidate, pick_support
+
+        entries = self._entries("阿尔托莉雅·卡斯特", "承继宿愿希望之剑 等级5")
+        cands = [
+            SupportCandidate(servant="伊什塔尔"),
+            SupportCandidate(servant="阿尔托莉雅·卡斯特", equip="承继宿愿希望之剑"),
+        ]
+        picked = pick_support(entries, cands)
+        self.assertIsNotNone(picked)
+        entry, cand = picked
+        self.assertEqual(cand.servant, "阿尔托莉雅·卡斯特")
+        self.assertEqual(entry.row_y, 483)
+
+    def test_source_restriction(self):
+        """source=guest 只认客将从者，source=friend 只认好友。"""
+        from agent.flow.support_select import SupportCandidate, entry_matches
+
+        entries = self._entries("伊什塔尔", "山脉震撼明星之薪 等级5")
+        guest, friend = entries[0], entries[1]
+        self.assertTrue(entry_matches(guest, SupportCandidate(servant="梅林", source="guest")))
+        self.assertFalse(entry_matches(guest, SupportCandidate(servant="梅林", source="friend")))
+
+    def test_unreadable_entry_never_matches(self):
+        """OCR 读不出名字的条目不参与匹配（fail-closed）。"""
+        from agent.flow.support_select import SupportCandidate, SupportEntry, entry_matches
+
+        blank = SupportEntry(row_y=483)
+        self.assertFalse(entry_matches(blank, SupportCandidate(servant="阿尔托莉雅·卡斯特")))
+
+    def test_fuzzy_match_tolerates_one_char(self):
+        """一个字的 OCR 误差应当能匹配上。"""
+        from agent.flow.support_select import SupportCandidate, SupportEntry, entry_matches
+
+        entry = SupportEntry(row_y=483, servant_name="阿尔托莉雅卡斯特")
+        self.assertTrue(entry_matches(entry, SupportCandidate(servant="阿尔托莉雅·卡斯特")))
+
+    def test_confirm_button_point_moves_with_row(self):
+        """确认按钮位置随条目行移动。"""
+        from agent.flow.support_select import SupportEntry, confirm_button_point
+
+        a = confirm_button_point(SupportEntry(row_y=285))
+        b = confirm_button_point(SupportEntry(row_y=483))
+        self.assertEqual(a[0], b[0], "x 固定")
+        self.assertGreater(b[1], a[1], "y 随行下移")
+
+
 class TestBattleTracker(unittest.TestCase):
     def test_advance_only_forward(self):
         from agent.battle.runtime import BattleTracker

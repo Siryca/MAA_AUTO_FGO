@@ -1025,6 +1025,39 @@
       "green_ratio": 0.0,
       "green_mask": false,
       "method": "ccoeff"
+    },
+    "support/label_servant.png": {
+      "layer": "cn",
+      "content": "助战条目的「从者」标签（白字蓝底，每条都有）",
+      "role": "page_anchor",
+      "sub_state": "support_entry_label",
+      "host": [
+        "support_select"
+      ],
+      "anchor": [
+        250,
+        483,
+        45,
+        30
+      ],
+      "roi": [
+        230,
+        175,
+        140,
+        545
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "助战选择页",
+        "miss": 0.438,
+        "miss_page": "每日任务列表/主界面/迦勒底之门（最大分）"
+      },
+      "threshold": 0.8,
+      "status": "verified",
+      "note": "**助战列表的行定位锚点**。FGO 的 OCR 对大 ROI 无效（整块 900×540 → 21 段「巨」，score 0.157），必须定点 OCR，而定点就要知道每行在哪 —— 匹配这个每条都有的标签即可。实测命中点直接给出该条目的从者行 y：nav_end → [285,496]，sup_now → [285,483]。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
     }
   },
   "battle_anchors_missing": {

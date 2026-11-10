@@ -1,0 +1,472 @@
+"""助战选择：按「从者 + 礼装」等条件，从助战列表里挑一条并确认。
+
+**为什么不做「识别好友名」（用户方案 A）**
+
+实测后选了「只识别从者和礼装」（用户方案 B），理由：
+
+| | 方案 A（好友名 → 职阶 → 滚动查找） | 方案 B（从者 + 礼装） |
+| --- | --- | --- |
+| 好友名 | **开放词表**（玩家任意输入，还带 ✦ 花体装饰） | 不需要 |
+| 识别方式 | 只能 OCR，装饰字误读率高 | 封闭词表（从者 367 / CE 3403），可模糊匹配纠正 |
+| 好友不刷新 | **直接失效**（列表里根本没这个人） | **不受影响** |
+| 滚动查找 | 要逐屏 OCR 对比好友名 | 顶部有职阶筛选按钮，可先筛再找 |
+
+实测佐证（2026-11-10）：
+- 从者名定点 OCR：「伊什塔尔」→ `伊什塔尔`，**100% 准确**，7ms；
+- 礼装名定点 OCR：「山脉震撼明星之薪 等级5」→ `山脉震撼明星之薪等级5▲`
+  —— 尾部多一个噪声字符，**封闭词表能纠正**。
+
+> 顺带一个反转：那一帧里我目测把官方名「山脉**震撼**明星之薪」读成了「震怒」，
+> 而 OCR 读对了。**目测不可靠，OCR 才准**。
+
+**行定位：「从者」标签模板**
+
+FGO 的 OCR 对大 ROI 无效（整块 900×540 → 21 段 `巨`，score 0.157），
+所以必须定点 OCR，而定点就要知道每行在哪。解法是匹配每条都有的**「从者」标签**：
+
+| 模板 | 判别力 |
+| --- | --- |
+| `support/label_servant.png`（白字「从者」） | **1.000**（助战页）vs ≤0.438（其它页） |
+
+命中点直接给出该条目的从者行 y，实测两帧都精确：
+
+```
+nav_end.png  → 标签行 y = [285, 496]   （客将梅林 / 好友伊什塔尔）
+sup_now.png  → 标签行 y = [285, 483]   （客将梅林 / 好友阿尔托莉雅）
+```
+
+**候选链（用户明确要求的兜底）**
+
+关卡限制只能用客将从者时用客将从者，不能因为找不到指定好友的指定从者就卡住。
+所以候选是**有序链**，逐级放宽，每级都可独立验收：
+
+```
+L1  从者 + 礼装 都匹配       （最严）
+L2  从者匹配，礼装不限
+L3  职阶 + 最低等级           （职阶相性够用就行）
+L4  客将从者（同样按 L1~L3 规则）
+L5  任意第一条                （绝不卡死）
+```
+
+**fail-closed**
+
+- 认不出的画面不点；
+- OCR 读不出名字的条目**不参与名字匹配**（宁可少选，不能选错）；
+- 模糊匹配有歧义（多个词条编辑距离相同）时**判为不匹配**，不猜。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Callable, Iterable, Sequence
+
+from agent.vision.matcher import TemplateLibrary
+
+# ---- 布局常量（全部实测，2026-11-10）----
+
+#: 「从者」标签模板（白字蓝底，每条助战都有）
+TPL_LABEL_SERVANT = "support/label_servant.png"
+#: 在列表区里找「从者」标签的 ROI（x, y, w, h）
+ROI_LABEL_SERVANT = (230, 175, 140, 545)
+#: 标签命中阈值（实测 1.000 vs ≤0.438）
+_LABEL_MIN_SCORE = 0.80
+
+#: 从者名 ROI：相对标签顶边的偏移 (x, y, w, h)
+#: y 取 -8 是因为名字字形比标签略高（实测标签顶 496 → 名字 ROI 490 最佳）
+OFFSET_SERVANT_NAME = (300, -8, 480, 42)
+#: 礼装名 ROI：宝具行比从者行低 40px，名字起点在宝具图标右侧（x=332）
+OFFSET_EQUIP_NAME = (332, 40, 600, 40)
+
+#: 「助战确认人」按钮：相对条目标签行的偏移 (x, y, w, h)
+OFFSET_CONFIRM_BTN = (1115, -192, 100, 64)
+
+
+# ---------------------------------------------------------------- 文本处理
+
+_PUNCT = re.compile(r"[\s·、，,。:：;；!！?？()（）\[\]【】\"'`*+]+")
+_LEVEL_TAIL = re.compile(r"等级\s*\d+\s*$")
+#: OCR 常把结尾的 ▲ / 装饰符读成这些字
+_TRAILING_NOISE = re.compile(r"[人八入儿力口日田中rR]+$")
+
+
+def normalize_name(text: str) -> str:
+    """把 OCR 文本规范成可比较的形式。
+
+    做三件事：
+    1. 去标点与空白（「阿尔托莉雅·卡斯特」→「阿尔托莉雅卡斯特」）；
+    2. 去尾部的「等级N」（礼装名后面跟着等级）；
+    3. 去常见的尾部噪声字符（OCR 常把 ▲ 读成「人」）。
+
+    ⚠ **只对 OCR 文本用**，不要对词表名用——礼装名本身可能真的以「人」「日」结尾，
+    剥掉就永远匹配不上。词表侧只去标点空白。
+    """
+    s = _PUNCT.sub("", text or "")
+    # 顺序要紧：先剥尾部噪声，再剥「等级N」。反过来做的话，
+    # 「山脉震撼明星之薪等级5▲」会停在「等级5」。
+    for _ in range(2):
+        s = _TRAILING_NOISE.sub("", s)
+        s = _LEVEL_TAIL.sub("", s)
+    return s.strip()
+
+
+def edit_distance(a: str, b: str, *, cap: int = 3) -> int:
+    """编辑距离，超过 cap 就返回 cap+1（表示「太远，不考虑」）。
+
+    自己实现是为了**提前剪枝**：CE 词表 3403 条，全量 DP 太慢，
+    而超阈值的一律不要，提前返回即可。
+    """
+    if a == b:
+        return 0
+    if abs(len(a) - len(b)) > cap:
+        return cap + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        best = i
+        for j, cb in enumerate(b, 1):
+            cost = 0 if ca == cb else 1
+            val = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            cur.append(val)
+            best = min(best, val)
+        if best > cap:
+            return cap + 1
+        prev = cur
+    return prev[-1]
+
+
+def name_match(ocr_text: str, want: str, *, max_distance: int = 1) -> bool:
+    """两段文本是否指同一个东西。
+
+    精确相等 → 是；否则编辑距离 ≤ max_distance → 是；再否则 → 否。
+    """
+    a = normalize_name(ocr_text)
+    b = normalize_name(want)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    return edit_distance(a, b, cap=max_distance) <= max_distance
+
+
+class NameVocabulary:
+    """封闭词表：中文名 → 规范 ID 集合。
+
+    **同名多 ID 是常态，不是错误**
+
+    「伊什塔尔」同时对应 202000（英灵）和 402600（泳装）。FGO 的助战条目**只显示名字**，
+    UI 上无法区分版本。所以：
+
+    - 词表按 ``{id: 中文名}`` 原样登记，**不做 {名: id} 的反转**——
+      反转会让重名互相覆盖（实测 439 条塌成 367 条，歧义信息全丢）；
+    - 一个名字解析出**一组候选 ID**，配置里指定其中任一个都算命中；
+    - 真要区分版本需要辅助判据（立绘），那是可选的加强项。
+
+    **噪声只在 OCR 文本上去，词表名保持原样**（见 `normalize_name` 的警告）。
+    """
+
+    def __init__(self, mapping: dict[str, str]) -> None:
+        """``mapping`` 是 ``{id: 中文名}``。"""
+        self._by_name: dict[str, tuple[str, ...]] = {}
+        for ident, name in mapping.items():
+            key = _PUNCT.sub("", name or "").strip()
+            if not key:
+                continue
+            self._by_name[key] = self._by_name.get(key, ()) + (str(ident),)
+        self._names = list(self._by_name)
+
+    def __len__(self) -> int:
+        return len(self._names)
+
+    @property
+    def names(self) -> list[str]:
+        return list(self._names)
+
+    def resolve(self, text: str, *, max_distance: int = 1) -> tuple[str, ...]:
+        """把一段 OCR 文本解析成候选 ID 集合。解析不出来返回空元组。"""
+        name = self.resolve_name(text, max_distance=max_distance)
+        if name is None:
+            return ()
+        return self._by_name.get(name, ())
+
+    def resolve_name(self, text: str, *, max_distance: int = 1) -> str | None:
+        """把一段 OCR 文本解析成**词表里的规范名字**（用于纠 OCR 的错）。"""
+        norm = normalize_name(text)
+        if not norm:
+            return None
+        if norm in self._by_name:
+            return norm
+
+        best = max_distance + 1
+        winners: list[str] = []
+        for name in self._names:
+            d = edit_distance(norm, name, cap=max_distance)
+            if d < best:
+                best = d
+                winners = [name]
+            elif d == best:
+                winners.append(name)
+        # 最小距离相同的多条 → 歧义，判为解析不出（宁可漏选不能选错）
+        if best > max_distance or len(winners) != 1:
+            return None
+        return winners[0]
+
+
+# ---------------------------------------------------------------- 候选与条目
+
+
+@dataclass(frozen=True)
+class SupportCandidate:
+    """一条候选条件。
+
+    **名字是主判据，ID 是可选的精确约束。**
+
+    之所以不强制用 ID：FGO 助战条目**只显示名字**，通关宝具（山脉震撼明星之薪这种）
+    在游戏数据里甚至没有稳定的 CE ID。用名字才能覆盖这一类。
+    """
+
+    servant: str = ""
+    equip: str = ""
+    servant_ids: tuple[str, ...] = ()
+    equip_ids: tuple[str, ...] = ()
+    class_name: str | None = None
+    min_level: int | None = None
+    #: "friend" 只找好友条目；"guest" 只找客将从者；"any" 都行
+    source: str = "any"
+    label: str = ""
+
+    def describe(self) -> str:
+        parts = []
+        if self.servant:
+            parts.append(f"从者={self.servant}")
+        if self.equip:
+            parts.append(f"礼装={self.equip}")
+        if self.servant_ids:
+            parts.append(f"从者ID={'/'.join(self.servant_ids)}")
+        if self.equip_ids:
+            parts.append(f"礼装ID={'/'.join(self.equip_ids)}")
+        if self.class_name:
+            parts.append(f"职阶={self.class_name}")
+        if self.min_level is not None:
+            parts.append(f"等级≥{self.min_level}")
+        if self.source != "any":
+            parts.append(self.source)
+        return self.label or ("+".join(parts) or "任意")
+
+
+@dataclass(frozen=True)
+class SupportEntry:
+    """助战列表里的一条。"""
+
+    row_y: int
+    servant_text: str = ""
+    equip_text: str = ""
+    #: 名字对应的候选 ID 集合（同名多版本时不止一个）
+    servant_ids: tuple[str, ...] = ()
+    equip_ids: tuple[str, ...] = ()
+    #: 归一化后的规范名（由词表纠正 OCR 误差后得到）
+    servant_name: str = ""
+    equip_name: str = ""
+    class_name: str | None = None
+    level: int | None = None
+    is_guest: bool = False
+
+    def describe(self) -> str:
+        who = self.servant_name or self.servant_text or "?"
+        ce = self.equip_name or self.equip_text or "?"
+        tag = "客将" if self.is_guest else "好友"
+        return f"{tag} 从者={who} 礼装={ce} (y={self.row_y})"
+
+
+# ---------------------------------------------------------------- 列表读取
+
+
+def find_label_rows(frame, library: TemplateLibrary) -> list[int]:
+    """找出列表里每个条目的「从者」标签行 y（升序、去重）。
+
+    用 `library.match_all` 拿全部命中（`match()` 只给最佳一个），
+    再把同一条目的一串相邻命中合并成一行。
+    """
+    hits = library.match_all(
+        frame,
+        TPL_LABEL_SERVANT,
+        roi=ROI_LABEL_SERVANT,
+        threshold=_LABEL_MIN_SCORE,
+        nms_ratio=0.35,
+    )
+    if not hits:
+        return []
+    ys = sorted(hit.box[1] for hit in hits)
+    rows: list[int] = []
+    for y in ys:
+        # 同一行的多个命中点相差几像素，合并成一个
+        if rows and y - rows[-1] <= 12:
+            rows[-1] = (rows[-1] + y) // 2
+        else:
+            rows.append(y)
+    return sorted(set(rows))
+
+
+def _ocr_field(
+    ocr: Callable[[tuple[int, int, int, int]], str],
+    label_y: int,
+    offset: tuple[int, int, int, int],
+) -> str:
+    """对某个条目的一行做定点 OCR。"""
+    dx, dy, w, h = offset
+    roi = (dx, max(0, label_y + dy), w, h)
+    try:
+        return (ocr(roi) or "").strip()
+    except Exception:  # noqa: BLE001 - OCR 失败按读不到处理
+        return ""
+
+
+def read_entries(
+    frame,
+    ocr: Callable[[tuple[int, int, int, int]], str],
+    library: TemplateLibrary,
+    *,
+    servant_vocab: NameVocabulary | None = None,
+    equip_vocab: NameVocabulary | None = None,
+) -> list[SupportEntry]:
+    """读一屏助战列表。
+
+    每条读两个字段：从者名、礼装名。词表用于把 OCR 文本纠正成规范名
+    （「山脉震撼明星之薪等级5▲」→「山脉震撼明星之薪」）。
+    读不出名字的条目**名字字段留空**，匹配时会被跳过。
+    """
+    entries: list[SupportEntry] = []
+    for label_y in find_label_rows(frame, library):
+        servant_text = _ocr_field(ocr, label_y, OFFSET_SERVANT_NAME)
+        equip_text = _ocr_field(ocr, label_y, OFFSET_EQUIP_NAME)
+        servant_name = (
+            servant_vocab.resolve_name(servant_text) if servant_vocab else None
+        ) or normalize_name(servant_text)
+        equip_name = (
+            equip_vocab.resolve_name(equip_text) if equip_vocab else None
+        ) or normalize_name(equip_text)
+        entries.append(
+            SupportEntry(
+                row_y=label_y,
+                servant_text=servant_text,
+                equip_text=equip_text,
+                servant_ids=servant_vocab.resolve(servant_text) if servant_vocab else (),
+                equip_ids=equip_vocab.resolve(equip_text) if equip_vocab else (),
+                servant_name=servant_name,
+                equip_name=equip_name,
+                is_guest=label_y < 320,
+            )
+        )
+    return entries
+
+
+# ---------------------------------------------------------------- 匹配
+
+
+def entry_matches(entry: SupportEntry, cand: SupportCandidate) -> bool:
+    """一条助战是否满足候选条件。"""
+    if cand.source == "friend" and entry.is_guest:
+        return False
+    if cand.source == "guest" and not entry.is_guest:
+        return False
+
+    if cand.servant_ids:
+        # ID 是精确约束：读不出名字的条目一律不匹配（fail-closed）
+        if not set(cand.servant_ids) & set(entry.servant_ids):
+            return False
+    elif cand.servant:
+        if not name_match(entry.servant_name or entry.servant_text, cand.servant):
+            return False
+
+    if cand.equip_ids:
+        if not set(cand.equip_ids) & set(entry.equip_ids):
+            return False
+    elif cand.equip:
+        if not name_match(entry.equip_name or entry.equip_text, cand.equip):
+            return False
+
+    if cand.class_name is not None:
+        if entry.class_name != cand.class_name:
+            return False
+    if cand.min_level is not None:
+        if entry.level is None or entry.level < cand.min_level:
+            return False
+    return True
+
+
+def pick_support(
+    entries: Sequence[SupportEntry],
+    candidates: Iterable[SupportCandidate],
+) -> tuple[SupportEntry, SupportCandidate] | None:
+    """按候选链顺序挑一条助战。
+
+    候选链**按顺序**处理：先满足严格条件的，不被宽松条件抢先。
+    返回 ``(条目, 命中的候选)``；全都匹配不上返回 None。
+    """
+    for cand in candidates:
+        for entry in entries:
+            if entry_matches(entry, cand):
+                return entry, cand
+    return None
+
+
+def confirm_button_point(entry: SupportEntry) -> tuple[int, int]:
+    """该条目「助战确认人」按钮的点击点。
+
+    按钮在条目右上角，位置随条目上下移动（相对标签行固定偏移）。
+    """
+    dx, dy, w, h = OFFSET_CONFIRM_BTN
+    return (dx + w // 2, entry.row_y + dy + h // 2)
+
+
+# ---------------------------------------------------------------- 词表加载
+
+
+def _resource_base():
+    from agent.infra.paths import paths  # noqa: PLC0415
+
+    return paths().resource / "base"
+
+
+def load_servant_vocabulary(path: "str | None" = None) -> NameVocabulary:
+    """从者词表（中文名 → servantId 集合）。
+
+    默认读 `assets/resource/base/servant_names_cn.json`（439 条）。
+    """
+    import json  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    target = Path(path) if path else Path(_resource_base()) / "servant_names_cn.json"
+    data = json.loads(target.read_text(encoding="utf-8"))
+    return NameVocabulary({str(k): str(v) for k, v in data.items()})
+
+
+def load_equip_vocabulary(path: "str | None" = None) -> NameVocabulary:
+    """CE 词表（中文名 → CE 标识集合）。
+
+    默认读 `assets/resource/base/equip_names_cn.json`（3403 条 = 标准礼装 2709
+    + 通关宝具 694）。通关宝具没有稳定 CE ID，键用 `td:<日文名>`。
+    """
+    import json  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    target = Path(path) if path else Path(_resource_base()) / "equip_names_cn.json"
+    data = json.loads(target.read_text(encoding="utf-8"))
+    return NameVocabulary({str(k): str(v) for k, v in data.items()})
+
+
+__all__ = [
+    "NameVocabulary",
+    "SupportCandidate",
+    "SupportEntry",
+    "confirm_button_point",
+    "edit_distance",
+    "entry_matches",
+    "find_label_rows",
+    "load_equip_vocabulary",
+    "load_servant_vocabulary",
+    "name_match",
+    "normalize_name",
+    "pick_support",
+    "read_entries",
+]

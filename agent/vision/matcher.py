@@ -225,15 +225,16 @@ class TemplateLibrary:
             self._masks[name] = mask
         return self._images[name], self._masks[name]
 
-    def match(
+    def _match_raw(
         self,
         frame: Any,
         name: str,
-        *,
-        roi: tuple[int, int, int, int] | None = None,
-        seq: int = 0,
-        ts: float = 0.0,
-    ) -> Hit:
+        roi: tuple[int, int, int, int] | None,
+    ) -> tuple[Any, tuple[int, int, int, int], bool, float]:
+        """核心匹配：返回 (结果矩阵, 最佳框, 是否用了掩码, 耗时ms)。
+
+        `match()` 与 `match_all()` 共用，保证两条路径的分数语义完全一致。
+        """
         import cv2
         import numpy as np
 
@@ -260,8 +261,10 @@ class TemplateLibrary:
         else:
             method = cv2.TM_CCORR_NORMED if mask is not None else cv2.TM_CCOEFF_NORMED
         if tpl.shape[0] > region.shape[0] or tpl.shape[1] > region.shape[1]:
-            score, loc = 0.0, (0, 0)
             masked = False
+            # 模板比区域还大 → 无从匹配。返回空矩阵（best score 0）。
+            sim = np.zeros((1, 1), dtype=np.float32)
+            loc = (0, 0)
         else:
             masked = mask is not None
             if mask is not None:
@@ -273,16 +276,30 @@ class TemplateLibrary:
             # 出现「黑屏全命中」的荒谬结果。
             worst = 1.0 if method == cv2.TM_SQDIFF_NORMED else 0.0
             result = np.nan_to_num(result, nan=worst, posinf=worst, neginf=worst)
+            # 统一成「越大越像」的相似度矩阵：sqdiff 原生是越小越像，反相一下。
+            # 这样 match() / match_all() 的分数语义一致，不用各自判断 method。
             if method == cv2.TM_SQDIFF_NORMED:
-                best, _, loc, _ = cv2.minMaxLoc(result)
-                score = float(1.0 - best)
+                sim = 1.0 - result
             else:
-                _, score, _, loc = cv2.minMaxLoc(result)
-                score = float(score)
+                sim = result
+            _, _, _, loc = cv2.minMaxLoc(sim)
         cost_ms = (time.perf_counter() - start) * 1000.0
-
         h, w = tpl.shape[:2]
         box = (x0 + loc[0], y0 + loc[1], w, h)
+        return sim, box, masked, cost_ms
+
+    def match(
+        self,
+        frame: Any,
+        name: str,
+        *,
+        roi: tuple[int, int, int, int] | None = None,
+        seq: int = 0,
+        ts: float = 0.0,
+    ) -> Hit:
+        spec = self._specs[name]
+        result, box, masked, cost_ms = self._match_raw(frame, name, roi)
+        score = self._best_score(result)
         return Hit(
             name=name,
             score=score,
@@ -294,6 +311,82 @@ class TemplateLibrary:
             cost_ms=cost_ms,
             green_masked=masked,
         )
+
+    @staticmethod
+    def _best_score(sim: Any) -> float:
+        """从相似度矩阵取最佳分（矩阵已统一成「越大越像」）。"""
+        import numpy as np  # noqa: PLC0415
+
+        if sim is None or getattr(sim, "size", 0) == 0:
+            return 0.0
+        return float(np.max(sim))
+
+    def match_all(
+        self,
+        frame: Any,
+        name: str,
+        *,
+        roi: tuple[int, int, int, int] | None = None,
+        threshold: float | None = None,
+        max_count: int = 32,
+        nms_ratio: float = 0.5,
+        seq: int = 0,
+        ts: float = 0.0,
+    ) -> list[Hit]:
+        """找出 ROI 里的**所有**命中（`match()` 只给最佳一个）。
+
+        场景：同一个模板在一屏里出现多次（助战列表里每条都有一个「从者」标签）。
+
+        参数
+        ----
+        threshold:
+            命中阈值；缺省用模板自带的 `spec.threshold`。
+        max_count:
+            最多返回多少个（防止噪点刷屏）。
+        nms_ratio:
+            NMS 的抑制半径（相对模板宽高的比例）。同一处字形的多个重叠命中会被合并。
+        """
+        import cv2  # noqa: PLC0415
+
+        spec = self._specs[name]
+        thr = spec.threshold if threshold is None else threshold
+        sim, _, masked, cost_ms = self._match_raw(frame, name, roi)
+        if sim is None or getattr(sim, "size", 0) == 0:
+            return []
+
+        tpl_h, tpl_w = self._materialize(name)[0].shape[:2]
+        x_off = (roi or spec.roi or (0, 0, 0, 0))[0]
+        y_off = (roi or spec.roi or (0, 0, 0, 0))[1]
+
+        work = sim.copy()
+        hits: list[Hit] = []
+        for _ in range(max_count):
+            _, score, _, loc = cv2.minMaxLoc(work)
+            if score < thr:
+                break
+            box = (x_off + loc[0], y_off + loc[1], tpl_w, tpl_h)
+            hits.append(
+                Hit(
+                    name=name,
+                    score=float(score),
+                    box=box,
+                    threshold=thr,
+                    matched=True,
+                    seq=seq,
+                    ts=ts,
+                    cost_ms=cost_ms,
+                    green_masked=masked,
+                )
+            )
+            # 抑制邻域
+            rx = max(1, int(tpl_w * nms_ratio))
+            ry = max(1, int(tpl_h * nms_ratio))
+            x1 = max(0, loc[0] - rx)
+            y1 = max(0, loc[1] - ry)
+            x2 = min(work.shape[1], loc[0] + rx + 1)
+            y2 = min(work.shape[0], loc[1] + ry + 1)
+            work[y1:y2, x1:x2] = -1.0
+        return hits
 
     def match_many(
         self,
