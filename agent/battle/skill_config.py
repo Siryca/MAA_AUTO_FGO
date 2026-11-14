@@ -30,23 +30,27 @@ DEFAULT_SKILL_ORDER: tuple[int, ...] = (1, 2, 3)
 # 技能序号范围（FGO 每名从者固定 3 个主动技能）。
 SKILL_INDEX_MIN, SKILL_INDEX_MAX = 1, 3
 
-# ---- 宝具类型（2026-11-14 用户指出后新增）----
+# ---- 宝具类型（2026-11-14 用户两次指出后定型）----
 #
 # 用户原话：「梅林的宝具是辅助型的没有伤害所以第三回合没有把怪清完」、
-# 「3T 速刷是需要三个从者都是群体伤害宝具的」。
+# 「3T 速刷是需要三个从者都是群体伤害宝具的」、
+# 「狂阶武藏是群体宝具，关于宝具的信息，你可以从从者资料库里找找」。
 #
-# 这条对打法有硬约束，程序必须知道：
-#   - `attack`（默认）：伤害宝具。3T 速刷要求**三人全是群体(全体)伤害宝具**，
-#     否则一波清不掉、T 数就上去了。
-#   - `assist`：辅助宝具（梅林、孔明、玉藻前这类）。**单独放等于白费一回合**——
-#     不放伤害、还占掉一次出卡机会。所以 decider 会把「本回合只轮到辅助宝具」
-#     的情况改成用普通卡。
+# 三个取值，来自 `assets/resource/base/np_types.json` 的 `effectFlags`
+# （**不是「种类」字段**——狂阶武藏和剑阶武藏都写「対人宝具」，但一个是全体一个是单体）：
+#   - `aoe`：敌方全体伤害。3T 速刷要求**三人全是这个**。
+#   - `single`：敌方单体伤害。有伤害但清不掉一波，3T 会在某一波卡住。
+#   - `assist`：辅助宝具（梅林、孔明、玉藻前这类）。**单独放等于白费一回合**。
 #
-# 没配的从者一律按 `attack` 处理：误判成攻击型只是「可能会放」，误判成辅助型
-# 会让本该放的宝具一直不放——后者更糟。
-NP_TYPE_ATTACK = "attack"
+# 用户配置 > 数据表 > `unknown`。`unknown` 在决策层按「伤害宝具」对待：
+# 误判成伤害只是「可能会放」，误判成辅助会让本该放的宝具一直不放——后者更糟。
+NP_TYPE_AOE = "aoe"
+NP_TYPE_SINGLE = "single"
 NP_TYPE_ASSIST = "assist"
-NP_TYPES: tuple[str, ...] = (NP_TYPE_ATTACK, NP_TYPE_ASSIST)
+NP_TYPE_UNKNOWN = "unknown"
+NP_TYPES: tuple[str, ...] = (NP_TYPE_AOE, NP_TYPE_SINGLE, NP_TYPE_ASSIST, NP_TYPE_UNKNOWN)
+#: 旧版只有 attack/assist 两值，`attack` 语义模糊，统一归到 unknown
+_LEGACY_NP_TYPES = {"attack": NP_TYPE_UNKNOWN}
 
 # v2 起支持 np_type；v1 文件（只有 skill_order）仍然能读，缺字段按 attack。
 SCHEMA_VERSION = 2
@@ -58,8 +62,8 @@ class ServantSkillConfig:
 
     servant_id: str
     skill_order: tuple[int, ...] = DEFAULT_SKILL_ORDER
-    #: "attack"（伤害，默认）或 "assist"（辅助，单独放没意义）
-    np_type: str = NP_TYPE_ATTACK
+    #: aoe / single / assist / unknown（默认 unknown = 查数据表）
+    np_type: str = NP_TYPE_UNKNOWN
 
     @property
     def is_assist_np(self) -> bool:
@@ -145,7 +149,7 @@ class SkillConfigStore:
         self._servants[sid] = ServantSkillConfig(
             servant_id=sid,
             skill_order=order,
-            np_type=old.np_type if old else NP_TYPE_ATTACK,
+            np_type=old.np_type if old else NP_TYPE_UNKNOWN,
         )
 
     def remove(self, servant_id: str | int) -> None:
@@ -160,19 +164,24 @@ class SkillConfigStore:
         return cfg.skill_order if cfg else DEFAULT_SKILL_ORDER
 
     def np_type_of(self, servant_id: str | int) -> str:
-        """查某从者的宝具类型（attack / assist）。未配置按 attack。
+        """查某从者的宝具类型：**用户配置 > 数据表 > unknown**。
 
         ⚠ **不受 `enabled` 开关影响**：`enabled` 管的是「用不用我的技能顺序」，
-        而宝具是不是辅助型是客观事实——关掉开关也不该把梅林的宝具当伤害宝具放。
+        而宝具范围是客观事实——关掉开关也不该把梅林的宝具当伤害宝具放。
         """
         cfg = self._servants.get(str(servant_id))
-        return cfg.np_type if cfg else NP_TYPE_ATTACK
+        if cfg is not None and cfg.np_type != NP_TYPE_UNKNOWN:
+            return cfg.np_type
+        from agent.battle.np_types import get_np_type_table  # noqa: PLC0415
+
+        return get_np_type_table().np_type(servant_id)
 
     def is_assist_np(self, servant_id: str | int) -> bool:
         return self.np_type_of(servant_id) == NP_TYPE_ASSIST
 
     def set_np_type(self, servant_id: str | int, np_type: str) -> None:
-        """设置某从者的宝具类型。未知值抛 ValueError（不静默降级）。"""
+        """设置某从者的宝具类型（覆盖数据表）。未知值抛 ValueError。"""
+        np_type = _LEGACY_NP_TYPES.get(np_type, np_type)
         if np_type not in NP_TYPES:
             raise ValueError(f"np_type 只能是 {NP_TYPES}，实际 {np_type!r}")
         sid = str(servant_id)
@@ -192,9 +201,10 @@ class SkillConfigStore:
 
 
 def _normalize_np_type(value: Any) -> str:
-    """把配置里的 np_type 归一化；缺失/非法一律按 attack。"""
+    """把配置里的 np_type 归一化；缺失/非法/旧值一律归到 unknown（= 查数据表）。"""
     text = str(value or "").strip().lower()
-    return text if text in NP_TYPES else NP_TYPE_ATTACK
+    text = _LEGACY_NP_TYPES.get(text, text)
+    return text if text in NP_TYPES else NP_TYPE_UNKNOWN
 
 
 def _validate_order(order: tuple[int, ...]) -> None:

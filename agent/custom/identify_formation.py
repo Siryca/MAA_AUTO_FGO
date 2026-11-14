@@ -56,6 +56,26 @@ def _parse_slots(param) -> tuple[int, ...]:
     return tuple(sorted(set(slots))) or _DEFAULT_SLOTS
 
 
+def _report_3t_team(servants: dict) -> None:
+    """按宝具范围给出「这队能不能打 3T」的提示。
+
+    用户 2026-11-14 明确：3T 速刷要求**三人都是群体（全体）伤害宝具**。
+    这里**只告警不阻塞**——同一条流水线也可能在打主线/高难，
+    那种场合单体与辅助宝具是正常的。真正确认要不要 3T 由方案决定。
+    """
+    from agent.battle.np_types import check_3t_team  # noqa: PLC0415
+
+    front = [servants.get(slot) for slot in (1, 2, 3)]
+    if any(not sid for sid in front):
+        log.info("前 3 位没识别全，跳过 3T 编队检查")
+        return
+    ok, problems = check_3t_team([sid for sid in front if sid])
+    if ok:
+        log.info("3T 编队检查通过：前 3 位都是全体伤害宝具")
+    else:
+        log.warning("这队打不了 3T：%s", "；".join(problems))
+
+
 class IdentifyFormationAction(CustomAction):
     def run(self, context_: Context, argv: CustomAction.RunArg):
         import time  # noqa: PLC0415
@@ -81,6 +101,7 @@ class IdentifyFormationAction(CustomAction):
                 "出战从者识别完成（识别 %s）: %s",
                 list(slots), result.describe(),
             )
+            _report_3t_team(result.servants)
             return True
         except Exception:  # noqa: BLE001
             log.exception("出战从者识别失败")
