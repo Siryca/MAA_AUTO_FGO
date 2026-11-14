@@ -7,7 +7,12 @@
   让一次运行的**起点和终点是同一个界面**。
 """
 
-from agent.flow.enter_quest import EnterDailyQuest, NavResult, build_enter_daily_quest
+from agent.flow.enter_quest import (
+    EnterDailyQuest,
+    NavResult,
+    build_enter_daily_quest,
+    make_list_scroller,
+)
 from agent.flow.return_home import ReturnHome, ReturnHomeResult, build_return_home
 
 __all__ = [
@@ -17,4 +22,5 @@ __all__ = [
     "ReturnHomeResult",
     "build_enter_daily_quest",
     "build_return_home",
+    "make_list_scroller",
 ]
