@@ -25,6 +25,21 @@ log = get_logger("auto_battle")
 
 _DEFAULT_MAX_TURNS = 40
 
+#: 这些事件每帧都发，写日志只会把有用的内容淹掉。
+_NOISY_EVENTS = frozenset({"perception_ms", "phase"})
+
+
+def _log_event(ev) -> None:
+    """把战斗事件写进日志（回合推进 / 具体动作 / 选择对象）。
+
+    没有这条，跑完之后日志里只有一句「自动战斗结束」——
+    想复盘「第 2 回合到底点了什么」时完全无从查起（2026-11-14 实机踩到）。
+    """
+    kind = getattr(ev, "type", "")
+    if not kind or kind in _NOISY_EVENTS:
+        return
+    log.info("战斗 t%s %s=%s", getattr(ev, "turn", ""), kind, getattr(ev, "value", ""))
+
 
 class AutoBattleAction(CustomAction):
     def run(self, context_: Context, argv: CustomAction.RunArg):
@@ -58,6 +73,11 @@ class AutoBattleAction(CustomAction):
                 skill_config=skill_config,
                 # 必须把帧传进去：MaaFWOcr 不接受 image=None（否则 HUD 恒空）
                 wave_probe=lambda frame: read_hud(ocr, frame),
+                # 宝具槽百分比用 OCR 读（模板只认「正好 100%」，
+                # 过充的 105%/130% 会被判成没满，宝具就白跳过了）
+                np_ocr=ocr,
+                # 把回合推进 / 每步动作 / 选择对象写进日志，方便复盘
+                event_sink=_log_event,
                 # 收尾：战斗结束后把界面送回主界面，让这次运行的起点和终点一致
                 # （见 agent/flow/return_home.py 与 ADR-014）。
                 return_home=build_return_home(screencap, click, library, sleep=time.sleep),

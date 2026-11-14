@@ -86,25 +86,19 @@ class Executor:
         self._pause(CARD_SETTLE_S)
         return ok
 
-    def select_np(self, charged: int, index: int) -> bool:
-        """点选上排第 index（1 起）张宝具卡，本回合共 charged 张。
+    def select_np(self, slot: int) -> bool:
+        """点选**第 slot 位从者**的宝具卡。
 
-        宝具卡是**右对齐**排列：张数只影响往左扩展多少，最右那张永远不动
-        （2026-11-14 实测：3 张 = 385/628/871，2 张 = 628/871，见 coords.NP_CARD_CLICK）。
-        所以「几人满 + 自己是第几张」要一起给进来，不能只用从者槽号。
+        ⚠ 宝具卡位置由**从者槽位**决定（slot1/2/3 → 385/628/871），
+        不是按「本回合几张」重排。ADR-019 的「右对齐」结论已被实测推翻：
+        只有 2 号位满时，卡仍在 628，点 871 会落空（2026-11-14 实机 5 回合的根因）。
         """
         if not coords.NP_CARD_CLICK_VERIFIED:
-            raise NotImplementedError(
-                "宝具卡坐标未通过验证，拒绝盲点"
-            )
-        points = coords.NP_CARD_CLICK.get(charged)
-        if not points:
-            raise NotImplementedError(
-                f"{charged} 张宝具卡的坐标尚未实测（已标定 1/2/3 张），拒绝盲点"
-            )
-        if not 1 <= index <= len(points):
-            raise ValueError(f"宝具卡序号越界: index={index}, charged={charged}")
-        ok = self._tap(points[index - 1])
+            raise NotImplementedError("宝具卡坐标未通过验证，拒绝盲点")
+        point = coords.np_card_point(slot)
+        if point is None:
+            raise NotImplementedError(f"slot{slot} 的宝具卡坐标未标定，拒绝盲点")
+        ok = self._tap(point)
         self._pause(CARD_SETTLE_S)
         return ok
 
@@ -155,6 +149,11 @@ class Executor:
 
 def _select_target(executor: Executor, action: Any) -> str | None:
     """技能/宝具带目标时补一次点击。
+
+    ⚠ **已不从 `execute()` 里调用**：「请选择对象」遮罩有 0.5~1s 弹出延迟，
+    定时定点去点会落在战斗画面上——2026-11-14 实机点在武藏立绘上，
+    弹出从者详情面板，引擎卡在 `other` 直到超时。
+    目标选择现在统一由 runtime 在**确认 TARGET_SELECT 阶段**后点（见 runtime）。
 
     两类目标走两条路：
     - int（1~3）= 敌方槽位 → 点敌方站位；
@@ -215,27 +214,19 @@ def execute(executor: Executor, plan: object) -> list[str]:
             executor.select_card(action.slot)
             executed.append(f"card@slot{action.slot}")
         elif kind == "np" and action.slot is not None:
-            executor.select_np(
-                action.np_charged or 1,
-                action.index or 1,
-            )
+            executor.select_np(action.slot)
             executed.append(f"np@slot{action.slot}")
-            target = _select_target(executor, action)
-            if target:
-                executed.append(target)
         elif kind == "skill" and action.slot is not None and action.index is not None:
             executor.cast_servant_skill(action.slot, action.index)
             executed.append(f"skill@{action.slot}#{action.index}")
-            target = _select_target(executor, action)
-            if target:
-                executed.append(target)
+            # ⚠ **不在这里点目标**。「请选择对象」遮罩有 0.5~1s 的弹出延迟，
+            # 定时定点去点会落在战斗画面上——2026-11-14 实机点到了武藏立绘，
+            # 弹出从者详情面板，引擎卡在 other 直到超时。
+            # 目标选择交给 runtime：它每一帧都会判阶段，确认 TARGET_SELECT
+            # 出现后才点（见 runtime 的 TARGET_SELECT 分支）。
         elif kind == "master_skill" and action.index is not None:
             executor.cast_master_skill(action.index)
             executed.append(f"master_skill#{action.index}")
-            slot = _friendly_slot(action.target)
-            if slot is not None:
-                executor.select_servant_target(slot)
-                executed.append(f"target@servant{slot}")
         elif kind == "order_change":
             raise NotImplementedError("换人（order_change）待 coords 标定")
         else:

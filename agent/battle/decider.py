@@ -300,7 +300,14 @@ def _decide_skills(
         available = available_skills(state.skills, slot)
         for index in order:
             if index in available:
-                actions.append(Action(kind="skill", slot=slot, index=index))
+                # 目标（队友/自己）：不传就会把「给队友」的技能砸在自己身上，
+                # 3T 里这直接决定三人能不能都满 NP。
+                target = None
+                if skill_config is not None and servant_id:
+                    getter = getattr(skill_config, "target_for", None)
+                    if callable(getter):
+                        target = getter(servant_id, index)
+                actions.append(Action(kind="skill", slot=slot, index=index, target=target))
                 break
         if actions:
             break
@@ -351,8 +358,9 @@ def _decide_card_phase(
     如果只发宝具一张，回合不结算，下一帧宝具槽仍是 100%、程序会再选一次同一张
     （点第二下等于取消），于是死循环。
 
-    宝具卡位置随「本回合几张宝具卡」重排，所以要带上 np_charged 与 index
-    （见 coords.NP_CARD_CLICK / ADR-009）。
+    宝具卡位置由**从者槽位**决定（见 coords.NP_CARD_CLICK_BY_SLOT）。
+    ADR-009/019 里「随张数重排 / 右对齐」的结论已被 2026-11-14 实机推翻：
+    只有 2 号位满时卡在 628，按「1 张=871」去点会落空。
     """
     from agent.battle.hand import CardColor  # noqa: PLC0415
 
@@ -361,8 +369,10 @@ def _decide_card_phase(
     charged = tuple(sorted(getattr(state, "np_charged", ()) or ()))
     # 宝具卡坐标不可用时不出 np 动作：点错位置会放到别人的宝具上
     # （实测把伊吹的宝具误放了，武藏的一路 100% 没放出去）。宁可先用普通卡。
-    # 判断分两层：总开关 + 「本回合这个张数」是否有标定（1/2/3 张各有一套坐标）。
-    if not _coords.NP_CARD_CLICK_VERIFIED or not _coords.np_cards_calibrated(len(charged)):
+    # 判断：总开关 + **每一个要点的槽位**都必须有坐标。
+    if not _coords.NP_CARD_CLICK_VERIFIED:
+        charged = ()
+    elif any(_coords.np_card_point(s) is None for s in charged):
         charged = ()
     if state.hand is not None and charged:
         picked = tuple(charged[: max(1, np_per_turn)])
@@ -385,7 +395,7 @@ def _decide_card_phase(
         if not picks and need:
             picks = sorted(color_of)[:need]
         actions = [
-            Action(kind="np", slot=slot, index=charged.index(slot) + 1, np_charged=len(charged))
+            Action(kind="np", slot=slot, index=1, np_charged=len(charged))
             for slot in use
         ]
         actions += [Action(kind="card", slot=s, card_type=color_of[s].value) for s in picks]

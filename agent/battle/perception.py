@@ -105,6 +105,7 @@ def perceive_phase(
 def perceive(
     frame: Any,
     library: TemplateLibrary,
+    ocr: Any = None,
 ) -> BattleState:
     """读一帧，产出完整战场快照：阶段 + 手牌/技能。
 
@@ -115,7 +116,7 @@ def perceive(
     if state.phase in (BattlePhase.SKILL, BattlePhase.CARD):
         from agent.battle.np import read_np_charged  # noqa: PLC0415
 
-        state.np_charged = read_np_charged(frame, library)
+        state.np_charged = read_np_charged(frame, library, ocr)
     if state.phase == BattlePhase.CARD:
         from agent.battle.hand import read_hand  # noqa: PLC0415
 

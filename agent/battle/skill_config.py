@@ -64,14 +64,29 @@ class ServantSkillConfig:
     skill_order: tuple[int, ...] = DEFAULT_SKILL_ORDER
     #: aoe / single / assist / unknown（默认 unknown = 查数据表）
     np_type: str = NP_TYPE_UNKNOWN
+    #: 技能目标：`((技能序号, 目标), ...)`，目标是 `"self"`（默认）或 `"slotN"`。
+    #:
+    #: 为什么需要：FGO 里有大量**给队友**的技能（摩根的 2 技能「湖之加護」给单体充能、
+    #: 梅林的 1 技能给单体加攻……）。不指定目标时，游戏会弹「请选择对象」遮罩，
+    #: 而 runtime 只会点回**施法者自己**——等于把给队友的 buff 全砸在自己身上。
+    #: 3T 编排里这直接决定能不能三人满 NP。
+    targets: tuple[tuple[int, str], ...] = ()
 
     @property
     def is_assist_np(self) -> bool:
         return self.np_type == NP_TYPE_ASSIST
 
+    def target_for(self, skill_index: int) -> str | None:
+        """查某技能的指定目标；没配返回 None（= 交给 runtime 的默认行为）。"""
+        for index, target in self.targets:
+            if index == skill_index:
+                return target
+        return None
+
     def describe(self) -> str:
         np_note = "（辅助宝具）" if self.is_assist_np else ""
-        return f"{self.servant_id}: 技能顺序 {'→'.join(map(str, self.skill_order))}{np_note}"
+        tgt = "".join(f" #{i}→{t}" for i, t in self.targets)
+        return f"{self.servant_id}: 技能顺序 {'→'.join(map(str, self.skill_order))}{np_note}{tgt}"
 
 
 def _default_path() -> Path:
@@ -119,6 +134,7 @@ class SkillConfigStore:
                 servant_id=sid,
                 skill_order=tuple(spec.get("skill_order", DEFAULT_SKILL_ORDER)),
                 np_type=_normalize_np_type(spec.get("np_type")),
+                targets=_parse_targets(spec.get("skill_targets")),
             )
             for sid, spec in raw.get("servants", {}).items()
         }
@@ -131,7 +147,15 @@ class SkillConfigStore:
             "schema_version": SCHEMA_VERSION,
             "enabled": self._enabled,
             "servants": {
-                sid: {"skill_order": list(cfg.skill_order), "np_type": cfg.np_type}
+                sid: {
+                    "skill_order": list(cfg.skill_order),
+                    "np_type": cfg.np_type,
+                    **(
+                        {"skill_targets": {str(i): t for i, t in cfg.targets}}
+                        if cfg.targets
+                        else {}
+                    ),
+                }
                 for sid, cfg in self._servants.items()
             },
         }
@@ -192,12 +216,66 @@ class SkillConfigStore:
             np_type=np_type,
         )
 
+    def target_for(self, servant_id: str | int, skill_index: int) -> str | None:
+        """查某从者某个技能的指定目标（None = 不指定）。"""
+        cfg = self._servants.get(str(servant_id))
+        return cfg.target_for(skill_index) if cfg else None
+
+    def set_target(self, servant_id: str | int, skill_index: int, target: str) -> None:
+        """设置技能目标（`"self"` / `"slotN"`）。未知值抛 ValueError。"""
+        if target != "self" and not _is_slot_target(target):
+            raise ValueError(f"target 只能是 'self' 或 'slotN'，实际 {target!r}")
+        if not (SKILL_INDEX_MIN <= int(skill_index) <= SKILL_INDEX_MAX):
+            raise ValueError(f"技能序号应为 {SKILL_INDEX_MIN}~{SKILL_INDEX_MAX}")
+        sid = str(servant_id)
+        old = self._servants.get(sid) or ServantSkillConfig(servant_id=sid)
+        merged = {i: t for i, t in old.targets}
+        merged[int(skill_index)] = target
+        self._servants[sid] = ServantSkillConfig(
+            servant_id=sid,
+            skill_order=old.skill_order,
+            np_type=old.np_type,
+            targets=tuple(sorted(merged.items())),
+        )
+
     def configured_ids(self) -> list[str]:
         """返回所有已显式配置的从者 id。"""
         return sorted(self._servants)
 
     def __len__(self) -> int:
         return len(self._servants)
+
+
+def _parse_targets(raw: Any) -> tuple[tuple[int, str], ...]:
+    """解析 `skill_targets`（`{"2": "slot2"}`）。
+
+    非法项**跳过而不是抛错**：技能目标配错不该让整场战斗起不来，
+    退化成「不指定目标」比崩掉安全。
+    """
+    if not isinstance(raw, dict):
+        return ()
+    out: list[tuple[int, str]] = []
+    for key, value in raw.items():
+        try:
+            index = int(key)
+        except (TypeError, ValueError):
+            continue
+        if not (SKILL_INDEX_MIN <= index <= SKILL_INDEX_MAX):
+            continue
+        target = str(value or "").strip()
+        if target == "self" or _is_slot_target(target):
+            out.append((index, target))
+    return tuple(sorted(out))
+
+
+def _is_slot_target(text: str) -> bool:
+    """`"slot1"` / `"slot2"` / `"slot3"`。"""
+    if not text.startswith("slot"):
+        return False
+    try:
+        return int(text[4:]) in (1, 2, 3)
+    except (TypeError, ValueError):
+        return False
 
 
 def _normalize_np_type(value: Any) -> str:

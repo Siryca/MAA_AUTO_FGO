@@ -1085,8 +1085,13 @@ class TestBattleTracker(unittest.TestCase):
 class TestExecutorTargetSelection(unittest.TestCase):
     """目标选择：skill/np 带敌方目标时补一次点敌方站位（修复缺口 4）。"""
 
-    def test_skill_with_enemy_target_clicks_enemy(self):
-        from agent.battle import coords
+    def test_execute_does_not_click_target_itself(self):
+        """执行层**不再**点目标——交给 runtime 确认遮罩后再点。
+
+        2026-11-14 实机：`cast_servant_skill` 之后固定等 0.4s 就去点目标，
+        但「请选择对象」遮罩有 0.5~1s 弹出延迟，那一下落在**战斗画面**上，
+        点开了武藏立绘的从者详情面板，引擎卡在 other 直到超时（10 回合保护）。
+        """
         from agent.battle.decider import Action, ActionPlan
         from agent.battle.executor import Executor, execute
 
@@ -1095,15 +1100,12 @@ class TestExecutorTargetSelection(unittest.TestCase):
         plan = ActionPlan(actions=(Action(kind="skill", slot=1, index=1, target=2),))
         executed = execute(ex, plan)
         self.assertIn("skill@1#1", executed)
-        self.assertIn("target@enemy2", executed)
-        self.assertEqual(clicks[-1], coords.ENEMY_POINT[2])
+        self.assertFalse(any(e.startswith("target@") for e in executed),
+                         f"执行层不该点目标: {executed}")
+        self.assertEqual(len(clicks), 1, "只应有技能那一下")
 
-    def test_self_target_is_not_enemy_click(self):
-        """target="self" 不能被当成敌方槽位（那会点到敌人身上）。
-
-        旧断言是「什么都不点」——当时友方立绘坐标还没标定。现在标定完了，
-        self 要落到施法者自己的立绘上（ADR-010）。
-        """
+    def test_self_target_never_clicks_enemy(self):
+        """target="self" 绝不能被当成敌方槽位（那会点到敌人身上）。"""
         from agent.battle import coords
         from agent.battle.decider import Action, ActionPlan
         from agent.battle.executor import Executor, execute
@@ -1111,10 +1113,9 @@ class TestExecutorTargetSelection(unittest.TestCase):
         clicks: list[tuple[int, int]] = []
         ex = Executor(lambda x, y: clicks.append((x, y)) or True)
         plan = ActionPlan(actions=(Action(kind="skill", slot=1, index=1, target="self"),))
-        executed = execute(ex, plan)
-        targets = [e for e in executed if e.startswith("target@")]
-        self.assertEqual(targets, ["target@servant1"])
-        self.assertNotIn(clicks[-1], coords.ENEMY_POINT.values())
+        execute(ex, plan)
+        for point in clicks:
+            self.assertNotIn(point, coords.ENEMY_POINT.values())
 
 
 @needs_cv2
@@ -1207,11 +1208,13 @@ class TestReadSkills(unittest.TestCase):
         self.assertEqual(executed, ["open_cards"])
         self.assertEqual(clicks, [coords.ATTACK_BTN])
 
-    def test_select_np_uses_right_aligned_layout(self):
-        """宝具卡**右对齐**：张数只影响往左扩多少，最右那张不动（2026-11-14 实测）。
+    def test_select_np_clicks_by_servant_slot(self):
+        """宝具卡位置由**从者槽位**决定（slot1/2/3 → 385/628/871）。
 
-        3 张 = 385/628/871，2 张 = 628/871。旧表 (572)/(324,520) 已作废——
-        那是把「右对齐」误读成「从左排」的结果。
+        ⚠ 曾经按「张数」建表（1 张=871 / 2 张=628,871 / 3 张=385,628,871）。
+        前两组数据用「按槽位」也能解释，于是误判成「右对齐」。
+        2026-11-14 实机用第三组数据把它否掉了：**只有 2 号位满**时，
+        按「1 张=871」去点直接落空，NP 一路 100% 放不出去，5 回合才打完。
         """
         from agent.battle import coords
         from agent.battle.executor import Executor
@@ -1220,46 +1223,46 @@ class TestReadSkills(unittest.TestCase):
         ex = Executor(lambda x, y: clicks.append((x, y)) or True, lambda _s: None)
 
         self.assertTrue(coords.NP_CARD_CLICK_VERIFIED, "坐标已实机标定，开关应为 True")
-        ex.select_np(3, 1)
-        ex.select_np(3, 3)
-        ex.select_np(2, 2)
+        for slot in (1, 2, 3):
+            ex.select_np(slot)
+        self.assertEqual(clicks, [(385, 245), (628, 245), (871, 245)])
+
+    def test_np_card_slot_is_independent_of_count(self):
+        """同一槽位，不管本回合有几张宝具卡，点击点都一样。"""
+        from agent.battle import coords
+
+        # 三张等距（卡片等宽）
         self.assertEqual(
-            clicks,
-            [(385, 245), (871, 245), (871, 245)],
-            "3 张的第 1/3 张 与 2 张的第 2 张，都应该是实测/外推的那三个点",
+            coords.NP_CARD_CLICK_BY_SLOT[2][0] - coords.NP_CARD_CLICK_BY_SLOT[1][0],
+            coords.NP_CARD_CLICK_BY_SLOT[3][0] - coords.NP_CARD_CLICK_BY_SLOT[2][0],
         )
+        # 2 号位恒为 628 —— 这就是「只有 2 号位满」那次实机点空的位置反证
+        self.assertEqual(coords.np_card_point(2), (628, 245))
 
-    def test_rightmost_point_is_shared_across_counts(self):
-        """1/2/3 张时最右那张位置相同——这是「右对齐」的核心断言。
-
-        没有这条，1 张的坐标就只是猜的。
-        """
+    def test_uncalibrated_slot_falls_back_to_normal_cards(self):
+        """槽位没标定时**不出宝具动作**（退回普通卡），而不是盲点。"""
         from agent.battle import coords
-
-        for charged in (1, 2, 3):
-            self.assertIn(charged, coords.NP_CARD_CLICK, f"{charged} 张应有坐标")
-            self.assertEqual(
-                coords.NP_CARD_CLICK[charged][-1], (871, 245),
-                f"{charged} 张时最右那张必须落在同一个点",
-            )
-        # 相邻两张的间距也一致（卡片等宽、等距）
-        three = coords.NP_CARD_CLICK[3]
-        self.assertEqual(three[1][0] - three[0][0], three[2][0] - three[1][0],
-                         "三张之间的间距应相等")
-
-    def test_uncalibrated_count_falls_back_to_normal_cards(self):
-        """张数没标定时**不出宝具动作**（退回普通卡），而不是盲点。"""
-        from agent.battle import coords
-
-        self.assertFalse(coords.np_cards_calibrated(0))
-        self.assertFalse(coords.np_cards_calibrated(4))
-        self.assertTrue(coords.np_cards_calibrated(1))
-
         from agent.battle.executor import Executor
+
+        self.assertIsNone(coords.np_card_point(0))
+        self.assertIsNone(coords.np_card_point(4))
 
         ex = Executor(lambda x, y: True)
         with self.assertRaises(NotImplementedError):
-            ex.select_np(4, 1)
+            ex.select_np(4)
+
+    def test_np_action_is_not_emitted_for_uncalibrated_slot(self):
+        """决策层也守一道：槽位没坐标就不出 np 动作。"""
+        from unittest import mock
+
+        from agent.battle import coords, decider
+        from agent.battle.decider import decide
+        from agent.battle.perception import BattlePhase, BattleState
+
+        state = BattleState(phase=BattlePhase.CARD, hand=_make_hand("RRBBG"), np_charged=(3,))
+        with mock.patch.dict(coords.NP_CARD_CLICK_BY_SLOT, {}, clear=True):
+            plan = decide(state)
+        self.assertNotIn("np", [a.kind for a in plan.actions], plan.note)
 
     def test_settle_replaces_fixed_sleep(self):
         """装了 settle 就等画面静止，不再睡固定毫秒。"""
@@ -1297,9 +1300,8 @@ class TestReadSkills(unittest.TestCase):
         execute(ex, ActionPlan(actions=(Action(kind="card", slot=0), Action(kind="card", slot=2))))
         self.assertEqual(sleeps, [CARD_SETTLE_S, CARD_SETTLE_S])
 
-    def test_self_target_clicks_own_portrait(self):
-        """target="self" 指向施法者自己那张立绘（技能弹『请选择对象』时用）。"""
-        from agent.battle import coords
+    def test_self_target_leaves_target_click_to_runtime(self):
+        """自选目标也只放技能；立绘点击由 runtime 在确认遮罩后执行。"""
         from agent.battle.decider import Action, ActionPlan
         from agent.battle.executor import Executor, execute
 
@@ -1307,8 +1309,8 @@ class TestReadSkills(unittest.TestCase):
         ex = Executor(lambda x, y: clicks.append((x, y)) or True)
         plan = ActionPlan(actions=(Action(kind="skill", slot=2, index=2, target="self"),))
         executed = execute(ex, plan)
-        self.assertIn("target@servant2", executed)
-        self.assertEqual(clicks[-1], coords.TARGET_SELECT_PORTRAIT[2])
+        self.assertNotIn("target@servant2", executed)
+        self.assertEqual(len(clicks), 1)
 
     def test_skill_without_target_does_not_click_portrait(self):
         """没声明目标就不要乱点立绘——遮罩没弹出来时那一下会点到战场。"""
@@ -1348,9 +1350,9 @@ class TestReadSkills(unittest.TestCase):
         plan = ActionPlan(actions=(Action(kind="master_skill", index=2, target="slot2"),))
         executed = execute(ex, plan)
         self.assertIn("master_skill#2", executed)
-        self.assertIn("target@servant2", executed)
-        self.assertEqual(clicks, [coords.MASTER_SKILL_MENU_BTN, coords.MASTER_SKILL_CLICK[2], coords.TARGET_SELECT_PORTRAIT[2]])
-        self.assertEqual(len(sleeps), 2, "菜单展开与弹层出现各要等一次")
+        # 立绘点击交给 runtime（遮罩弹出有延迟，定时定点会点空）
+        self.assertNotIn("target@servant2", executed)
+        self.assertEqual(clicks, [coords.MASTER_SKILL_MENU_BTN, coords.MASTER_SKILL_CLICK[2]])
 
     def test_master_skill_without_target_stops_after_skill(self):
         from agent.battle import coords
@@ -1431,8 +1433,9 @@ class TestAssistNpNotUsedAlone(unittest.TestCase):
         np_actions = [a for a in plan.actions if a.kind == "np"]
         self.assertEqual(len(np_actions), 1)
         self.assertEqual(np_actions[0].slot, 2, "应跳过辅助的 1 号位，放 2 号位的伤害宝具")
-        # index 必须按**完整的 charged** 算（画面上两张卡都在）
-        self.assertEqual((np_actions[0].index, np_actions[0].np_charged), (2, 2))
+        # np_charged 仍按**完整 charged** 记（画面上两张卡都在）——虽然点击现已改为
+        # 按槽位取坐标，这个字段留着用于日志/统计。
+        self.assertEqual(np_actions[0].np_charged, 2)
 
     def test_assist_ok_alongside_attack(self):
         """同批里有伤害宝具时，辅助宝具可以一起放（np_per_turn=2）。"""
@@ -1458,3 +1461,307 @@ class TestAssistNpNotUsedAlone(unittest.TestCase):
         plan = decide(self._state((3,)), servant_map=self.SERVANT_MAP, skill_config=None)
         np_actions = [a for a in plan.actions if a.kind == "np"]
         self.assertEqual(len(np_actions), 1, plan.note)
+
+
+class TestTurnCounter(unittest.TestCase):
+    """回合计数必须能跨过「攻击演出」那段 other 帧。
+
+    2026-11-14 实机踩到：推进条件写的是
+    `prev_phase == BattlePhase.CARD and state.phase == BattlePhase.SKILL`。
+    出卡结束后紧跟着几十帧攻击演出（全判成 other），`prev_phase` 早被刷成 other，
+    条件永不成立 → **回合数一直停在 1**。
+    后果不只是日志难看：`max_turns` 保护和 `turns` 编排全部失效。
+    """
+
+    def _run_with_phases(self, phases):
+        from unittest import mock
+
+        import numpy as np
+
+        from agent.battle.perception import BattlePhase, BattleState
+        from agent.battle.runtime import BattleRuntime
+        from agent.vision.matcher import TemplateLibrary
+
+        lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        turns_seen: list[int] = []
+        cursor = [0]
+
+        class Sink:
+            def __call__(self, ev):
+                if getattr(ev, "type", "") == "turn":
+                    turns_seen.append(ev.value)
+
+        def screencap():
+            return np.zeros((8, 8, 3), dtype=np.uint8)
+
+        def fake_perceive(frame, library, ocr=None):
+            i = min(cursor[0], len(phases) - 1)
+            cursor[0] += 1
+            return BattleState(phase=phases[i])
+
+        rt = BattleRuntime(
+            screencap, lambda x, y: True, lib,
+            max_turns=5, event_sink=Sink(),
+            stop_probe=lambda: cursor[0] > len(phases),
+        )
+        with mock.patch("agent.battle.runtime.perceive", fake_perceive):
+            outcome = rt.run()
+        return outcome, turns_seen
+
+    def test_turn_advances_across_animation_gap(self):
+        from agent.battle.perception import BattlePhase
+
+        # 技能 → 出卡 → 攻击演出（other×3） → 下一波技能
+        _, turns = self._run_with_phases([
+            BattlePhase.SKILL,
+            BattlePhase.CARD,
+            BattlePhase.OTHER,
+            BattlePhase.OTHER,
+            BattlePhase.OTHER,
+            BattlePhase.SKILL,
+        ])
+        self.assertEqual(turns, [2], f"跨过攻击演出后回合应推进到 2，实际 {turns}")
+
+    def test_turn_not_double_counted(self):
+        """同一回合里连续多帧技能阶段，不能重复加。"""
+        from agent.battle.perception import BattlePhase
+
+        _, turns = self._run_with_phases([
+            BattlePhase.SKILL,
+            BattlePhase.SKILL,
+            BattlePhase.CARD,
+            BattlePhase.OTHER,
+            BattlePhase.SKILL,
+            BattlePhase.SKILL,
+        ])
+        self.assertEqual(turns, [2], f"一回合只应 +1，实际 {turns}")
+
+
+class TestNpPercentReading(unittest.TestCase):
+    """宝具槽百分比：OCR 优先、模板兜底。
+
+    为什么必须用 OCR：宝具槽可以**超过 100%**（实测摩根自充后 105%、
+    三人满充能到 130%）。模板只认「正好 100%」，
+    过充的会被判成「没满」→ 3T 里白白少放一张宝具、多打一回合。
+    """
+
+    def test_parse_plain(self):
+        from agent.battle.np import parse_np_percent
+
+        self.assertEqual(parse_np_percent("100%"), 100)
+        self.assertEqual(parse_np_percent("105%"), 105)
+        self.assertEqual(parse_np_percent("80%"), 80)
+        self.assertEqual(parse_np_percent("0%"), 0)
+        self.assertIsNone(parse_np_percent(""))
+        self.assertIsNone(parse_np_percent("abc"))
+
+    def test_parse_inserted_decimal_point(self):
+        """PP-OCR 会把 `100%` 读成 `10.0%`、`105%` 读成 `10.5%`。
+
+        实测原文（2026-11-14 实机帧）：
+            slot1='10.0%'  slot2='10.0%'  slot3='10.5%老'
+        小数点是被插进去的，不拼回去就会把 100 解析成 10（判成没满）。
+        """
+        from agent.battle.np import parse_np_percent
+
+        self.assertEqual(parse_np_percent("10.0%"), 100)
+        self.assertEqual(parse_np_percent("10.5%老"), 105)
+        self.assertEqual(parse_np_percent("10.0%x"), 100)
+        self.assertEqual(parse_np_percent("1.00%"), 100)
+
+    def test_ocr_path_counts_overcharge_as_full(self):
+        """过充（>100%）也算满——这是模板方案漏掉的场景。"""
+        from agent.battle.np import NP_BAR_ROI, read_np_charged
+
+        class FakeOcr:
+            def __init__(self, texts):
+                self.texts = texts
+
+            def with_frame(self, frame):
+                return self
+
+            def __call__(self, roi):
+                for slot, box in NP_BAR_ROI.items():
+                    if tuple(roi) == tuple(box):
+                        return self.texts.get(slot, "")
+                return ""
+
+        charged = read_np_charged(
+            object(), None, FakeOcr({1: "10.0%", 2: "10.0%", 3: "10.5%老"})
+        )
+        self.assertEqual(charged, (1, 2, 3))
+
+    def test_ocr_path_ignores_not_full(self):
+        from agent.battle.np import NP_BAR_ROI, read_np_charged
+
+        class FakeOcr:
+            def __init__(self, texts):
+                self.texts = texts
+
+            def with_frame(self, frame):
+                return self
+
+            def __call__(self, roi):
+                for slot, box in NP_BAR_ROI.items():
+                    if tuple(roi) == tuple(box):
+                        return self.texts.get(slot, "")
+                return ""
+
+        charged = read_np_charged(object(), None, FakeOcr({1: "80%", 2: "80%", 3: "10.0%x"}))
+        self.assertEqual(charged, (3,))
+
+    def test_ocr_noise_digits_are_rejected(self):
+        """OCR 会多吐数字：`51%` 被读成 `519%`。
+
+        不加范围约束就会被当成「已满」→ 去点一张根本不存在的宝具卡 →
+        每帧重试同一计划、来回把卡片选中又取消（2026-11-14 实机死循环）。
+        游戏内宝具槽最高 300%，超出范围一律不认。
+        """
+        from agent.battle.np import NP_BAR_ROI, read_np_charged
+
+        class FakeOcr:
+            def __init__(self, texts):
+                self.texts = texts
+
+            def with_frame(self, frame):
+                return self
+
+            def __call__(self, roi):
+                for slot, box in NP_BAR_ROI.items():
+                    if tuple(roi) == tuple(box):
+                        return self.texts.get(slot, "")
+                return ""
+
+        # 真实帧：选卡界面 51/51/64，一张宝具卡都没有
+        charged = read_np_charged(
+            object(), None, FakeOcr({1: "519%", 2: "519%-", 3: "6.1%-x"})
+        )
+        self.assertEqual(charged, (), f"519% 不该被判成满，实际 {charged}")
+
+    def test_ocr_failure_falls_back_to_not_full(self):
+        """OCR 抛异常按「没满」处理（fail-closed，不猜）。"""
+        from agent.battle.np import read_np_charged
+
+        class Boom:
+            def with_frame(self, frame):
+                return self
+
+            def __call__(self, roi):
+                raise RuntimeError("OCR 挂了")
+
+        self.assertEqual(read_np_charged(object(), None, Boom()), ())
+
+
+class TestRuntimeTargetSelection(unittest.TestCase):
+    """目标选择必须由 runtime 在**确认 TARGET_SELECT 阶段**后执行。
+
+    执行层「放完技能等 0.4s 就去点目标」的做法已被实机否决：
+    遮罩有 0.5~1s 弹出延迟，那一下会落在战斗画面上
+    （2026-11-14 点开武藏立绘的从者详情面板，引擎卡到超时）。
+    """
+
+    def _run(self, phases, target="slot2"):
+        from unittest import mock
+
+        import numpy as np
+
+        from agent.battle.perception import BattlePhase, BattleState
+        from agent.battle.runtime import BattleRuntime
+        from agent.battle.skills import SkillState
+        from agent.vision.matcher import TemplateLibrary
+
+        lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        clicks: list[tuple[int, int]] = []
+        cursor = [0]
+
+        class Cfg:
+            def order_for(self, sid):
+                return (2,)
+
+            def target_for(self, sid, index):
+                return target
+
+            def is_assist_np(self, sid):
+                return False
+
+        skills = tuple(
+            SkillState(servant_slot=s, index=i, available=True)
+            for s in (1, 2, 3) for i in (1, 2, 3)
+        )
+
+        def screencap():
+            return np.zeros((8, 8, 3), dtype=np.uint8)
+
+        def fake_perceive(frame, library, ocr=None):
+            i = min(cursor[0], len(phases) - 1)
+            cursor[0] += 1
+            return BattleState(phase=phases[i], skills=skills if phases[i] == BattlePhase.SKILL else None)
+
+        # ⚠ servant_map 是必需的：技能目标要按「槽位→从者 ID」查配置，
+        # 没有 map 就查不到 target（生产里由 identify_formation 写入）。
+        rt = BattleRuntime(
+            screencap, lambda x, y: clicks.append((x, y)) or True, lib,
+            max_turns=5, skill_config=Cfg(), servant_map={1: "704300", 2: "703600", 3: "704000"},
+            stop_probe=lambda: cursor[0] > len(phases),
+        )
+        with mock.patch("agent.battle.runtime.perceive", fake_perceive):
+            rt.run()
+        return clicks
+
+    def test_ally_target_clicks_that_servant(self):
+        from agent.battle import coords
+        from agent.battle.perception import BattlePhase
+
+        clicks = self._run([BattlePhase.SKILL, BattlePhase.TARGET_SELECT], target="slot2")
+        self.assertIn(coords.TARGET_SELECT_PORTRAIT[2], clicks,
+                      f"应点 2 号位立绘，实际点击 {clicks}")
+
+    def test_no_target_falls_back_to_caster(self):
+        """没指定目标时回落到施法者自己（否则遮罩会一直挂着）。"""
+        from agent.battle import coords
+        from agent.battle.perception import BattlePhase
+
+        clicks = self._run([BattlePhase.SKILL, BattlePhase.TARGET_SELECT], target=None)
+        self.assertIn(coords.TARGET_SELECT_PORTRAIT[1], clicks,
+                      f"施法者是 slot1，应点 1 号位立绘，实际 {clicks}")
+
+
+class TestOpenCardsRetry(unittest.TestCase):
+    """「点攻击」不能无上限地抑制——那会变成静默空转。
+
+    2026-11-14 实机：技能演出的最后一下把 `open_cards` 吞掉了，
+    而「上一帧也点过 open_cards 就不再点」的逻辑让它**永远不重试**，
+    卡在技能阶段空转 2 分钟（期间一行日志都没有，最难查的那种）。
+    """
+
+    def test_open_cards_is_retried_after_being_swallowed(self):
+        from unittest import mock
+
+        import numpy as np
+
+        from agent.battle.perception import BattlePhase, BattleState
+        from agent.battle.runtime import BattleRuntime
+        from agent.vision.matcher import TemplateLibrary
+
+        lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        clicks: list[tuple[int, int]] = []
+        cursor = [0]
+        frames = 6
+
+        def screencap():
+            return np.zeros((8, 8, 3), dtype=np.uint8)
+
+        def fake_perceive(frame, library, ocr=None):
+            cursor[0] += 1
+            return BattleState(phase=BattlePhase.SKILL)  # 一直是技能阶段
+
+        rt = BattleRuntime(
+            screencap, lambda x, y: clicks.append((x, y)) or True, lib,
+            max_turns=5, stop_probe=lambda: cursor[0] > frames,
+        )
+        with mock.patch("agent.battle.runtime.perceive", fake_perceive):
+            rt.run()
+        self.assertGreaterEqual(
+            len(clicks), 2,
+            f"「点攻击」被吞掉后必须重试，实际只点了 {len(clicks)} 次",
+        )

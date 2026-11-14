@@ -23,6 +23,11 @@ from agent.battle.perception import BattlePhase, perceive
 from agent.vision.matcher import TemplateLibrary
 
 # 等待下一帧的默认间隔（秒）。动画/过场阶段用长间隔，避免高频截图。
+#: 放完「需要选目标」的技能后，等「请选择对象」遮罩弹出。
+#: 遮罩有 0.5~1s 弹出延迟；不等的话下一帧还判成技能阶段，
+#: 会再点一个技能图标，把这次选目标的机会冲掉。
+_TARGET_POPUP_WAIT = 0.7
+
 _WAIT_ANIMATION = 0.5
 _WAIT_IDLE = 0.2
 
@@ -128,6 +133,9 @@ class BattleRuntime:
         skill_config: object | None = None,
         event_sink: Callable[[object], None] | None = None,
         wave_probe: WaveProbe | None = None,
+        #: 读宝具槽百分比用的 OCR（可选）。给了就用 OCR 读数字，
+        #: 能识别 100% 以上的过充（模板只能认「正好 100%」）。
+        np_ocr: object | None = None,
         settle: Callable[[], bool] | None = None,
         return_home: object | None = None,
     ) -> None:
@@ -145,8 +153,20 @@ class BattleRuntime:
         self._skill_config = skill_config
         self._event_sink = event_sink
         self._wave_probe = wave_probe
+        self._np_ocr = np_ocr
         # 最近一次施放技能的从者槽位：技能弹「请选择对象」时用来点对应立绘。
         self._last_caster: int = 1
+        #: 上一步技能**指定的目标槽位**（None = 没指定，回落到施法者自己）。
+        #: 「请选择对象」遮罩如果没被执行层那一下点掉，兜底必须点这个目标——
+        #: 点施法者自己等于把「给队友」的充能/buff 全砸回自己身上。
+        self._last_target: int | None = None
+        #: 上一次实际执行的动作种类。用来抑制「技能阶段反复点攻击」：
+        #: 第一下已经打开出卡界面，下一帧若还没刷新完，再点一次会点在
+        #: 出卡界面的「攻击」按钮上（未选卡时是禁用态）——纯浪费，还有点错风险。
+        self._last_kind: str | None = None
+        #: 连续抑制「点攻击」的次数。只看 `_last_kind` 会死锁：
+        #: 第一下如果正好点在技能演出里被吞掉，就再也不点了（实机空转 2 分钟）。
+        self._open_cards_skips = 0
 
     def _emit(self, type_: str, value: object = None, turn: int = 0) -> None:
         """发一个 §3.2 事件。无 sink 时零开销。"""
@@ -190,6 +210,13 @@ class BattleRuntime:
         done_skills = 0
         done_cards = 0
         prev_phase: BattlePhase | None = None
+        #: 本回合是否已经出现过「出卡阶段」。
+        #:
+        #: ⚠ 不能写成 `prev_phase == CARD and phase == SKILL`（2026-11-14 实机踩到）：
+        #: 出卡结束到下一波技能阶段之间夹着整段**攻击演出**，那几十帧都是 `other`，
+        #: 于是 `prev_phase` 早被刷成 other，条件永不成立 → 回合数一直停在 1。
+        #: 后果不只是日志难看：`max_turns` 保护和 `turns` 编排全部失效。
+        seen_card_this_turn = False
         tracker = BattleTracker()
         # 步数保护：回合号现在按「出卡→技能」的阶段转移推进，若画面一直停在
         # 同一阶段（例如识别恒为出卡），回合号不会涨、循环会变成死循环。
@@ -214,7 +241,7 @@ class BattleRuntime:
                 continue
 
             t0 = time.perf_counter()
-            state = perceive(frame, self._library)
+            state = perceive(frame, self._library, self._np_ocr)
             self._emit("perception_ms", (time.perf_counter() - t0) * 1000, turn + 1)
             self._emit("phase", (None, state.phase.value), turn + 1)
 
@@ -236,17 +263,23 @@ class BattleRuntime:
                 tracker.observe_hud(self._wave_probe(frame))
 
             if state.phase == BattlePhase.TARGET_SELECT:
-                # 技能弹出了「请选择对象」：点回施法者自己的立绘。
+                # 技能弹出了「请选择对象」：点目标立绘（没指定目标才点回施法者）。
                 # 没有这一步，遮罩会被当成 other，循环一直空等到超时。
-                self._executor.select_servant_target(self._last_caster)
-                self._emit("target_select", self._last_caster, turn + 1)
+                target = self._last_target or self._last_caster
+                self._executor.select_servant_target(target)
+                self._emit("target_select", target, turn + 1)
+                # 点完就清掉，避免下一帧误用上一轮的目标
+                self._last_target = None
                 self._sleep(_WAIT_IDLE)
                 continue
 
-            # 回合推进：出卡阶段结束、回到技能阶段 = 一个回合打完（攻击已演出）。
-            # 不能再按「执行了多少个动作」计回合——方案现在一次只下发一个动作。
-            if prev_phase == BattlePhase.CARD and state.phase == BattlePhase.SKILL:
+            # 回合推进：本回合出过卡、又回到技能阶段 = 一个回合打完（攻击已演出）。
+            # 不能按「执行了多少个动作」计回合——方案现在一次只下发一个动作。
+            if state.phase == BattlePhase.CARD:
+                seen_card_this_turn = True
+            elif state.phase == BattlePhase.SKILL and seen_card_this_turn:
                 turn += 1
+                seen_card_this_turn = False
                 done_skills = 0
                 done_cards = 0
                 self._emit("turn", turn, turn)
@@ -257,11 +290,37 @@ class BattleRuntime:
                     state, self._plan, turn, self._servant_map,
                     self._skill_config, tracker.context(done_skills, done_cards),
                 )
+                # 重复「点攻击」抑制：上一帧已经点过、这一帧画面还没切过去，
+                # 就多等一会儿，不要对着同一颗按钮连点。
+                if (
+                    len(plan.actions) == 1
+                    and getattr(plan.actions[0], "kind", "") == "open_cards"
+                    and self._last_kind == "open_cards"
+                    and self._open_cards_skips < 2
+                ):
+                    # 最多跳两帧：第一下可能正好点在技能演出里被吞掉，
+                    # 无上限地跳过会变成静默空转（2026-11-14 实机空转 2 分钟）。
+                    self._open_cards_skips += 1
+                    self._last_kind = "open_cards"
+                    self._sleep(_WAIT_ANIMATION)
+                    continue
                 self._sleep(_WAIT_IDLE)  # 点击间隔，避免叠点
                 for _a in plan.actions:
                     if getattr(_a, "kind", "") == "skill" and getattr(_a, "slot", None):
                         self._last_caster = int(_a.slot)
+                        _tgt = getattr(_a, "target", None)
+                        # 只认 "slotN"（点某位队友）；"self"/None 都回落到施法者
+                        if isinstance(_tgt, str) and _tgt.startswith("slot"):
+                            try:
+                                self._last_target = int(_tgt[4:])
+                            except ValueError:
+                                self._last_target = None
+                        else:
+                            self._last_target = None
                 self._apply(plan, state.phase)
+                if self._last_target is not None:
+                    # 等遮罩弹出来，下一帧才能确认 TARGET_SELECT 再点
+                    self._sleep(_TARGET_POPUP_WAIT)
                 if plan.actions:
                     if state.phase == BattlePhase.SKILL:
                         done_skills += len(plan.actions)
@@ -278,4 +337,14 @@ class BattleRuntime:
 
     def _apply(self, plan: ActionPlan, phase: BattlePhase) -> None:
         """执行决策。runtime 不判断成败，只记录并等待下一帧校验。"""
-        execute(self._executor, plan)
+        executed = execute(self._executor, plan)
+        if plan.actions:
+            self._last_kind = getattr(plan.actions[0], "kind", None)
+            self._open_cards_skips = 0
+        # 把「这一步到底点了什么」发出去。没有这条，排查时只能看到
+        # phase 在 skill/card/other 之间跳，完全不知道点了哪些按钮。
+        if executed:
+            self._emit("action", ",".join(executed))
+        note = getattr(plan, "note", "")
+        if note:
+            self._emit("note", note)
