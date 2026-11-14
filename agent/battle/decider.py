@@ -269,7 +269,12 @@ def _decide_heuristic(
         return _decide_skills(state, servant_map, skill_config)
     if state.phase == BattlePhase.CARD and state.hand is not None:
         np_per_turn = int(getattr(getattr(plan, "policy", None), "np_per_turn", 1) or 1)
-        return _decide_card_phase(state, np_per_turn=np_per_turn)
+        return _decide_card_phase(
+            state,
+            np_per_turn=np_per_turn,
+            servant_map=servant_map,
+            skill_config=skill_config,
+        )
     return ActionPlan(note="非可决策阶段，等待")
 
 
@@ -312,7 +317,34 @@ def _decide_skills(
     )
 
 
-def _decide_card_phase(state: BattleState, np_per_turn: int = 1) -> ActionPlan:
+def _is_assist_np(slot: int, servant_map: dict[int, str] | None, skill_config: object | None) -> bool:
+    """这个槽位的宝具是不是**辅助型**（没有伤害）。
+
+    用户 2026-11-14 指出：「梅林的宝具是辅助型的没有伤害所以第三回合没有把怪清完」。
+    辅助宝具单独放 = 白费一回合（不放伤害，还占掉一次出卡机会）。
+
+    查不到就按「攻击型」处理 —— 宁可多放一次，也不要让该放的宝具一直不放。
+    """
+    if not servant_map or skill_config is None:
+        return False
+    sid = servant_map.get(slot)
+    if not sid:
+        return False
+    checker = getattr(skill_config, "is_assist_np", None)
+    if checker is None:
+        return False
+    try:
+        return bool(checker(sid))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _decide_card_phase(
+    state: BattleState,
+    np_per_turn: int = 1,
+    servant_map: dict[int, str] | None = None,
+    skill_config: object | None = None,
+) -> ActionPlan:
     """出卡阶段总入口：能放宝具就先放宝具，再补两张指令卡。
 
     为什么宝具必须和两张卡一起发：FGO 选满 3 张（宝具算一张）就自动开打。
@@ -327,12 +359,26 @@ def _decide_card_phase(state: BattleState, np_per_turn: int = 1) -> ActionPlan:
     from agent.battle import coords as _coords  # noqa: PLC0415
 
     charged = tuple(sorted(getattr(state, "np_charged", ()) or ()))
-    # 宝具卡坐标没通过验证前不出 np 动作：点错位置会放到别人的宝具上
+    # 宝具卡坐标不可用时不出 np 动作：点错位置会放到别人的宝具上
     # （实测把伊吹的宝具误放了，武藏的一路 100% 没放出去）。宁可先用普通卡。
-    if not _coords.NP_CARD_CLICK_VERIFIED:
+    # 判断分两层：总开关 + 「本回合这个张数」是否有标定（1/2/3 张各有一套坐标）。
+    if not _coords.NP_CARD_CLICK_VERIFIED or not _coords.np_cards_calibrated(len(charged)):
         charged = ()
     if state.hand is not None and charged:
-        use = charged[: max(1, np_per_turn)]
+        picked = tuple(charged[: max(1, np_per_turn)])
+        # 辅助宝具不能单独放（用户指出）：本批里连一个伤害宝具都没有时，
+        # 往后找攻击型的；实在没有就这一回合不放宝具，改用普通卡。
+        has_attack = any(not _is_assist_np(s, servant_map, skill_config) for s in picked)
+        if has_attack:
+            use = picked
+        else:
+            spare = tuple(
+                s for s in charged
+                if s not in picked and not _is_assist_np(s, servant_map, skill_config)
+            )
+            use = spare[:1]
+        if not use:
+            return _decide_cards(state.hand)
         color_of = {c.slot: c.color for c in state.hand.cards if c.color is not CardColor.UNKNOWN}
         need = max(0, 3 - len(use))
         picks = _pick_by_priority(color_of, count=need) if need and len(color_of) >= need else []
@@ -346,7 +392,11 @@ def _decide_card_phase(state: BattleState, np_per_turn: int = 1) -> ActionPlan:
         return ActionPlan(
             actions=tuple(actions),
             expect_phase="next",
-            note=f"宝具 {len(use)} 张（满 {len(charged)} 张）+ {len(picks)} 张卡",
+            note=(
+                f"宝具 {len(use)} 张（满 {len(charged)} 张）+ {len(picks)} 张卡"
+                + (f"；跳过辅助宝具 {sorted(set(picked) - set(use))}"
+                   if set(picked) - set(use) else "")
+            ),
         )
     return _decide_cards(state.hand)
 

@@ -30,18 +30,44 @@ DEFAULT_SKILL_ORDER: tuple[int, ...] = (1, 2, 3)
 # 技能序号范围（FGO 每名从者固定 3 个主动技能）。
 SKILL_INDEX_MIN, SKILL_INDEX_MAX = 1, 3
 
-SCHEMA_VERSION = 1
+# ---- 宝具类型（2026-11-14 用户指出后新增）----
+#
+# 用户原话：「梅林的宝具是辅助型的没有伤害所以第三回合没有把怪清完」、
+# 「3T 速刷是需要三个从者都是群体伤害宝具的」。
+#
+# 这条对打法有硬约束，程序必须知道：
+#   - `attack`（默认）：伤害宝具。3T 速刷要求**三人全是群体(全体)伤害宝具**，
+#     否则一波清不掉、T 数就上去了。
+#   - `assist`：辅助宝具（梅林、孔明、玉藻前这类）。**单独放等于白费一回合**——
+#     不放伤害、还占掉一次出卡机会。所以 decider 会把「本回合只轮到辅助宝具」
+#     的情况改成用普通卡。
+#
+# 没配的从者一律按 `attack` 处理：误判成攻击型只是「可能会放」，误判成辅助型
+# 会让本该放的宝具一直不放——后者更糟。
+NP_TYPE_ATTACK = "attack"
+NP_TYPE_ASSIST = "assist"
+NP_TYPES: tuple[str, ...] = (NP_TYPE_ATTACK, NP_TYPE_ASSIST)
+
+# v2 起支持 np_type；v1 文件（只有 skill_order）仍然能读，缺字段按 attack。
+SCHEMA_VERSION = 2
 
 
 @dataclass(frozen=True)
 class ServantSkillConfig:
-    """单个从者的技能顺序。"""
+    """单个从者的技能顺序 + 宝具类型。"""
 
     servant_id: str
     skill_order: tuple[int, ...] = DEFAULT_SKILL_ORDER
+    #: "attack"（伤害，默认）或 "assist"（辅助，单独放没意义）
+    np_type: str = NP_TYPE_ATTACK
+
+    @property
+    def is_assist_np(self) -> bool:
+        return self.np_type == NP_TYPE_ASSIST
 
     def describe(self) -> str:
-        return f"{self.servant_id}: 技能顺序 {'→'.join(map(str, self.skill_order))}"
+        np_note = "（辅助宝具）" if self.is_assist_np else ""
+        return f"{self.servant_id}: 技能顺序 {'→'.join(map(str, self.skill_order))}{np_note}"
 
 
 def _default_path() -> Path:
@@ -78,11 +104,18 @@ class SkillConfigStore:
         import json
 
         raw = json.loads(self._path.read_text(encoding="utf-8"))
-        if raw.get("schema_version") != SCHEMA_VERSION:
-            raise ValueError(f"servant_skills.json schema_version 应为 {SCHEMA_VERSION}")
+        version = raw.get("schema_version")
+        if version not in (1, SCHEMA_VERSION):
+            raise ValueError(
+                f"servant_skills.json schema_version 应为 1 或 {SCHEMA_VERSION}，实际 {version}"
+            )
         self._enabled = bool(raw.get("enabled", True))
         self._servants = {
-            sid: ServantSkillConfig(servant_id=sid, skill_order=tuple(spec.get("skill_order", DEFAULT_SKILL_ORDER)))
+            sid: ServantSkillConfig(
+                servant_id=sid,
+                skill_order=tuple(spec.get("skill_order", DEFAULT_SKILL_ORDER)),
+                np_type=_normalize_np_type(spec.get("np_type")),
+            )
             for sid, spec in raw.get("servants", {}).items()
         }
 
@@ -94,7 +127,7 @@ class SkillConfigStore:
             "schema_version": SCHEMA_VERSION,
             "enabled": self._enabled,
             "servants": {
-                sid: {"skill_order": list(cfg.skill_order)}
+                sid: {"skill_order": list(cfg.skill_order), "np_type": cfg.np_type}
                 for sid, cfg in self._servants.items()
             },
         }
@@ -108,7 +141,12 @@ class SkillConfigStore:
         sid = str(servant_id)
         order = tuple(skill_order) or DEFAULT_SKILL_ORDER
         _validate_order(order)
-        self._servants[sid] = ServantSkillConfig(servant_id=sid, skill_order=order)
+        old = self._servants.get(sid)
+        self._servants[sid] = ServantSkillConfig(
+            servant_id=sid,
+            skill_order=order,
+            np_type=old.np_type if old else NP_TYPE_ATTACK,
+        )
 
     def remove(self, servant_id: str | int) -> None:
         """移除某从者的显式配置（回到默认行为）。"""
@@ -121,12 +159,42 @@ class SkillConfigStore:
         cfg = self._servants.get(str(servant_id))
         return cfg.skill_order if cfg else DEFAULT_SKILL_ORDER
 
+    def np_type_of(self, servant_id: str | int) -> str:
+        """查某从者的宝具类型（attack / assist）。未配置按 attack。
+
+        ⚠ **不受 `enabled` 开关影响**：`enabled` 管的是「用不用我的技能顺序」，
+        而宝具是不是辅助型是客观事实——关掉开关也不该把梅林的宝具当伤害宝具放。
+        """
+        cfg = self._servants.get(str(servant_id))
+        return cfg.np_type if cfg else NP_TYPE_ATTACK
+
+    def is_assist_np(self, servant_id: str | int) -> bool:
+        return self.np_type_of(servant_id) == NP_TYPE_ASSIST
+
+    def set_np_type(self, servant_id: str | int, np_type: str) -> None:
+        """设置某从者的宝具类型。未知值抛 ValueError（不静默降级）。"""
+        if np_type not in NP_TYPES:
+            raise ValueError(f"np_type 只能是 {NP_TYPES}，实际 {np_type!r}")
+        sid = str(servant_id)
+        old = self._servants.get(sid)
+        self._servants[sid] = ServantSkillConfig(
+            servant_id=sid,
+            skill_order=old.skill_order if old else DEFAULT_SKILL_ORDER,
+            np_type=np_type,
+        )
+
     def configured_ids(self) -> list[str]:
         """返回所有已显式配置的从者 id。"""
         return sorted(self._servants)
 
     def __len__(self) -> int:
         return len(self._servants)
+
+
+def _normalize_np_type(value: Any) -> str:
+    """把配置里的 np_type 归一化；缺失/非法一律按 attack。"""
+    text = str(value or "").strip().lower()
+    return text if text in NP_TYPES else NP_TYPE_ATTACK
 
 
 def _validate_order(order: tuple[int, ...]) -> None:

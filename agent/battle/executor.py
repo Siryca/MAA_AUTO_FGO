@@ -89,18 +89,18 @@ class Executor:
     def select_np(self, charged: int, index: int) -> bool:
         """点选上排第 index（1 起）张宝具卡，本回合共 charged 张。
 
-        宝具卡不是固定位置：它会随「有几名从者 NP 满」重新排布（实测 1 张在
-        x=572、2 张在 x=324/520，见 coords.NP_CARD_CLICK）。所以必须把
-        「几人满 + 自己是第几张」一起给进来，不能只用从者槽号。
+        宝具卡是**右对齐**排列：张数只影响往左扩展多少，最右那张永远不动
+        （2026-11-14 实测：3 张 = 385/628/871，2 张 = 628/871，见 coords.NP_CARD_CLICK）。
+        所以「几人满 + 自己是第几张」要一起给进来，不能只用从者槽号。
         """
         if not coords.NP_CARD_CLICK_VERIFIED:
             raise NotImplementedError(
-                "宝具卡坐标未通过验证（同一「几张」在不同战斗里位置不同），拒绝盲点"
+                "宝具卡坐标未通过验证，拒绝盲点"
             )
         points = coords.NP_CARD_CLICK.get(charged)
         if not points:
             raise NotImplementedError(
-                f"{charged} 张宝具卡的坐标尚未实测（只标定 1/2 张），拒绝盲点"
+                f"{charged} 张宝具卡的坐标尚未实测（已标定 1/2/3 张），拒绝盲点"
             )
         if not 1 <= index <= len(points):
             raise ValueError(f"宝具卡序号越界: index={index}, charged={charged}")

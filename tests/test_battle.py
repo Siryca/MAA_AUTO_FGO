@@ -1207,26 +1207,59 @@ class TestReadSkills(unittest.TestCase):
         self.assertEqual(executed, ["open_cards"])
         self.assertEqual(clicks, [coords.ATTACK_BTN])
 
-    def test_select_np_refuses_unverified_layout(self):
-        """坐标表已被证伪（同一「2 张」在另一场跑到 660/883），必须拒绝盲点。
+    def test_select_np_uses_right_aligned_layout(self):
+        """宝具卡**右对齐**：张数只影响往左扩多少，最右那张不动（2026-11-14 实测）。
 
-        旧用例断言能按 (572)/(324,520) 点出去，实机证明那会放到别人的宝具上。
+        3 张 = 385/628/871，2 张 = 628/871。旧表 (572)/(324,520) 已作废——
+        那是把「右对齐」误读成「从左排」的结果。
         """
+        from agent.battle import coords
+        from agent.battle.executor import Executor
+
+        clicks: list[tuple[int, int]] = []
+        ex = Executor(lambda x, y: clicks.append((x, y)) or True, lambda _s: None)
+
+        self.assertTrue(coords.NP_CARD_CLICK_VERIFIED, "坐标已实机标定，开关应为 True")
+        ex.select_np(3, 1)
+        ex.select_np(3, 3)
+        ex.select_np(2, 2)
+        self.assertEqual(
+            clicks,
+            [(385, 245), (871, 245), (871, 245)],
+            "3 张的第 1/3 张 与 2 张的第 2 张，都应该是实测/外推的那三个点",
+        )
+
+    def test_rightmost_point_is_shared_across_counts(self):
+        """1/2/3 张时最右那张位置相同——这是「右对齐」的核心断言。
+
+        没有这条，1 张的坐标就只是猜的。
+        """
+        from agent.battle import coords
+
+        for charged in (1, 2, 3):
+            self.assertIn(charged, coords.NP_CARD_CLICK, f"{charged} 张应有坐标")
+            self.assertEqual(
+                coords.NP_CARD_CLICK[charged][-1], (871, 245),
+                f"{charged} 张时最右那张必须落在同一个点",
+            )
+        # 相邻两张的间距也一致（卡片等宽、等距）
+        three = coords.NP_CARD_CLICK[3]
+        self.assertEqual(three[1][0] - three[0][0], three[2][0] - three[1][0],
+                         "三张之间的间距应相等")
+
+    def test_uncalibrated_count_falls_back_to_normal_cards(self):
+        """张数没标定时**不出宝具动作**（退回普通卡），而不是盲点。"""
+        from agent.battle import coords
+
+        self.assertFalse(coords.np_cards_calibrated(0))
+        self.assertFalse(coords.np_cards_calibrated(4))
+        self.assertTrue(coords.np_cards_calibrated(1))
+
         from agent.battle.executor import Executor
 
         ex = Executor(lambda x, y: True)
         with self.assertRaises(NotImplementedError):
-            ex.select_np(1, 1)
-        with self.assertRaises(NotImplementedError):
-            ex.select_np(2, 2)
-
-    def test_select_np_refuses_unmeasured_count(self):
-        """3 张宝具卡的坐标没实测，必须抛错而不是猜一个位置去点。"""
-        from agent.battle.executor import Executor
-
-        ex = Executor(lambda x, y: True)
-        with self.assertRaises(NotImplementedError):
-            ex.select_np(3, 1)
+            ex.select_np(4, 1)
 
     def test_settle_replaces_fixed_sleep(self):
         """装了 settle 就等画面静止，不再睡固定毫秒。"""
@@ -1333,3 +1366,95 @@ class TestReadSkills(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _FakeNpConfig:
+    """最小可用的宝具类型配置替身。"""
+
+    def __init__(self, assists: set[str]) -> None:
+        self._assists = set(assists)
+
+    def is_assist_np(self, servant_id) -> bool:
+        return str(servant_id) in self._assists
+
+    def np_type_of(self, servant_id) -> str:
+        return "assist" if self.is_assist_np(servant_id) else "attack"
+
+
+class TestAssistNpNotUsedAlone(unittest.TestCase):
+    """辅助宝具（梅林等）不能单独放（用户 2026-11-14 指出）。
+
+    用户原话：「梅林的宝具是辅助型的没有伤害所以第三回合没有把怪清完」、
+    「3T 速刷是需要三个从者都是群体伤害宝具的」。
+
+    辅助宝具放了不加伤害，还占掉一次出卡机会 → 单独放等于白费一回合。
+    """
+
+    SERVANT_MAP = {1: "伊吹", 2: "武藏", 3: "500800"}  # 3 号位是梅林
+
+    def setUp(self):
+        from agent.battle import coords
+
+        self._saved = coords.NP_CARD_CLICK_VERIFIED
+        coords.NP_CARD_CLICK_VERIFIED = True
+
+    def tearDown(self):
+        from agent.battle import coords
+
+        coords.NP_CARD_CLICK_VERIFIED = self._saved
+
+    def _state(self, charged, colors="RRBBG"):
+        from agent.battle.perception import BattlePhase, BattleState
+
+        return BattleState(phase=BattlePhase.CARD, hand=_make_hand(colors), np_charged=charged)
+
+    def _decide(self, charged, cfg, servant_map=None):
+        from agent.battle.decider import decide
+
+        return decide(
+            self._state(charged),
+            servant_map=servant_map if servant_map is not None else self.SERVANT_MAP,
+            skill_config=cfg,
+        )
+
+    def test_skip_assist_when_it_is_the_only_charge(self):
+        """只有梅林满 NP → 这回合不放宝具，改用 3 张普通卡。"""
+        cfg = _FakeNpConfig({"500800"})
+        plan = self._decide((3,), cfg)
+        self.assertEqual([a.kind for a in plan.actions], ["card", "card", "card"],
+                         f"辅助宝具不该被单独放：{plan.note}")
+
+    def test_prefer_attack_when_assist_comes_first(self):
+        """靠前的槽位是辅助宝具 → 往后找攻击型的，而不是硬放辅助。"""
+        cfg = _FakeNpConfig({"伊吹"})
+        plan = self._decide((1, 2), cfg)
+        np_actions = [a for a in plan.actions if a.kind == "np"]
+        self.assertEqual(len(np_actions), 1)
+        self.assertEqual(np_actions[0].slot, 2, "应跳过辅助的 1 号位，放 2 号位的伤害宝具")
+        # index 必须按**完整的 charged** 算（画面上两张卡都在）
+        self.assertEqual((np_actions[0].index, np_actions[0].np_charged), (2, 2))
+
+    def test_assist_ok_alongside_attack(self):
+        """同批里有伤害宝具时，辅助宝具可以一起放（np_per_turn=2）。"""
+        from agent.battle.plan import BattlePlan, Policy
+
+        cfg = _FakeNpConfig({"500800"})
+        plan_obj = BattlePlan(name="测试用方案", policy=Policy(np_per_turn=2))
+        from agent.battle.decider import decide
+
+        plan = decide(
+            self._state((2, 3)),
+            servant_map=self.SERVANT_MAP,
+            skill_config=cfg,
+            plan=plan_obj,
+        )
+        np_slots = [a.slot for a in plan.actions if a.kind == "np"]
+        self.assertEqual(np_slots, [2, 3], "同批有伤害宝具时，辅助宝具跟着放没问题")
+
+    def test_no_config_keeps_old_behaviour(self):
+        """没配宝具类型 → 一律按攻击型（不让本该放的宝具一直不放）。"""
+        from agent.battle.decider import decide
+
+        plan = decide(self._state((3,)), servant_map=self.SERVANT_MAP, skill_config=None)
+        np_actions = [a for a in plan.actions if a.kind == "np"]
+        self.assertEqual(len(np_actions), 1, plan.note)
