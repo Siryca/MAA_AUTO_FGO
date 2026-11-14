@@ -95,6 +95,25 @@ _LABEL_MIN_SCORE = 0.80
 #:
 #: 好处是**不依赖精确的 x 坐标**，只依赖行 y（由「从者」标签模板给出）。
 OFFSET_SERVANT_NAME = (200, -3, 560, 26)
+#: 好友（玩家）名的**搜索带**（相对「从者」标签行）：只用来限定范围，不是精确位置。
+#:
+#: ⚠ **不能用固定偏移**（2026-11-14 实机教训）：两条好友条目的
+#: 「玩家名 → 从者标签」距离实测分别是 **-141 与 -73**，差 68px；
+#: 固定 dy=-90 会读到上一条的「宝具」行，把好友名认成 `c` / `ca_`。
+#: 正确做法是让 OCR 自己做文本检测（`ocr.items`），取**离标签最近**的那段。
+PLAYER_BAND = (195, -160, 500, 135)
+#: 「等级 N / 最后登录」所在的右上角带（相对「从者」标签行）。
+#: **有这两样的是好友条目，客将条目没有**——这是区分客将的可靠判据。
+LEVEL_BAND = (600, -170, 280, 140)
+#: 好友名与「从者」标签的允许距离（像素）。太近是标签自身，太远是上一条的内容。
+PLAYER_DIST_MIN, PLAYER_DIST_MAX = 30, 130
+#: 页面上这些是固定标签，不是玩家名。
+_PLAYER_STOPWORDS = (
+    "从者", "宝具", "等级", "最后登录", "持有技能", "友情点", "分值", "职阶", "推荐",
+)
+# ⚠ 曾经用固定偏移 `OFFSET_PLAYER_LEVEL = (600, -90, 180, 30)` 读「等级 N」，
+# 但条目高度会浮动，偏移不准。现在改用 `has_friend_marks()` 在 LEVEL_BAND 里
+# 做文本检测，不再依赖固定偏移。
 #: 宝具行 OCR ROI：比从者行低 37px（实测标签顶 483 → 宝具行 520）
 OFFSET_TREASURE_NAME = (200, 37, 560, 26)
 
@@ -162,6 +181,33 @@ def edit_distance(a: str, b: str, *, cap: int = 3) -> int:
             return cap + 1
         prev = cur
     return prev[-1]
+
+
+_PLAYER_NOISE = re.compile(r"[^\w]+", re.UNICODE)
+
+
+def clean_player_name(text: str) -> str:
+    """去掉好友名上的装饰符号与空白。
+
+    OCR 读出来常带 emoji 和花括号，实测形如 `🌙炒肉师傅看见了光明✨`。
+    玩家名允许自由输入，所以只保留文字/数字，其余一律剥掉——
+    但**不做同音/错字纠正**：好友名是开放词表，纠错反而会认错人。
+    """
+    return _PLAYER_NOISE.sub("", text or "")
+
+
+def player_match(entry_name: str, wanted: str) -> bool:
+    """好友名匹配：忽略符号空白的**子串**判断。
+
+    为什么不用 `name_match`（编辑距离）：好友名是用户自由输入的开放词表，
+    差一个字就是另一个人，编辑距离会把「伊兰迪斯」和「伊兰迪丝」混为一谈。
+    子串足够精确，又能容忍 OCR 带上装饰符号与少量前后缀。
+    """
+    a = clean_player_name(entry_name)
+    b = clean_player_name(wanted)
+    if not a or not b:
+        return False
+    return b in a
 
 
 def name_match(ocr_text: str, want: str, *, max_distance: int = 1) -> bool:
@@ -288,6 +334,9 @@ class SupportCandidate:
     treasure_ids: tuple[str, ...] = ()
     class_name: str | None = None
     min_level: int | None = None
+    #: 好友（玩家）名，用来锁定「某个好友挂的那只从者」。
+    #: 用**子串**匹配且忽略标点空白（OCR 会带装饰符号，如 `🌙炒肉师傅✨`）。
+    player: str = ""
     #: "friend" 只找好友条目；"guest" 只找客将从者；"any" 都行
     source: str = "any"
     label: str = ""
@@ -302,6 +351,8 @@ class SupportCandidate:
             parts.append(f"从者ID={'/'.join(self.servant_ids)}")
         if self.treasure_ids:
             parts.append(f"宝具ID={'/'.join(self.treasure_ids)}")
+        if self.player:
+            parts.append(f"好友={self.player}")
         if self.class_name:
             parts.append(f"职阶={self.class_name}")
         if self.min_level is not None:
@@ -327,12 +378,15 @@ class SupportEntry:
     class_name: str | None = None
     level: int | None = None
     is_guest: bool = False
+    #: 好友（玩家）名。客将条目没有这个字段（那里显示「客将从者」）。
+    player_name: str = ""
 
     def describe(self) -> str:
         who = self.servant_name or self.servant_text or "?"
         td = self.treasure_name or self.treasure_text or "?"
         tag = "客将" if self.is_guest else "好友"
-        return f"{tag} 从者={who} 宝具={td} (y={self.row_y})"
+        player = f" 主人={self.player_name}" if self.player_name else ""
+        return f"{tag} 从者={who} 宝具={td}{player} (y={self.row_y})"
 
 
 # ---------------------------------------------------------------- 列表读取
@@ -397,7 +451,8 @@ def read_entries(
 ) -> list[SupportEntry]:
     """读一屏助战列表。
 
-    每条读两个字段：从者名、宝具名。词表用于把 OCR 文本纠正成规范名
+    每条读三个字段：从者名、宝具名、好友名（客将条目没有好友名）。
+    词表用于把 OCR 文本纠正成规范名
     （「山脉震撼明星之薪等级5▲」→「山脉震撼明星之薪」）。
     读不出名字的条目**名字字段留空**，匹配时会被跳过。
 
@@ -406,6 +461,7 @@ def read_entries(
     而查表是 100% 准确的。等级（左侧框里的「等级 120/129」）是描边艺术字，
     OCR 不可靠，暂不读——职阶相性够用才是硬需求。
     """
+    ocr = bind_ocr_frame(ocr, frame)
     entries: list[SupportEntry] = []
     for label_y in find_label_rows(frame, library):
         servant_text = _ocr_field(ocr, label_y, OFFSET_SERVANT_NAME, LABEL_SERVANT)
@@ -417,6 +473,14 @@ def read_entries(
             treasure_vocab.resolve_name(treasure_text) if treasure_vocab else None
         ) or normalize_name(treasure_text)
         servant_ids = servant_vocab.resolve(servant_text) if servant_vocab else ()
+
+        # 客将/好友判定：**客将条目右上角没有「等级 N / 最后登录」**。
+        # 位置判据（y<320）单独用不住——列表一滚动，好友条目也会跑到顶部。
+        # 所以先看「有没有好友标记」，位置只作为最后兜底。
+        has_friend = has_friend_marks(ocr, label_y)
+        is_guest = (not has_friend) and (label_y < 320)
+        player_name = "" if is_guest else read_player_name(ocr, label_y)
+
         entries.append(
             SupportEntry(
                 row_y=label_y,
@@ -427,10 +491,81 @@ def read_entries(
                 servant_name=servant_name,
                 treasure_name=treasure_name,
                 class_name=_class_of(servant_ids, servant_index),
-                is_guest=label_y < 320,
+                is_guest=is_guest,
+                player_name=player_name,
             )
         )
     return entries
+
+
+def _looks_like_player(text: str) -> bool:
+    """这段文本像不像好友名（排除页面固定标签与单字符噪声）。"""
+    cleaned = clean_player_name(text)
+    if len(cleaned) < 2:
+        return False
+    return not any(word in text for word in _PLAYER_STOPWORDS)
+
+
+def has_friend_marks(ocr, label_y: int) -> bool:
+    """条目右上角有没有「等级 N」或「最后登录」——有就是好友条目。
+
+    客将条目这两样都没有（实机那一行读出来是 `。..` 之类的噪声）。
+    用文本检测（`ocr.items`）而不是固定偏移，因为偏移量会随条目高度浮动。
+    """
+    items_fn = getattr(ocr, "items", None)
+    if not callable(items_fn):
+        return False
+    x, dy, w, h = LEVEL_BAND
+    try:
+        found = items_fn((x, max(0, label_y + dy), w, h))
+    except Exception:  # noqa: BLE001
+        return False
+    return any(
+        ("等级" in text) or ("登录" in text) or ("等" in text and "级" in text)
+        for text, _box in found
+    )
+
+
+def read_player_name(ocr, label_y: int) -> str:
+    """读某一条目的好友名。
+
+    做法：在「从者」标签上方的搜索带里让 OCR 做**文本检测**，
+    取离标签最近、且不像固定标签的那一段。
+
+    不用固定偏移——实测偏移量在 -73 ~ -141 之间浮动，写死会读到上一条的宝具行。
+    OCR 实现不支持 `items()`（离线替身）时返回空串（fail-closed，不影响按从者选）。
+    """
+    items_fn = getattr(ocr, "items", None)
+    if not callable(items_fn):
+        return ""
+    x, dy, w, h = PLAYER_BAND
+    band = (x, max(0, label_y + dy), w, h)
+    try:
+        found = items_fn(band)
+    except Exception:  # noqa: BLE001 - 读不到就当没有
+        return ""
+
+    best: tuple[int, str] | None = None
+    for text, box in found:
+        if not _looks_like_player(text):
+            continue
+        distance = label_y - int(box[1])
+        if not (PLAYER_DIST_MIN <= distance <= PLAYER_DIST_MAX):
+            continue
+        if best is None or distance < best[0]:
+            best = (distance, text)
+    return clean_player_name(best[1]) if best else ""
+
+
+def bind_ocr_frame(ocr, frame):
+    """把一帧绑定到 OCR 上（若它支持绑定）。
+
+    `MaaFWOcr` 必须绑帧才能工作——MaaFW 的识别接口不接受 `image=None`，
+    不绑帧会抛异常、被上层吞掉、表现为「所有 OCR 返回空串」。
+    离线替身（StaticOcr / 闭包）没有 `with_frame`，原样返回。
+    """
+    binder = getattr(ocr, "with_frame", None)
+    return binder(frame) if callable(binder) else ocr
 
 
 def _class_of(ids: tuple[str, ...], servant_index: object | None) -> str | None:
@@ -472,6 +607,11 @@ def entry_matches(entry: SupportEntry, cand: SupportCandidate) -> bool:
         if not name_match(entry.treasure_name or entry.treasure_text, cand.treasure):
             return False
 
+    if cand.player:
+        # 好友名用子串：OCR 会把装饰符号（🌙✨）和等级一起带进来，
+        # 精确相等几乎不可能命中。真子串仍然足够精确（玩家名很少互为子串）。
+        if not player_match(entry.player_name, cand.player):
+            return False
     if cand.class_name is not None:
         if entry.class_name != cand.class_name:
             return False

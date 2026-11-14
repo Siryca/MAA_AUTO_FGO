@@ -206,12 +206,19 @@ def parse_hud(wave_text: str, enemy_text: str, turn_text: str) -> BattleHud:
     )
 
 
-def read_hud(ocr: _Ocr) -> BattleHud:
+def read_hud(ocr: _Ocr, frame: Any = None) -> BattleHud:
     """用给定的 OCR 函数读一帧的 HUD（三次窄 ROI 调用）。
 
     `ocr` 与 `agent/vision/ocr.py` 的 `Ocr` 协议一致：给 ROI，返回文本。
     OCR 抛异常按「读不到」处理（fail-closed）。
+
+    ⚠ `frame` **必须传**（生产路径）：`MaaFWOcr` 不接受 `image=None`，
+    不绑帧会抛异常 → 被这里吞掉 → HUD 恒为空 → 波次永远停在 1。
     """
+    if frame is not None:
+        binder = getattr(ocr, "with_frame", None)
+        if callable(binder):
+            ocr = binder(frame)
     texts: list[str] = []
     for roi in (ROI_WAVE, ROI_ENEMY, ROI_TURN):
         try:

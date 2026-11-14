@@ -28,6 +28,41 @@ from typing import Protocol
 class Ocr(Protocol):
     """读一个 ROI 的文本。返回空串表示没读到。"""
 
+    def items(self, roi: tuple[int, int, int, int]) -> list[tuple[str, tuple[int, int, int, int]]]:
+        """读出 ROI 里的**多段**文本及其真实坐标（`(text, (x, y, w, h))`）。
+
+        为什么要这个：助战条目里「好友名」与「从者/宝具」的间距**不是固定的**
+        （实测两条好友条目分别是 -141 与 -73），用固定偏移会读到上一条的宝具行。
+        让 OCR 自己做文本检测（`only_rec=False`），拿回来的 box 就是真实位置，
+        再按「离从者标签最近」挑一条，就不依赖猜偏移了。
+
+        ⚠ `box` 是**相对整帧**的坐标（MaaFW 会加上 ROI 原点）。
+        """
+        if self._frame is None:
+            raise RuntimeError(
+                "MaaFWOcr 未绑定帧：MaaFW 不接受 image=None。"
+                "请用 ocr.with_frame(frame) 后再调用。"
+            )
+        from maa.pipeline import JOCR, JRecognitionType  # noqa: PLC0415
+
+        detail = self._context.run_recognition_direct(
+            JRecognitionType.OCR, JOCR(roi=list(roi), only_rec=False), self._frame
+        )
+        if detail is None:
+            return []
+        out: list[tuple[str, tuple[int, int, int, int]]] = []
+        for item in getattr(detail, "all_results", ()) or ():
+            text = str(getattr(item, "text", "") or "").strip()
+            box = getattr(item, "box", None)
+            if not text or box is None:
+                continue
+            try:
+                x, y, w, h = (int(v) for v in box)
+            except (TypeError, ValueError):
+                continue
+            out.append((text, (x, y, w, h)))
+        return out
+
     def __call__(self, roi: tuple[int, int, int, int]) -> str: ...
 
 
@@ -35,22 +70,83 @@ class MaaFWOcr:
     """生产实现：MaaFW 原生 OCR。
 
     只读不点。调用方负责给**小而准**的 ROI。
+
+    ⚠⚠ **必须绑定一帧**（2026-11-14 实机踩到，代价很大）
+
+    MaaFW 的识别接口第三个参数传 `None` **不会**「自动截当前屏幕」，
+    而是抛 `TypeError: value must be a numpy.ndarray`。异常被上层
+    `except` 吞掉，表现为**所有 OCR 都返回空串**：
+
+    - 助战名字一直是 `从者=? 宝具=?` → 候选链永远落到「客将/任意」；
+    - 战斗 HUD 读不出 → 波次永远停在 1；
+    - 编队详情页名字读不出。
+
+    ADR-017 §9.3 曾把它误判成「补模型就好」，ADR-018 补了模型后产线仍然读不出，
+    直到 2026-11-14 用探针逐个试四种调用组合才定位到 `image=None` 这一条。
+
+    所以现在的契约是：**先 `with_frame(frame)` 再用**。
+    没绑帧就抛异常——静默返回空串会让人误判成「识别能力不足」。
     """
 
-    def __init__(self, context) -> None:
+    def __init__(self, context, frame=None) -> None:
         self._context = context
+        self._frame = frame
 
-    def __call__(self, roi: tuple[int, int, int, int]) -> str:
+    def with_frame(self, frame):
+        """绑定一帧，返回新实例（不改自身，方便同一次任务里复用 context）。"""
+        return MaaFWOcr(self._context, frame)
+
+    def items(self, roi: tuple[int, int, int, int]) -> list[tuple[str, tuple[int, int, int, int]]]:
+        """读出 ROI 里的**多段**文本及其真实坐标（`(text, (x, y, w, h))`）。
+
+        为什么要这个：助战条目里「好友名」与「从者/宝具」的间距**不是固定的**
+        （实测两条好友条目分别是 -141 与 -73），用固定偏移会读到上一条的宝具行。
+        让 OCR 自己做文本检测（`only_rec=False`），拿回来的 box 就是真实位置，
+        再按「离从者标签最近」挑一条，就不依赖猜偏移了。
+
+        ⚠ `box` 是**相对整帧**的坐标（MaaFW 会加上 ROI 原点）。
+        """
+        if self._frame is None:
+            raise RuntimeError(
+                "MaaFWOcr 未绑定帧：MaaFW 不接受 image=None。"
+                "请用 ocr.with_frame(frame) 后再调用。"
+            )
         from maa.pipeline import JOCR, JRecognitionType  # noqa: PLC0415
 
         detail = self._context.run_recognition_direct(
-            JRecognitionType.OCR, JOCR(roi=roi, only_rec=True), None
+            JRecognitionType.OCR, JOCR(roi=list(roi), only_rec=False), self._frame
+        )
+        if detail is None:
+            return []
+        out: list[tuple[str, tuple[int, int, int, int]]] = []
+        for item in getattr(detail, "all_results", ()) or ():
+            text = str(getattr(item, "text", "") or "").strip()
+            box = getattr(item, "box", None)
+            if not text or box is None:
+                continue
+            try:
+                x, y, w, h = (int(v) for v in box)
+            except (TypeError, ValueError):
+                continue
+            out.append((text, (x, y, w, h)))
+        return out
+
+    def __call__(self, roi: tuple[int, int, int, int]) -> str:
+        if self._frame is None:
+            raise RuntimeError(
+                "MaaFWOcr 未绑定帧：MaaFW 不接受 image=None。"
+                "请用 ocr.with_frame(frame) 后再调用。"
+            )
+        from maa.pipeline import JOCR, JRecognitionType  # noqa: PLC0415
+
+        detail = self._context.run_recognition_direct(
+            JRecognitionType.OCR, JOCR(roi=list(roi), only_rec=True), self._frame
         )
         if detail is None:
             return ""
         parts = [
             str(getattr(item, "text", "") or "")
-            for item in detail.all_results
+            for item in getattr(detail, "all_results", ()) or ()
             if getattr(item, "text", None)
         ]
         return "".join(parts).strip()
@@ -65,6 +161,46 @@ class StaticOcr:
     def __init__(self, table: dict[tuple[int, int, int, int] | None, str]) -> None:
         self._table = dict(table)
         self.calls: list[tuple[int, int, int, int]] = []
+
+    def items(self, roi: tuple[int, int, int, int]) -> list[tuple[str, tuple[int, int, int, int]]]:
+        """读出 ROI 里的**多段**文本及其真实坐标（`(text, (x, y, w, h))`）。
+
+        为什么要这个：助战条目里「好友名」与「从者/宝具」的间距**不是固定的**
+        （实测两条好友条目分别是 -141 与 -73），用固定偏移会读到上一条的宝具行。
+        让 OCR 自己做文本检测（`only_rec=False`），拿回来的 box 就是真实位置，
+        再按「离从者标签最近」挑一条，就不依赖猜偏移了。
+
+        ⚠ `box` 是**相对整帧**的坐标（MaaFW 会加上 ROI 原点）。
+        """
+        if self._frame is None:
+            raise RuntimeError(
+                "MaaFWOcr 未绑定帧：MaaFW 不接受 image=None。"
+                "请用 ocr.with_frame(frame) 后再调用。"
+            )
+        from maa.pipeline import JOCR, JRecognitionType  # noqa: PLC0415
+
+        detail = self._context.run_recognition_direct(
+            JRecognitionType.OCR, JOCR(roi=list(roi), only_rec=False), self._frame
+        )
+        if detail is None:
+            return []
+        out: list[tuple[str, tuple[int, int, int, int]]] = []
+        for item in getattr(detail, "all_results", ()) or ():
+            text = str(getattr(item, "text", "") or "").strip()
+            box = getattr(item, "box", None)
+            if not text or box is None:
+                continue
+            try:
+                x, y, w, h = (int(v) for v in box)
+            except (TypeError, ValueError):
+                continue
+            out.append((text, (x, y, w, h)))
+        return out
+
+    def items(self, roi: tuple[int, int, int, int]) -> list[tuple[str, tuple[int, int, int, int]]]:
+        """离线替身：把查表结果当成一段位于 ROI 起点的文本。"""
+        text = self(roi)
+        return [(text, roi)] if text else []
 
     def __call__(self, roi: tuple[int, int, int, int]) -> str:
         self.calls.append(roi)

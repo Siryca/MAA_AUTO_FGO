@@ -56,7 +56,8 @@ class AutoBattleAction(CustomAction):
                 sleep=time.sleep,
                 servant_map=servant_map,
                 skill_config=skill_config,
-                wave_probe=lambda frame: read_hud(ocr),
+                # 必须把帧传进去：MaaFWOcr 不接受 image=None（否则 HUD 恒空）
+                wave_probe=lambda frame: read_hud(ocr, frame),
                 # 收尾：战斗结束后把界面送回主界面，让这次运行的起点和终点一致
                 # （见 agent/flow/return_home.py 与 ADR-014）。
                 return_home=build_return_home(screencap, click, library, sleep=time.sleep),

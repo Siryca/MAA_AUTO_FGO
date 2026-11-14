@@ -47,12 +47,48 @@ log = get_logger("select_support")
 
 _DEFAULT_MAX_TURNS = 12
 
+#: 助战列表向下滚一屏（手指上移）。x 取列表中部、y 从下往上，
+#: 起点避开发呆/按钮区，避免被当成点击。
+_SUPPORT_SWIPE = (640, 600, 640, 350)
+#: 最多滚几屏。助战列表一屏约 2 条，10 屏≈20 条，够覆盖 30 个好友。
+_MAX_SCROLLS = 12
+_SCROLL_WAIT_S = 1.1
+
 #: 职阶徽章的置信门槛：低于它就不拿徽章的职阶去否定「选对了」。
 #:
 #: 实测 `04_formation.png` 第 3 格的徽章只有 0.886（读成 Berserker，实际不是），
 #: 而 `05_guest_filled.png` 是 0.998（Caster=梅林，正确）。
 #: 低置信时**只记日志不判失败**——把「读不准」当成「选错了」是更糟的错。
 _CLASS_CONFIDENCE = 0.95
+
+
+def _is_strict_candidate(cand) -> bool:
+    """这条候选带不带具体条件（player / 从者 / 宝具 / 职阶 / 等级）。
+
+    **为什么要分严格与兜底**：候选链末尾通常挂着「客将」「任意一条」这类兜底，
+    它们在任何一屏都能命中。如果直接在首屏用完整候选链匹配，兜底会立刻抢中
+    （实机踩到：目标在第 2 屏，结果第一屏就选了客将）。
+    所以先只拿严格条件**滚完整列**去找，穷尽了才启用兜底。
+    """
+    return bool(
+        cand.player
+        or cand.servant
+        or cand.treasure
+        or cand.servant_ids
+        or cand.treasure_ids
+        or cand.class_name
+        or cand.min_level is not None
+    )
+
+
+def _same_frame(a, b) -> bool:
+    """两帧是否几乎一样——用来判断助战列表有没有滚到底。
+
+    阈值与流程层的滚动判据保持一致（静止时帧差 <0.5，滚一屏是几十）。
+    """
+    from agent.flow.enter_quest import _SAME_FRAME_DIFF, _mean_abs_diff  # noqa: PLC0415
+
+    return _mean_abs_diff(a, b) < _SAME_FRAME_DIFF
 
 
 def _class_mismatch(entry, slot) -> bool:
@@ -99,6 +135,26 @@ class SelectSupportAction(CustomAction):
             servant_vocab = load_servant_vocabulary()
             treasure_vocab = load_treasure_vocabulary()
 
+            swipe = context.swipe_adapter(context_)
+            # **只为首要条件滚动**，其余条件都算兜底。
+            #
+            # 为什么不做「每级都滚一遍」：3 级候选 × 10 屏 × 每次 1.5s 要几十秒，
+            # 而且用户配的候选链本来就是「主目标 → 退化目标」。
+            # 但也不能像最早那样「首屏用完整链匹配」——实测会直接选中首屏的
+            # 「任意好友的摩根」，把用户点名的「伊兰迪斯的摩根」跳过。
+            #
+            # 所以：先拿第一级条件滚完整列找；找不到才用剩下的在当前屏兜底。
+            strict = [c for c in candidates if _is_strict_candidate(c)]
+            loose = [c for c in candidates if not _is_strict_candidate(c)]
+            primary = strict[0] if strict else None
+            fallback = strict[1:] + loose
+            scrolled = 0
+            exhausted = primary is None
+            # 「滚到底」的主要判据：**本屏条目是否都见过**。
+            # 不用帧差——实测在 custom action 里滚动后的帧差判据会误报
+            # （第 2 屏就判到底，实际还有 10 屏），而条目重复是确定性的。
+            seen_keys: set[tuple[str, str, str]] = set()
+
             for turn in range(_DEFAULT_MAX_TURNS):
                 frame = screencap()
                 if frame is None:
@@ -115,10 +171,44 @@ class SelectSupportAction(CustomAction):
                     time.sleep(1.2)
                     continue
 
-                picked = pick_support(entries, candidates)
-                if picked is None:
+                keys = {(e.player_name, e.servant_name, e.treasure_name) for e in entries}
+                repeated = bool(keys) and keys <= seen_keys
+                seen_keys |= keys
+
+                picked = pick_support(entries, [primary]) if not exhausted else None
+                if picked is None and not exhausted:
+                    # 主目标可能在下几屏（实测「伊兰迪斯的摩根」在第 2 屏）。
                     log.info(
-                        "没有条目满足候选（读到 %d 条：%s）",
+                        "第 %d 屏没有「%s」（读到 %d 条：%s），下滚",
+                        scrolled + 1,
+                        primary.describe(),
+                        len(entries),
+                        "；".join(e.describe() for e in entries),
+                    )
+                    if repeated:
+                        log.info("助战列表已滚到底（%d 屏，条目开始重复），转用兜底候选", scrolled)
+                        exhausted = True
+                        continue
+                    if scrolled >= _MAX_SCROLLS:
+                        log.warning("已滚动 %d 屏仍未找到，转用兜底候选", scrolled)
+                        exhausted = True
+                        continue
+                    before = frame
+                    swipe(*_SUPPORT_SWIPE, 400)
+                    time.sleep(_SCROLL_WAIT_S)
+                    after_scroll = screencap()
+                    scrolled += 1
+                    # 帧差只作为兜底：条目读不出来时（keys 为空）才用它
+                    if not keys and after_scroll is not None and _same_frame(before, after_scroll):
+                        log.info("助战列表已滚到底（%d 屏，画面不再变化），转用兜底候选", scrolled)
+                        exhausted = True
+                    continue
+
+                if picked is None:
+                    picked = pick_support(entries, fallback) if fallback else None
+                if picked is None:
+                    log.warning(
+                        "整列都没有满足候选的助战（最后一屏 %d 条：%s）",
                         len(entries),
                         "；".join(e.describe() for e in entries),
                     )
@@ -174,11 +264,14 @@ def _parse_candidates(param: str) -> list[SupportCandidate]:
 
     格式（JSON）：
         {"candidates": [
+            {"player": "伊兰迪斯", "servant": "摩根", "source": "friend"},
             {"servant": "梅林", "treasure": "永世隔绝的理想乡"},
-            {"servant": "伊什塔尔"},
             {"class_name": "Caster"},
             {"source": "guest"}
         ]}
+
+    `player` 是**好友（玩家）名**，子串匹配、忽略装饰符号。
+    列表里有两只同名从者时（不同好友各挂一只），靠它区分。
     """
     from agent.custom.params import parse_param  # noqa: PLC0415
     from agent.flow.support_select import SupportCandidate  # noqa: PLC0415
@@ -202,6 +295,7 @@ def _parse_candidates(param: str) -> list[SupportCandidate]:
                 treasure_ids=tuple(str(x) for x in (item.get("treasure_ids") or ())),
                 class_name=item.get("class_name") or None,
                 min_level=item.get("min_level"),
+                player=str(item.get("player", "") or ""),
                 source=str(item.get("source", "any") or "any"),
                 label=str(item.get("label", "") or ""),
             )

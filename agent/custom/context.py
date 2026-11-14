@@ -121,3 +121,19 @@ def controller_adapters(context):
         return bool(getattr(job.status, "succeeded", False))
 
     return screencap, click
+
+
+def swipe_adapter(context):
+    """单独的滑动句柄（列表滚动用）。
+
+    没有并进 `controller_adapters` 的返回值：那样会改掉所有调用方的解包，
+    而大多数动作（战斗、编队识别）并不需要滑动。
+    """
+
+    def swipe(x1: int, y1: int, x2: int, y2: int, duration: int = 400) -> bool:
+        job = context.tasker.controller.post_swipe(
+            int(x1), int(y1), int(x2), int(y2), int(duration)
+        ).wait()
+        return bool(getattr(job.status, "succeeded", False))
+
+    return swipe
