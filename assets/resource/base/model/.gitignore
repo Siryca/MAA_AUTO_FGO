@@ -1,1 +1,4 @@
-ocr
+# 历史：继承 MaaFGO 时这里忽略了 ocr 目录，导致本项目**从未把 OCR 模型打进去**，
+# 所有 OCR 调用都返回空（助战名字读不出、HUD 读不出）。
+# 2026-11-14 起模型随仓库分发（PP-OCR det/rec + keys，共约 21MB），
+# 保证 clone 下来就能用。详见 docs/adr/ADR-018。

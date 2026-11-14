@@ -53,9 +53,11 @@ Screencap = Callable[[], Any]
 Click = Callable[[int, int], bool]
 StopProbe = Callable[[], bool]
 Sleeper = Callable[[float], None]
-# 波次探测：读一帧战斗状态 -> 当前波次（1 起），识别不到返回 None。
-# 敌方感知尚未接入（ADR-005），默认 None 表示「波次未知，恒为 1」。
-WaveProbe = Callable[[Any], int | None]
+# 波次探测：读一帧画面 -> BattleHud（战斗场次/剩余敌人/回合数），读不到返回 None。
+#
+# ⚠ 2026-11-14 起改成「传 frame」而不是「传 state」：HUD 要用 OCR 读右上角，
+# 而 BattleState 里没有原始画面。实现见 agent/battle/hud.py。
+WaveProbe = Callable[[Any], "object | None"]
 
 
 def _noop_sleep(_s: float) -> None:
@@ -67,17 +69,32 @@ class BattleTracker:
     """波次状态机：跨帧维护「当前波次」与「本波是否已放宝具」。
 
     由 runtime 持有并驱动；decider 通过 BattleContext 读取（保持无状态）。
-    波次推进依赖敌方感知（wave_probe），在敌方感知未接入前恒为 1，表现为
-    「第 1 波放宝具后，后续一直走残留波次补伤害」——fail-closed。
+
+    波次来源是右上角 HUD 的「战斗场次 X/3」与「敌方单位 还剩 N 名」，
+    由 `agent/battle/hud.py` 解析、`WaveTracker` 判「这一帧算不算换波」。
+    读不到就停在当前波次（fail-closed，不倒退、不猜）。
     """
 
     wave: int = 1
     np_fired: set[int] = field(default_factory=set)
+    #: 上一帧的剩余敌人数（「变大 = 换波」的兜底判据）
+    prev_enemies: int | None = None
+    max_wave: int = 3
 
     def advance_to(self, wave: int) -> None:
         """推进到更大波次（只增不减；跃迁不合法时忽略）。"""
         if wave > self.wave:
-            self.wave = wave
+            self.wave = min(self.max_wave, wave)
+
+    def observe_hud(self, hud: object | None) -> None:
+        """喂一帧 HUD，推进波次（HUD 优先，剩余敌人数兜底）。"""
+        from agent.battle.hud import WaveTracker  # noqa: PLC0415
+
+        tracker = WaveTracker(wave=self.wave, max_wave=self.max_wave,
+                              prev_enemies=self.prev_enemies)
+        self.wave = tracker.observe(hud)  # type: ignore[arg-type]
+        self.max_wave = tracker.max_wave
+        self.prev_enemies = tracker.prev_enemies
 
     def mark_np_fired(self) -> None:
         """标记当前波次的宝具已放。"""
@@ -213,12 +230,10 @@ class BattleRuntime:
             if state.phase == BattlePhase.DEFEAT:
                 return self._finish(BattleOutcome(BattleResult.LOSE, turn, "战败"), started)
 
-            # 波次推进：敌方感知（wave_probe）识别到更大波次时更新状态机。
-            # 未接入时恒为 None → 波次停在 1（fail-closed）。
+            # 波次推进：读右上角 HUD（战斗场次 / 剩余敌人），攒成「当前第几波」。
+            # 未注入 wave_probe 或读不到 → 停在当前波次（fail-closed）。
             if self._wave_probe is not None:
-                probed = self._wave_probe(state)
-                if probed is not None:
-                    tracker.advance_to(probed)
+                tracker.observe_hud(self._wave_probe(frame))
 
             if state.phase == BattlePhase.TARGET_SELECT:
                 # 技能弹出了「请选择对象」：点回施法者自己的立绘。

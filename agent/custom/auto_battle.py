@@ -38,8 +38,14 @@ class AutoBattleAction(CustomAction):
             skill_config = context.get_skill_config()
             servant_map = context.get_servant_map()
 
+            from agent.battle.hud import read_hud  # noqa: PLC0415
             from agent.battle.runtime import BattleResult, BattleRuntime  # noqa: PLC0415
             from agent.flow.return_home import build_return_home  # noqa: PLC0415
+            from agent.vision.ocr import MaaFWOcr  # noqa: PLC0415
+
+            # 波次感知：每帧读右上角 HUD（战斗场次 / 敌方单位还剩 N 名）。
+            # 读不到返回 None → 波次停在当前值（fail-closed，不猜）。
+            ocr = MaaFWOcr(context_)
 
             runtime = BattleRuntime(
                 screencap,
@@ -50,6 +56,7 @@ class AutoBattleAction(CustomAction):
                 sleep=time.sleep,
                 servant_map=servant_map,
                 skill_config=skill_config,
+                wave_probe=lambda frame: read_hud(ocr),
                 # 收尾：战斗结束后把界面送回主界面，让这次运行的起点和终点一致
                 # （见 agent/flow/return_home.py 与 ADR-014）。
                 return_home=build_return_home(screencap, click, library, sleep=time.sleep),

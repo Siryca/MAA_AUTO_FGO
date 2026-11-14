@@ -46,3 +46,18 @@ MaaFramework、MaaFgo、FGO-py 均无隶属关系。使用自动化工具可能�
 3. 确认没有其他 AGPL 来源后，替换 `LICENSE` 并同步 `interface.json` 的 `license` 字段。
 
 在此之前直接改成 MIT 是不合规的。
+
+## PP-OCR 模型（`assets/resource/base/model/ocr/`）
+
+| 文件 | 大小 | 来源 |
+| --- | --- | --- |
+| `det.onnx` | 4.7 MB | 百度 PaddleOCR PP-OCR 检测模型 |
+| `rec.onnx` | 16.5 MB | 百度 PaddleOCR PP-OCR 识别模型 |
+| `keys.txt` | 74 KB | PP-OCR 字典 |
+
+**许可**：PaddleOCR 以 Apache-2.0 发布，模型可随应用分发。
+本项目的这三份文件取自 `MaaFGO/resource/model/ocr/`（其内容即 PP-OCR 原模型）。
+
+**为什么必须随仓库分发**：项目继承的 `assets/resource/base/model/.gitignore` 里写着 `ocr`，
+导致模型目录一直为空，所有 OCR 调用返回空串（助战名字、战斗 HUD 全部读不出）。
+详见 `docs/adr/ADR-018`。
