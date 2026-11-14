@@ -56,6 +56,41 @@ def _parse_slots(param) -> tuple[int, ...]:
     return tuple(sorted(set(slots))) or _DEFAULT_SLOTS
 
 
+def _identify_by_name(context_, screencap, click, index, image_root, slots, sleep) -> tuple[dict, str]:
+    """长按每格进详情页、OCR 右上角从者名（2026-11-14 打通）。
+
+    **为什么用长按**：队伍确认页点从者格子会进「从者选择」（换人界面），
+    那里只有立绘和等级、**没有从者名**；长按则直接打开从者详情，右上角就是大字名字。
+    """
+    from agent.flow.formation_ocr import identify_formation_ocr  # noqa: PLC0415
+    from agent.flow.support_select import load_servant_vocabulary  # noqa: PLC0415
+    from agent.vision.formation import read_slots  # noqa: PLC0415
+    from agent.vision.ocr import MaaFWOcr  # noqa: PLC0415
+
+    frame = screencap()
+    if frame is None:
+        raise RuntimeError("截图失败")
+    slot_infos = read_slots(frame, image_root)
+    if not slot_infos:
+        raise RuntimeError("编队页没识别到格子")
+
+    result = identify_formation_ocr(
+        screencap,
+        context.long_press_adapter(context_),
+        MaaFWOcr(context_),
+        load_servant_vocabulary(),
+        slots,
+        [s.box for s in slot_infos],
+        classes=[s.class_name for s in slot_infos],
+        servant_index=index,
+        click=click,
+        sleep=sleep,
+    )
+    for line in result.trace:
+        log.info("  %s", line)
+    return result.servants, result.describe()
+
+
 def _report_3t_team(servants: dict) -> None:
     """按宝具范围给出「这队能不能打 3T」的提示。
 
@@ -82,26 +117,34 @@ class IdentifyFormationAction(CustomAction):
 
         try:
             screencap, click = context.controller_adapters(context_)
-            library = context.get_library()
             index = context.get_index()
             image_root = context._get_paths().resource / "base" / "image"
 
-            from agent.battle.formation_identify import identify_formation  # noqa: PLC0415
+            from agent.custom.params import parse_param  # noqa: PLC0415
 
             slots = _parse_slots(argv.custom_action_param)
-            result = identify_formation(
-                screencap, click, library, index, image_root,
-                sleep=time.sleep,
-                slots_to_identify=slots,
-                # 落点守卫用的模板库（判「还在不在编队页」）
-                templates=context.get_templates(),
-            )
-            context.set_servant_map(result.servants)
-            log.info(
-                "出战从者识别完成（识别 %s）: %s",
-                list(slots), result.describe(),
-            )
-            _report_3t_team(result.servants)
+            method = str(parse_param(argv.custom_action_param).get("method") or "longpress")
+
+            if method == "portrait":
+                # 旧方案（立绘匹配）。实测 top1 0.466 / margin 0.017 不可用，保留待改进。
+                from agent.battle.formation_identify import identify_formation  # noqa: PLC0415
+
+                result = identify_formation(
+                    screencap, click, context.get_library(), index, image_root,
+                    sleep=time.sleep,
+                    slots_to_identify=slots,
+                    templates=context.get_templates(),
+                )
+                servants = result.servants
+                describe = result.describe()
+            else:
+                servants, describe = _identify_by_name(
+                    context_, screencap, click, index, image_root, slots, time.sleep
+                )
+
+            context.set_servant_map(servants)
+            log.info("出战从者识别完成（识别 %s）: %s", list(slots), describe)
+            _report_3t_team(servants)
             return True
         except Exception:  # noqa: BLE001
             log.exception("出战从者识别失败")

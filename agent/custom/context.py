@@ -123,6 +123,28 @@ def controller_adapters(context):
     return screencap, click
 
 
+def long_press_adapter(context):
+    """长按句柄：`long_press(x, y, hold_s) -> bool`。
+
+    用 MaaFW 原生的 touch_down / 等待 / touch_up 实现。
+    编队页要「长按从者格子」才能打开详情（短按进的是「从者选择」，
+    那里没有从者名）。
+    """
+
+    def long_press(x: int, y: int, hold_s: float = 1.2) -> bool:
+        import time  # noqa: PLC0415
+
+        controller = context.tasker.controller
+        down = controller.post_touch_down(int(x), int(y), 0, 1).wait()
+        if not getattr(down.status, "succeeded", False):
+            return False
+        time.sleep(float(hold_s))
+        up = controller.post_touch_up(0).wait()
+        return bool(getattr(up.status, "succeeded", False))
+
+    return long_press
+
+
 def swipe_adapter(context):
     """单独的滑动句柄（列表滚动用）。
 

@@ -33,24 +33,36 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-# 详情页左上角「关闭」按钮（与 formation_identify 一致，实测可用）
-DETAIL_CLOSE = (15, 36)
-
-#: 详情页顶部的从者名：整条横带（大字、居中）
+#: 详情页左上角「关闭」按钮。
 #:
-#: ⚠ **待实机标定**：这里给的是 FGO 详情页名字的粗略位置（顶部居中）。
-#: 首次实机跑要拿一张真实的详情页截图校准（`tools/` 里有类似的定点 OCR 探针）。
-NAME_ROI = (360, 70, 560, 80)
+#: ⚠ 与「从者选择」页的关闭 (60,40)、编队页的「◀返回」位置都不同——
+#: 点错会退出编队流程，所以调用前必须确认「真的在详情页」。
+DETAIL_CLOSE = (20, 23)
+
+#: 详情页**右上角**的从者名（大字、右对齐）。
+#:
+#: 2026-11-14 实机标定：`(700, 0, 580, 50)` 读「伊吹童子」干净无噪声；
+#: 往左放宽到 (600, 5, 680, 45) 会多读出一个装饰字符（`國伊吹童子`），
+#: 靠词表能纠掉，但窄一点更好。
+#:
+#: ⚠ 名字**右对齐**：长名字会一直往左延伸——「阿周那〔Alter〕」实测超出 x=700
+#: （读成 `阿周那「Aterl`），所以左边界放到 560。放宽后可能带进装饰符
+#: （`國伊吹童子`），由词表解析纠掉。
+NAME_ROI = (560, 0, 720, 50)
 
 #: 名字的亮度阈值（白字带描边，纯白会漏笔画）——与助战页同一套路
 _NAME_TEXT_LUMA = 180
 
-_WAIT_ENTER_DETAIL = 1.1
-_WAIT_BACK_FORMATION = 0.7
+_WAIT_ENTER_DETAIL = 2.0
+_WAIT_BACK_FORMATION = 1.1
+#: 长按按住多久才触发详情（实测 1.2s 稳定，短按会进「从者选择」）
+LONG_PRESS_HOLD_S = 1.2
 
 
 Screencap = Callable[[], Any]
 Click = Callable[[int, int], bool]
+#: 长按：`long_press(x, y, hold_s) -> bool`
+LongPress = Callable[..., bool]
 Ocr = Callable[[tuple[int, int, int, int]], str]
 Sleeper = Callable[[float], None]
 
@@ -75,25 +87,74 @@ class OcrFormationResult:
         return " ".join(parts)
 
 
+def _class_of_id(servant_id: str, servant_index: Any) -> str | None:
+    """用 ServantIndex 查从者 ID 的职阶（100% 准确，比读 UI 靠谱）。"""
+    if servant_index is None:
+        return None
+    try:
+        entry = servant_index.get(int(servant_id))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return getattr(entry, "class_name", None) if entry is not None else None
+
+
+def _pick_id_by_class(
+    ids: tuple[str, ...], classes: list[str | None] | None, slot: int, servant_index: Any
+) -> str:
+    """同名多版本时按**职阶**选一个；选不出来返回空串（不猜）。"""
+    if len(ids) == 1:
+        return ids[0]
+    if not ids:
+        return ""
+    if not classes or slot - 1 >= len(classes):
+        return ""
+    want = classes[slot - 1]
+    if not want:
+        return ""
+    matched = [sid for sid in ids if _class_of_id(sid, servant_index) == want]
+    return matched[0] if len(matched) == 1 else ""
+
+
 def identify_formation_ocr(
     screencap: Screencap,
-    click: Click,
+    long_press: LongPress,
     ocr: Ocr,
     vocab: Any,
     slots: tuple[int, ...],
     slot_boxes: list[tuple[int, int, int, int]],
     *,
+    classes: list[str | None] | None = None,
+    servant_index: Any = None,
+    click: Click | None = None,
     sleep: Sleeper = _noop_sleep,
     click_dy: int = 120,
 ) -> OcrFormationResult:
-    """逐格点进详情页、OCR 从者名、词表解析。
+    """逐格**长按**进详情页、OCR 从者名、词表解析。
+
+    **为什么是长按而不是点击**（2026-11-14 实机）
+
+    在队伍确认页点从者格子，进的是「从者选择」（换人界面）——那里只有立绘和等级，
+    **没有从者名**，读不出是谁。而**长按**直接打开从者详情，右上角就是大字名字，
+    读完后点左上「关闭」原地返回。
+
+    实测：
+        长按第一格 (75,300) → 详情页右上角「伊吹童子」→ OCR + 词表 → 157400 ✓
 
     参数
     ----
     slot_boxes:
-        6 个格子的职阶徽章 box（`read_slots` 给出），用于算点击点。
+        6 个格子的职阶徽章 box（`read_slots` 给出），用于算长按点。
     vocab:
         `NameVocabulary`（从者词表）。解析不出就记空。
+    classes:
+        每格的职阶（`read_slots` 给出）。**同名从者靠它消歧**——
+        「伊吹童子」有 Saber(104600) 和 Berserker(704300)，
+        「宫本武藏」有 Saber(101700) 和 Berserker(703600)，
+        只靠名字会判成「有多个版本，ID 不猜」，白丢一条信息。
+    servant_index:
+        `ServantIndex`，用来查 ID 对应的职阶。
+    click:
+        关闭详情页用；不传则无法返回（会停在详情页，调用方自己处理）。
     """
     result = OcrFormationResult()
 
@@ -104,16 +165,20 @@ def identify_formation_ocr(
         x, y, w, h = slot_boxes[slot - 1]
         point = (x + w // 2, y + h // 2 + click_dy)
 
-        click(*point)
+        long_press(point[0], point[1], LONG_PRESS_HOLD_S)
         sleep(_WAIT_ENTER_DETAIL)
         frame = screencap()
         if frame is None:
             result.trace.append(f"slot{slot}: 截图失败")
             break
 
+        # ⚠ 每格都是**新的一帧**（详情页），必须重新绑帧再读；
+        # 绑着编队页那一帧去读详情页会读出一堆无关文字。
         text = ""
         try:
-            text = (ocr(NAME_ROI) or "").strip()
+            binder = getattr(ocr, "with_frame", None)
+            bound = binder(frame) if callable(binder) else ocr
+            text = (bound(NAME_ROI) or "").strip()
         except Exception:  # noqa: BLE001 - OCR 失败按读不到处理
             text = ""
 
@@ -121,23 +186,32 @@ def identify_formation_ocr(
         ids = vocab.resolve(text) if vocab is not None and text else ()
         if name:
             result.names[slot] = name
-            if len(ids) == 1:
-                result.servants[slot] = ids[0]
-            else:
-                # 同名多版本（如伊什塔尔有英灵/泳装）：名字记下，ID 不猜
-                result.servants[slot] = ""
-            result.trace.append(f"slot{slot}: OCR={text!r} → {name} ids={ids}")
+            chosen = _pick_id_by_class(ids, classes, slot, servant_index)
+            result.servants[slot] = chosen
+            if len(ids) > 1 and not chosen:
+                result.trace.append(f"slot{slot}: {name} 有多个同名版本且职阶消歧失败，ID 不猜")
+            result.trace.append(f"slot{slot}: OCR={text!r} → {name} ids={ids} → {chosen or '?'}")
         else:
             result.trace.append(f"slot{slot}: OCR={text!r} → 解析不出（记空）")
 
-        click(*DETAIL_CLOSE)
-        sleep(_WAIT_BACK_FORMATION)
+        # ⚠ 只有确认「读到了名字」才点关闭：没进详情页时，`DETAIL_CLOSE` 那个位置
+        # 在编队页上是「◀返回」，点下去会退出整个编队流程。
+        if name and click is not None:
+            click(*DETAIL_CLOSE)
+            sleep(_WAIT_BACK_FORMATION)
+        elif click is None:
+            result.trace.append(f"slot{slot}: 未提供 click，停在详情页")
+            break
+        else:
+            result.trace.append(f"slot{slot}: 没读到名字，不敢点关闭（可能没进详情页）")
+            break
 
     return result
 
 
 __all__ = [
     "DETAIL_CLOSE",
+    "LONG_PRESS_HOLD_S",
     "NAME_ROI",
     "OcrFormationResult",
     "identify_formation_ocr",
