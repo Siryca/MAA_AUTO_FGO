@@ -64,6 +64,7 @@ M0 历史验收明细（2026-11-08）：
 - **停止语义**：停止按钮调用 `Tasker.post_stop()`，不阻塞 UI；MaaFW 在停止后补发的最后几个节点事件会被 `TaskWorker._emit_node` 安全丢弃，避免 `Signal source has been deleted`。
 - **探测环境隔离**：`agent/device/probe.py::_run()` 启动 MuMuManager 前清掉 `QT_QPA_PLATFORM` / `QT_PLUGIN_PATH` 等变量，避免客户端自己的 Qt 环境让 MuMuManager 弹「no Qt platform plugin」错误框。
 - **高 DPI 自适应**：初始窗口按 `QApplication.primaryScreen().availableGeometry()` 收缩并居中，150% 缩放的 1080p 屏幕（逻辑 1280×720）不会再顶出屏幕底部。
+- **60 FPS 预览**：预览默认 16 ms/帧，设置页提供「流畅 60 / 均衡 30 / 省电 5」三档，运行页显示实际 FPS。任务运行时自动降到 33 ms（约 30 FPS），离开运行页或最小化时降到 200 ms（约 5 FPS），并丢弃主线程尚未消费的旧帧，避免预览和识别抢 controller。实测 1280×720 截图 8.4–9.5 ms/帧，客户端空闲稳定 62 FPS；120 FPS 受 MaaFW 逐帧 job 限制，实测上限约 90 FPS。
 - **打包发布**：`MAA_AUTO_FGO.spec` 保留 PySide6 的 Core/Gui/Widgets，排除 WebEngine/Quick/PDF/Multimedia 等未用模块；`console=False`，双击无黑色控制台。`dist/MAA_AUTO_FGO/MAA_AUTO_FGO.exe` 为 583.8 MB。
 - **测试**：新增 `tests/test_client.py` 9 条（interface 解析、资源包顺序、节点事件格式化）；全量 388 条通过 / 5 条跳过。
 

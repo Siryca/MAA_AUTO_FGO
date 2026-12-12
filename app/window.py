@@ -13,11 +13,12 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QFont, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -60,7 +61,7 @@ log = get_logger("window")
 # 开发环境 chaldea 数据目录。正式版走 M4 数据管线切片（TODO）。
 _DEFAULT_CHALDEA = Path("G:/FGO_Auto/chaldea/userdata/game")
 
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.2.1"
 
 
 def _name_cn_path() -> Path:
@@ -126,14 +127,21 @@ class PreviewWorker(QThread):
     frame = Signal(object)
     error = Signal(str)
 
-    def __init__(self, session: DeviceSession, interval_ms: int = 500, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        session: DeviceSession,
+        interval_ms: int = 500,
+        parent: QObject | None = None,
+        frame_ack: threading.Event | None = None,
+    ) -> None:
         super().__init__(parent)
         self._session = session
-        self._interval = max(120, interval_ms)
+        self._interval = max(8, interval_ms)
+        self._frame_ack = frame_ack
         self._stop = False
 
     def set_interval(self, interval_ms: int) -> None:
-        self._interval = max(120, interval_ms)
+        self._interval = max(8, interval_ms)
 
     def stop(self) -> None:
         self._stop = True
@@ -147,7 +155,12 @@ class PreviewWorker(QThread):
                     self.msleep(self._interval)
                     continue
                 image = self._session.screencap()
-                self.frame.emit(image)
+                # 上一帧还在主线程转换时直接丢掉这一帧，避免信号队列
+                # 在高帧率下越积越多；下一帧永远是最新画面。
+                if self._frame_ack is None or self._frame_ack.is_set():
+                    if self._frame_ack is not None:
+                        self._frame_ack.clear()
+                    self.frame.emit(image)
                 errors = 0
             except Exception as exc:  # noqa: BLE001
                 errors += 1
@@ -157,7 +170,7 @@ class PreviewWorker(QThread):
                 self.msleep(min(2000, 300 * errors))
                 continue
             elapsed = (time.perf_counter() - started) * 1000
-            self.msleep(max(60, int(self._interval - elapsed)))
+            self.msleep(max(1, int(self._interval - elapsed)))
 
 
 class TaskWorker(QThread):
@@ -274,6 +287,12 @@ class PreviewView(QLabel):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setText("连接设备后显示实时画面")
         self._pixmap: QPixmap | None = None
+        self.frame_ack = threading.Event()
+        self.frame_ack.set()
+        self._shown = 0
+        self._fps_mark = time.perf_counter()
+        self._fps_mark_frames = 0
+        self._fps = 0
 
     def set_frame(self, image: Any) -> None:
         try:
@@ -282,11 +301,29 @@ class PreviewView(QLabel):
             qimage = QImage(image.data, width, height, channels * width, fmt).copy()
             self._pixmap = QPixmap.fromImage(qimage)
             self._apply()
+            self._shown += 1
         except Exception as exc:  # noqa: BLE001
             log.warning("预览帧转换失败: %s", exc)
+        finally:
+            self.frame_ack.set()
+
+    def take_fps(self) -> int:
+        """返回最近一段时间的实际显示帧率，供运行页每秒刷新。"""
+        now = time.perf_counter()
+        elapsed = now - self._fps_mark
+        if elapsed >= 0.8:
+            self._fps = round((self._shown - self._fps_mark_frames) / elapsed)
+            self._fps_mark = now
+            self._fps_mark_frames = self._shown
+        return self._fps
 
     def clear_frame(self) -> None:
         self._pixmap = None
+        self._shown = 0
+        self._fps_mark = time.perf_counter()
+        self._fps_mark_frames = 0
+        self._fps = 0
+        self.frame_ack.set()
         self.setText("连接设备后显示实时画面")
         self.setPixmap(QPixmap())
 
@@ -677,6 +714,10 @@ class RunPage(QWidget):
         preview_head = QHBoxLayout()
         preview_head.addWidget(QLabel("实时画面"))
         preview_head.addStretch(1)
+        self.fps_label = QLabel("— FPS")
+        self.fps_label.setObjectName("muted")
+        preview_head.addWidget(self.fps_label)
+        preview_head.addSpacing(10)
         self.preview_hint = QLabel("等待连接")
         self.preview_hint.setObjectName("muted")
         preview_head.addWidget(self.preview_hint)
@@ -804,6 +845,8 @@ class RunPage(QWidget):
         self.preview_hint.setText(text)
 
     def _tick(self) -> None:
+        fps = self.preview.take_fps()
+        self.fps_label.setText(f"{fps} FPS" if fps > 0 else "— FPS")
         if self._started_at is None:
             return
         elapsed = int(time.time() - self._started_at)
@@ -850,18 +893,28 @@ class SettingsPage(QWidget):
         card_layout.setContentsMargins(18, 16, 18, 16)
         card_layout.setSpacing(10)
         card_layout.addWidget(QLabel("预览刷新间隔"))
+        preset_row = QHBoxLayout()
+        preset_row.addWidget(QLabel("快捷档位"))
+        for label, ms in (("流畅 60", 16), ("均衡 30", 33), ("省电 5", 200)):
+            btn = QPushButton(label)
+            btn.setObjectName("flat")
+            btn.clicked.connect(lambda _=False, ms=ms: self.interval.setValue(ms))
+            preset_row.addWidget(btn)
+        preset_row.addStretch(1)
+        card_layout.addLayout(preset_row)
         row = QHBoxLayout()
         self.interval = QSlider(Qt.Orientation.Horizontal)
-        self.interval.setRange(200, 2000)
-        self.interval.setSingleStep(100)
-        self.interval.setValue(500)
-        self.interval_value = QLabel("500 ms")
+        self.interval.setRange(16, 1000)
+        self.interval.setSingleStep(1)
+        self.interval.setPageStep(16)
+        self.interval.setValue(16)
+        self.interval_value = QLabel("16 ms · 60 FPS")
         self.interval_value.setObjectName("muted")
         self.interval.valueChanged.connect(self._on_interval)
         row.addWidget(self.interval, 1)
         row.addWidget(self.interval_value)
         card_layout.addLayout(row)
-        hint = QLabel("任务运行时也会刷新；间隔越大越省 CPU。")
+        hint = QLabel("16 ms ≈ 60 FPS；任务运行时会自动降到 30 FPS，避免预览和识别抢 controller。")
         hint.setObjectName("muted")
         card_layout.addWidget(hint)
         layout.addWidget(card)
@@ -901,7 +954,15 @@ class SettingsPage(QWidget):
         return page
 
     def _on_interval(self, value: int) -> None:
-        self.interval_value.setText(f"{value} ms")
+        if value == 16:
+            text = "16 ms · 60 FPS"
+        elif value == 33:
+            text = "33 ms · 30 FPS"
+        elif value == 200:
+            text = "200 ms · 5 FPS"
+        else:
+            text = f"{value} ms · 约 {1000 / value:.0f} FPS"
+        self.interval_value.setText(text)
         self.preview_interval_changed.emit(value)
 
 
@@ -1064,7 +1125,8 @@ class MainWindow(QMainWindow):
         self._device_worker: DeviceWorker | None = None
         self._task_worker: TaskWorker | None = None
         self._preview: PreviewWorker | None = None
-        self._preview_ms = 500
+        self._preview_ms = 16
+        self._task_active = False
 
         self._log_bridge = LogBridge()
         self._log_handler = QtLogHandler(self._log_bridge)
@@ -1109,6 +1171,11 @@ class MainWindow(QMainWindow):
             avail.x() + max(0, (avail.width() - width) // 2),
             avail.y() + max(0, (avail.height() - height) // 2),
         )
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            self._apply_preview_interval()
 
     # ---- 构建 ----
 
@@ -1166,6 +1233,7 @@ class MainWindow(QMainWindow):
         self._stack.setCurrentIndex(index)
         if 0 <= index < len(self._nav_buttons):
             self._nav_buttons[index].setChecked(True)
+        self._apply_preview_interval()
 
     def _load_tasks(self) -> None:
         tasks = load_tasks(get_paths().interface)
@@ -1220,7 +1288,12 @@ class MainWindow(QMainWindow):
         self._stop_preview()
         if not self._session.connected:
             return
-        self._preview = PreviewWorker(self._session, self._preview_ms, self)
+        self._preview = PreviewWorker(
+            self._session,
+            self._effective_preview_interval(),
+            self,
+            frame_ack=self._run_page.preview.frame_ack,
+        )
         self._preview.frame.connect(self._run_page.preview.set_frame)
         self._preview.error.connect(lambda msg: self._run_page.set_preview_hint(f"预览失败：{msg[:30]}"))
         self._preview.finished.connect(self._preview.deleteLater)
@@ -1233,9 +1306,21 @@ class MainWindow(QMainWindow):
             self._preview = None
 
     def _set_preview_interval(self, value: int) -> None:
-        self._preview_ms = value
+        self._preview_ms = max(8, value)
+        self._apply_preview_interval()
+
+    def _apply_preview_interval(self) -> None:
         if self._preview is not None:
-            self._preview.set_interval(value)
+            self._preview.set_interval(self._effective_preview_interval())
+
+    def _effective_preview_interval(self) -> int:
+        # 不在运行页 / 窗口最小化时降到 5 FPS，避免 60 FPS 预览白白占 CPU。
+        if getattr(self, "_stack", None) is None:
+            return 200
+        if not self.isVisible() or self.isMinimized() or self._stack.currentIndex() != 2:
+            return 200
+        # 任务运行时预览给识别/点击让路，至少 33ms 一帧。
+        return max(33, self._preview_ms) if self._task_active else self._preview_ms
 
     # ---- 任务 ----
 
@@ -1250,6 +1335,9 @@ class MainWindow(QMainWindow):
         self._switch_page(2)
         self._run_page.begin(task.label, region)
         self._task_page.set_running(True)
+        self._task_active = True
+        if self._preview is not None:
+            self._preview.set_interval(self._effective_preview_interval())
 
         self._task_worker = TaskWorker(self._session.device, task.entry, region, self)
         self._task_worker.node.connect(self._run_page.set_node)
@@ -1265,6 +1353,9 @@ class MainWindow(QMainWindow):
         self._run_page.finish(ok, message)
         self._task_page.set_running(False)
         self._task_worker = None
+        self._task_active = False
+        if self._preview is not None:
+            self._preview.set_interval(self._effective_preview_interval())
         if not ok:
             if "已停止" in message:
                 log.info("任务已停止")
@@ -1289,6 +1380,7 @@ class MainWindow(QMainWindow):
             task.stop()
             task.wait(8000)
         self._task_worker = None
+        self._task_active = False
 
         self._stop_preview()
         self._session.disconnect()
