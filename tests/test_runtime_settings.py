@@ -1,0 +1,47 @@
+"""运行期设置（战后好友申请）的持久化与非法值兜底。"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from agent.infra.runtime_settings import (
+    DEFAULT_FRIEND_REQUEST,
+    FRIEND_REQUEST_APPLY,
+    FRIEND_REQUEST_REJECT,
+    RuntimeSettings,
+    RuntimeSettingsStore,
+)
+
+
+class TestRuntimeSettingsStore(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / "runtime.json"
+        self.store = RuntimeSettingsStore(self.path)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_missing_file_uses_default_reject(self):
+        settings = self.store.load()
+        self.assertEqual(settings.friend_request, FRIEND_REQUEST_REJECT)
+        self.assertEqual(DEFAULT_FRIEND_REQUEST, FRIEND_REQUEST_REJECT)
+
+    def test_save_and_load_apply(self):
+        self.store.set_friend_request(FRIEND_REQUEST_APPLY)
+        self.assertEqual(self.store.load().friend_request, FRIEND_REQUEST_APPLY)
+        self.assertTrue(self.path.exists())
+
+    def test_invalid_value_falls_back_to_reject(self):
+        self.store.save(RuntimeSettings(friend_request="whatever"))
+        self.assertEqual(self.store.load().friend_request, FRIEND_REQUEST_REJECT)
+
+    def test_corrupt_file_falls_back_to_default(self):
+        self.path.write_text("{not json", encoding="utf-8")
+        self.assertEqual(self.store.load().friend_request, FRIEND_REQUEST_REJECT)
+
+
+if __name__ == "__main__":
+    unittest.main()

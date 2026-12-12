@@ -70,6 +70,11 @@ ROI_BACK = (40, 0, 140, 80)
 #: 那里根本没有日文「戻る」（2026-11-10 实机踩到）。
 TPL_BACK_ZH = "back_zh.png"
 
+#: 每日任务列表左上角的「关闭」（带菱形图标）。它既不是日文「戻る」也不是
+#: 中文「◀ 返回」；打完一关回到列表后，只认后两者会卡在这里（2026-12-12 实机）。
+TPL_DAILY_CLOSE = "chaldea_gate/daily_close_zh.png"
+ROI_DAILY_CLOSE = (0, 0, 220, 100)
+
 #: 体力合成相关弹窗（2026-12-12 国服实机抓帧）：
 #: 行动力回复页 / 青铜树苗兑换页没有左上角返回，只有底部「关闭」「取消」。
 #: 不先关掉这三类页面，归位状态机会在「认不出 → 不点」里空转到 45 步。
@@ -188,6 +193,9 @@ class EnsureHome:
         # 6) 任意子页面：点左上「返回」逐层退出。
         #    中文「◀ 返回」（编队页/助战页）和日文「戻る」（关卡列表类页面）
         #    是两个模板，两个都要试。
+        daily_close = self._hit(frame, TPL_DAILY_CLOSE, ROI_DAILY_CLOSE)
+        if daily_close.matched:
+            return "daily_close", daily_close.center
         back_zh = self._hit(frame, TPL_BACK_ZH, ROI_BACK)
         if back_zh.matched:
             return "back_zh", back_zh.center

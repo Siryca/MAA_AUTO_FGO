@@ -1033,6 +1033,72 @@
       "green_mask": false,
       "method": "ccoeff"
     },
+    "battle/friend_request_zh.png": {
+      "layer": "cn",
+      "content": "战斗结束后「是否向提供支援的玩家发送好友申请？」提示",
+      "role": "page_indicator",
+      "sub_state": "friend_request",
+      "host": [
+        "battle_result"
+      ],
+      "anchor": [
+        450,
+        165,
+        400,
+        75
+      ],
+      "roi": [
+        400,
+        150,
+        520,
+        120
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "战斗结束后的好友申请提示（2026-12-12 实机）",
+        "miss": 0.0,
+        "miss_page": "待补负样本"
+      },
+      "threshold": 0.9,
+      "status": "unverified",
+      "note": "2026-12-12 实机每日任务战斗结束后出现的新页面：先问是否向助战玩家发好友申请，再进结算。旧收尾状态机认不出它，连点 12 次未识别后超时。模板裁自提示文字「是否向提供支援的玩家」，下方按钮固定为左「结束」/右「申请好友」。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
+    },
+    "chaldea_gate/daily_close_zh.png": {
+      "layer": "cn",
+      "content": "每日任务列表左上角的「关闭」按钮（带菱形返回图标）",
+      "role": "click_target",
+      "sub_state": "daily_quest_close",
+      "host": [
+        "daily_quest_list"
+      ],
+      "anchor": [
+        0,
+        0,
+        180,
+        80
+      ],
+      "roi": [
+        0,
+        0,
+        220,
+        100
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "每日任务列表（2026-12-12 实机）",
+        "miss": 0.931,
+        "miss_page": "主界面左上「通知」（相似白色菱形按钮，必须靠阈值隔开）"
+      },
+      "threshold": 0.96,
+      "status": "unverified",
+      "note": "每日任务列表不是日文「戻る」也不是中文「◀ 返回」，而是左上角带菱形图标的「关闭」。旧收尾状态机只认 back/back_zh，打完一关回到列表后会卡住。模板含图标+文字，避免只认「关闭」二字误命中兑换弹窗。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
+    },
     "chaldea_gate/daily_quest_zh.png": {
       "layer": "cn",
       "content": "迦勒底之门页面的中文「每日任务」绿色横幅入口",

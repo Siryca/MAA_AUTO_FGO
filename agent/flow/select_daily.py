@@ -33,6 +33,7 @@ pipeline 用法：
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol, Sequence
 
@@ -43,6 +44,19 @@ TPL_COMPLETED = "chaldea_gate/daily_completed_zh.png"
 
 #: OCR 区域：右侧整列（x=640 起，避开左侧立绘；y=100~700 覆盖四档）
 ROI_DAILY_LIST = (640, 100, 640, 600)
+
+#: 行动力读数区域：主界面/每日列表左下「行动力 35/140」。
+#: 2026-12-12 实机 OCR 实测：
+#:   - `(180,645,240,55)` → `行动力38/140`（0.990）
+#:   - 只切数字 `(235,655,100,35)` → `38/140`（0.990）
+#: 宽 ROI 更耐列表滚动/底部遮挡；解析只用正则取第一段数字/数字。
+ROI_AP = (180, 645, 240, 55)
+#: 窄 ROI 兜底：宽 ROI 把标签读花时再试一次。
+ROI_AP_TIGHT = (235, 655, 100, 35)
+
+#: 每日任务四档的行动力消耗（国服）。只用于「够不够打」的判断，
+#: 不参与收益排序；活动期若官方改价，需要同步这里。
+DAILY_AP_COST = {"初级": 10, "中级": 20, "上级": 30, "超级": 40}
 
 #: 难度词。顺序只用于从 OCR 文本里提取，不代表优先级。
 DIFFICULTIES = ("初级", "中级", "上级", "超级")
@@ -101,6 +115,29 @@ class SelectDailyResult:
     reason: str = ""
     rows: list[DailyRow] = field(default_factory=list)
     trace: list[str] = field(default_factory=list)
+    #: 当前行动力（读不到为 None）。UI/日志用它解释为什么降档或失败。
+    ap: int | None = None
+
+
+def parse_ap(items: Sequence[tuple[str, tuple[int, int, int, int]]]) -> int | None:
+    """从 AP ROI 的 OCR 结果里取当前行动力。
+
+    OCR 可能返回 `35/140`、`行动力35/140` 或带噪声的多个片段；只认第一个
+    `数字/数字`。分母是当前上限（≤300，排除等级 137/190 的误读）；分子允许
+    大于分母——黄金果实会把 AP 补到 `176/140` 这样的溢出态，这是合法的。
+    """
+    text = "".join(text for text, _box in items)
+    match = re.search(r"(\d{1,3})\s*/\s*(\d{1,3})", text)
+    if match is None:
+        return None
+    current, maximum = int(match.group(1)), int(match.group(2))
+    if maximum <= 0 or maximum > 300:
+        return None
+    # 允许果实造成的溢出（176/140），但拒绝把等级 140/35 之类反向读数
+    # 当成 AP：溢出不会超过当前上限的两倍。
+    if current > maximum * 2:
+        return None
+    return current
 
 
 def _pick_difficulty(text: str) -> str | None:
@@ -159,6 +196,8 @@ class SelectDailyQuest:
         preference: Sequence[str] = DEFAULT_PREFERENCE,
         ribbon_template: str = TPL_COMPLETED,
         ocr_roi: tuple[int, int, int, int] = ROI_DAILY_LIST,
+        ap_roi: tuple[int, int, int, int] = ROI_AP,
+        refill: Callable[[int], bool] | None = None,
     ) -> None:
         self._screencap = screencap
         self._click = click
@@ -167,6 +206,22 @@ class SelectDailyQuest:
         self._preference = tuple(preference)
         self._ribbon_template = ribbon_template
         self._ocr_roi = ocr_roi
+        self._ap_roi = ap_roi
+        self._refill = refill
+
+    def _read_ap(self, frame: Any) -> int | None:
+        """读当前 AP；宽 ROI 失败时退到窄 ROI，仍失败返回 None（旧行为）。"""
+        rois = [self._ap_roi]
+        if self._ap_roi != ROI_AP_TIGHT:
+            rois.append(ROI_AP_TIGHT)
+        for roi in rois:
+            try:
+                ap = parse_ap(self._ocr(frame, roi))
+            except Exception:  # noqa: BLE001 - AP 读失败不能把整轮日常打死
+                continue
+            if ap is not None:
+                return ap
+        return None
 
     def _ribbon_roi(
         self, row: DailyRow, frame: Any
@@ -211,41 +266,78 @@ class SelectDailyQuest:
             return SelectDailyResult(False, reason="未读到任何难度行（OCR 为空）")
 
         rows = self._mark_completed(frame, rows)
+        ap = self._read_ap(frame)
         trace = [
             f"{r.difficulty} y={r.box[1]} {'已完成' if r.completed else '可打'}"
             for r in rows
         ]
+        if ap is not None:
+            trace.append(f"行动力={ap}")
 
         by_name = {r.difficulty: r for r in rows}
+        unaffordable: list[tuple[DailyRow, int]] = []
+        chosen: DailyRow | None = None
+
+        # 先在「未完成且 AP 够」的档里按偏好选；不够的档只记原因，不点。
         for difficulty in self._preference:
             row = by_name.get(difficulty)
             if row is None or row.completed:
                 continue
-            point = row.click_point
-            if not self._click(*point):
+            cost = DAILY_AP_COST.get(difficulty)
+            if ap is not None and cost is not None and ap < cost:
+                unaffordable.append((row, cost))
+                trace.append(f"{difficulty} 需要 {cost} AP，当前 {ap}，跳过")
+                continue
+            chosen = row
+            break
+
+        # 没有任何「AP 够」的未完成档时，才允许补体力强打首选项。
+        # 默认没有 refill 回调就失败，不偷偷消耗苹果。
+        if chosen is None and unaffordable and self._refill is not None:
+            target, cost = unaffordable[0]
+            trace.append(f"无可用档，尝试补体力后打 {target.difficulty}（需要 {cost} AP）")
+            if not self._refill(cost):
                 return SelectDailyResult(
                     False,
-                    difficulty=difficulty,
-                    point=point,
-                    reason=f"点击 {difficulty} 失败",
+                    difficulty=target.difficulty,
+                    reason=f"行动力不足且补体力失败：当前 {ap}，{target.difficulty} 需要 {cost}",
                     rows=rows,
                     trace=trace,
+                    ap=ap,
                 )
+            trace.append(f"补体力完成，按 {target.difficulty} 继续")
+            chosen = target
+
+        if chosen is None:
+            done = "/".join(r.difficulty for r in rows if r.completed)
+            if unaffordable:
+                need = "、".join(f"{r.difficulty}({c})" for r, c in unaffordable)
+                reason = f"行动力不足：当前 {ap}，未完成档需要 {need}"
+            else:
+                reason = f"没有可打难度（已完成：{done or '无'}）"
             return SelectDailyResult(
-                True,
-                difficulty=difficulty,
-                point=point,
-                reason=f"已选 {difficulty}",
-                rows=rows,
-                trace=trace,
+                False, reason=reason, rows=rows, trace=trace, ap=ap
             )
 
-        done = "/".join(r.difficulty for r in rows if r.completed)
+        point = chosen.click_point
+        if not self._click(*point):
+            return SelectDailyResult(
+                False,
+                difficulty=chosen.difficulty,
+                point=point,
+                reason=f"点击 {chosen.difficulty} 失败",
+                rows=rows,
+                trace=trace,
+                ap=ap,
+            )
         return SelectDailyResult(
-            False,
-            reason=f"没有可打难度（已完成：{done or '无'}）",
+            True,
+            difficulty=chosen.difficulty,
+            point=point,
+            reason=f"已选 {chosen.difficulty}",
             rows=rows,
             trace=trace,
+            ap=ap,
         )
 
 
@@ -255,18 +347,24 @@ def build_select_daily(
     library: TemplateLibrary,
     ocr: Ocr,
     preference: Sequence[str] = DEFAULT_PREFERENCE,
+    refill: Callable[[int], bool] | None = None,
 ) -> SelectDailyQuest:
-    return SelectDailyQuest(screencap, click, library, ocr, preference=preference)
+    return SelectDailyQuest(
+        screencap, click, library, ocr, preference=preference, refill=refill
+    )
 
 
 __all__ = [
+    "DAILY_AP_COST",
     "DEFAULT_PREFERENCE",
     "DIFFICULTIES",
     "DailyRow",
+    "ROI_AP",
     "ROI_DAILY_LIST",
     "SelectDailyQuest",
     "SelectDailyResult",
     "TPL_COMPLETED",
     "build_select_daily",
+    "parse_ap",
     "parse_rows",
 ]

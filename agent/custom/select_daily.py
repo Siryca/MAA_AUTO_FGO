@@ -45,6 +45,7 @@ def _preference_from(argv: CustomAction.RunArg) -> tuple[str, ...] | None:
 class SelectDailyQuestAction(CustomAction):
     def run(self, context_: Context, argv: CustomAction.RunArg):
         try:
+            from agent.flow.refill_ap import build_refill_ap  # noqa: PLC0415
             from agent.flow.select_daily import build_select_daily  # noqa: PLC0415
             from agent.vision.ocr import MaaFWOcr  # noqa: PLC0415
 
@@ -57,11 +58,16 @@ class SelectDailyQuestAction(CustomAction):
 
             pref = _preference_from(argv)
             kwargs = {"preference": pref} if pref else {}
+            # AP 不足且没有更低的未完成档时，允许补一次黄金果实强打首选项。
+            # 只有真的走到「所有未完成档都超出当前 AP」才会消耗道具；
+            # 有可打低耗档时不会碰苹果。
+            refill = build_refill_ap(screencap, click, library, ocr)
             nav = build_select_daily(
                 screencap,
                 click,
                 library,
                 ocr,
+                refill=refill.run,
                 **kwargs,
             )
             result = nav.run()
@@ -69,7 +75,10 @@ class SelectDailyQuestAction(CustomAction):
                 log.info("每日任务行 %s", line)
             if result.ok:
                 log.info(
-                    "已选难度 %s @ %s", result.difficulty, result.point
+                    "已选难度 %s @ %s（AP=%s）",
+                    result.difficulty,
+                    result.point,
+                    result.ap,
                 )
                 return True
             log.warning("每日任务选难度失败：%s", result.reason)

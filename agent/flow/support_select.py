@@ -295,6 +295,16 @@ class NameVocabulary:
         if longest is not None:
             return longest
 
+        # 2b) 子串匹配：OCR 把名字左侧的图标/羁绊标记读成汉字（实测「電蘭阿
+        # 尔托莉雅·卡斯特」）时，真名在中间。取最长且唯一的词表名，避免
+        # 「阿尔托莉雅」和「阿尔托莉雅·卡斯特」同时命中时选短名。
+        contained = [n for n in self._names if len(n) >= _MIN_PREFIX_LEN and n in bare]
+        if contained:
+            longest_len = max(len(n) for n in contained)
+            top = [n for n in contained if len(n) == longest_len]
+            if len(top) == 1:
+                return top[0]
+
         # 3) 编辑距离
         norm = normalize_name(text)
         if not norm:

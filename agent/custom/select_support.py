@@ -45,14 +45,27 @@ from agent.infra.logging import get_logger
 
 log = get_logger("select_support")
 
-_DEFAULT_MAX_TURNS = 12
+#: 主循环上限。要覆盖「滚 12 屏 → 到底判空 → 反向滑 3 屏找兜底」。
+#: 2026-12-12 实机 12 轮正好等于滚动次数，兜底没机会执行；15 轮又不够回滚。
+_DEFAULT_MAX_TURNS = 18
 
 #: 助战列表向下滚一屏（手指上移）。x 取列表中部、y 从下往上，
 #: 起点避开发呆/按钮区，避免被当成点击。
 _SUPPORT_SWIPE = (640, 600, 640, 350)
+#: 兜底阶段如果滚到列表底部、OCR 一条都读不到，反向滑一屏回到有内容的区域。
+#: 2026-12-12 实机第二次跑每日任务：滚 12 屏到底后连续 3 轮读空，
+#: 兜底候选（客将）明明在列表里，却因为没有条目可点而整条任务失败。
+_SUPPORT_SWIPE_BACK = (640, 350, 640, 600)
+#: 最多反向滑几屏找兜底。列表总长有限，3 屏足够回到有好友条目的位置。
+_MAX_BACK_SCROLLS = 3
 #: 最多滚几屏。助战列表一屏约 2 条，10 屏≈20 条，够覆盖 30 个好友。
 _MAX_SCROLLS = 12
 _SCROLL_WAIT_S = 1.1
+#: 滑动后等列表停稳：FGO 的助战列表有惯性，扫完立刻点会点到上一屏的位置。
+#: 2026-12-12 实机：日志行 y=404，实际已滑到 453，点击落在玩家名上，
+#: 看着「回到了编队页」，其实助战没填进去。
+_SETTLE_ATTEMPTS = 4
+_SETTLE_INTERVAL_S = 0.45
 
 #: 职阶徽章的置信门槛：低于它就不拿徽章的职阶去否定「选对了」。
 #:
@@ -91,11 +104,38 @@ def _same_frame(a, b) -> bool:
     return _mean_abs_diff(a, b) < _SAME_FRAME_DIFF
 
 
-def _class_mismatch(entry, slot) -> bool:
+def _settle_frame(screencap, sleep, *, attempts: int = _SETTLE_ATTEMPTS):
+    """滑动后连续截图，直到画面不再变化（最多 attempts 次）。
+
+    返回最后一帧；截图失败返回 None。判据用整帧均值差，和滚动到底的判据同源。
+    """
+    prev = screencap()
+    if prev is None:
+        return None
+    for _ in range(max(1, attempts)):
+        sleep(_SETTLE_INTERVAL_S)
+        cur = screencap()
+        if cur is None:
+            return prev
+        try:
+            if _same_frame(prev, cur):
+                return cur
+        except Exception:  # noqa: BLE001 - 判稳失败就多等一轮
+            pass
+        prev = cur
+    return prev
+
+
+def _class_mismatch(entry, slot, cand=None) -> bool:
     """助战位的职阶与所选从者的职阶是否**明确**不符。
 
-    两边都得有值、且徽章识别置信度够高，才算「不符」。
+    ⚠ 指定了具体从者名/ID 时**不做职阶否决**：名字是强判据，而编队页
+    那枚小徽章会读错/沿用旧值。2026-12-12 实机选了「阿尔托莉雅·卡斯特」
+    （Caster），编队页徽章读成 Berserker(0.998)，旧逻辑因此反复重选到失败。
+    职阶否决只用于「只按职阶选」的候选。
     """
+    if cand is not None and (cand.servant or cand.servant_ids):
+        return False
     if not entry.class_name or not slot.class_name:
         return False
     if slot.class_score < _CLASS_CONFIDENCE:
@@ -108,6 +148,7 @@ class SelectSupportAction(CustomAction):
         import time  # noqa: PLC0415
 
         try:
+            context.clear_support_hint()
             screencap, click = context.controller_adapters(context_)
             library = context.get_templates()
             index = context.get_index()
@@ -127,6 +168,21 @@ class SelectSupportAction(CustomAction):
             )
 
             candidates = _parse_candidates(argv.custom_action_param)
+            # 用户设置的「指定从者」优先于 pipeline 里的默认候选；
+            # 找不到时仍沿用后面的职阶/客将/任意兜底。
+            try:
+                from agent.battle.support_config import (  # noqa: PLC0415
+                    SupportConfigStore,
+                    candidate_dicts,
+                )
+
+                preference = SupportConfigStore().load()
+                candidates = _merge_candidates(
+                    candidate_dicts(preference), candidates
+                )
+                log.info("助战偏好：%s", preference)
+            except Exception as exc:  # noqa: BLE001 - 配置坏不能阻断任务
+                log.warning("读取助战偏好失败，沿用 pipeline 候选：%s", exc)
             if not candidates:
                 log.warning("未提供候选条件，退回「任意一条」")
                 candidates = [SupportCandidate()]
@@ -150,6 +206,7 @@ class SelectSupportAction(CustomAction):
             fallback = strict[1:] + loose
             scrolled = 0
             exhausted = primary is None
+            back_scrolls = 0
             # 「滚到底」的主要判据：**本屏条目是否都见过**。
             # 不用帧差——实测在 custom action 里滚动后的帧差判据会误报
             # （第 2 屏就判到底，实际还有 10 屏），而条目重复是确定性的。
@@ -167,6 +224,17 @@ class SelectSupportAction(CustomAction):
                     servant_index=index,
                 )
                 if not entries:
+                    if exhausted and back_scrolls < _MAX_BACK_SCROLLS:
+                        log.info(
+                            "兜底阶段当前屏没有条目，反向滑回找候选（%d/%d）",
+                            back_scrolls + 1,
+                            _MAX_BACK_SCROLLS,
+                        )
+                        swipe(*_SUPPORT_SWIPE_BACK, 400)
+                        time.sleep(_SCROLL_WAIT_S)
+                        _settle_frame(screencap, time.sleep)
+                        back_scrolls += 1
+                        continue
                     log.info("助战列表为空或未识别到条目，重试 %d/%d", turn + 1, _DEFAULT_MAX_TURNS)
                     time.sleep(1.2)
                     continue
@@ -196,6 +264,9 @@ class SelectSupportAction(CustomAction):
                     before = frame
                     swipe(*_SUPPORT_SWIPE, 400)
                     time.sleep(_SCROLL_WAIT_S)
+                    # 等惯性停稳再让下一轮读行；否则行 y 是滑动中的旧值，
+                    # 点击会落在上一屏的玩家名上（2026-12-12 实机踩到）。
+                    _settle_frame(screencap, time.sleep)
                     after_scroll = screencap()
                     scrolled += 1
                     # 帧差只作为兜底：条目读不出来时（keys 为空）才用它
@@ -242,14 +313,23 @@ class SelectSupportAction(CustomAction):
                     log.warning("已回编队页，但认不出助战位标记，放弃（不盲点）")
                     return False
                 log.info("助战已填入：%s", slot.describe())
-                if _class_mismatch(entry, slot):
+                if _class_mismatch(entry, slot, cand):
+                    # 不再因为徽章不符而重选：2026-12-12 实机选 Castoria（Caster）
+                    # 后，slot 3 徽章仍显示 Berserker(0.998)，但卡面已经是 Castoria。
+                    # 这枚徽章会滞后一帧/沿用旧值，继续重试只会把已经填好的助战
+                    # 再点掉，最后卡在空列表。这里只记录，不否决。
                     log.warning(
-                        "助战位职阶=%s 与所选从者职阶=%s 不符，重试 %d/%d",
-                        slot.class_name, entry.class_name, turn + 1, _DEFAULT_MAX_TURNS,
+                        "助战位徽章=%s 与所选从者职阶=%s 不符（疑徽章滞后），按已填入继续",
+                        slot.class_name,
+                        entry.class_name,
                     )
-                    time.sleep(1.0)
-                    continue
                 log.info("助战选择完成，已回到队伍确认页")
+                try:
+                    context.set_support_hint(
+                        slot.slot_index + 1, entry.class_name, entry.servant_ids
+                    )
+                except Exception as exc:  # noqa: BLE001 - hint 只用于纠偏，不能影响主流程
+                    log.warning("记录助战格位提示失败：%s", exc)
                 return True
 
             log.warning("助战选择超过 %d 次未成功", _DEFAULT_MAX_TURNS)
@@ -257,6 +337,56 @@ class SelectSupportAction(CustomAction):
         except Exception:  # noqa: BLE001
             log.exception("助战选择失败")
             return False
+
+
+def _candidate_from_dict(item: dict) -> "SupportCandidate":
+    from agent.flow.support_select import SupportCandidate  # noqa: PLC0415
+
+    return SupportCandidate(
+        servant=str(item.get("servant", "") or ""),
+        treasure=str(item.get("treasure", "") or ""),
+        servant_ids=tuple(str(x) for x in (item.get("servant_ids") or ())),
+        treasure_ids=tuple(str(x) for x in (item.get("treasure_ids") or ())),
+        class_name=item.get("class_name") or None,
+        min_level=item.get("min_level"),
+        player=str(item.get("player", "") or ""),
+        source=str(item.get("source", "any") or "any"),
+        label=str(item.get("label", "") or ""),
+    )
+
+
+def _merge_candidates(preferred: list[dict], existing: list["SupportCandidate"]):
+    """把用户偏好插到最前，并去重（保持顺序）。"""
+    out: list["SupportCandidate"] = []
+    seen: set[tuple] = set()
+    for item in preferred:
+        cand = _candidate_from_dict(item)
+        key = (
+            cand.servant,
+            cand.treasure,
+            cand.player,
+            cand.class_name,
+            cand.source,
+            cand.min_level,
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(cand)
+    for cand in existing:
+        key = (
+            cand.servant,
+            cand.treasure,
+            cand.player,
+            cand.class_name,
+            cand.source,
+            cand.min_level,
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(cand)
+    return out
 
 
 def _parse_candidates(param: str) -> list[SupportCandidate]:
@@ -287,17 +417,5 @@ def _parse_candidates(param: str) -> list[SupportCandidate]:
     for item in raw:
         if not isinstance(item, dict):
             continue
-        out.append(
-            SupportCandidate(
-                servant=str(item.get("servant", "") or ""),
-                treasure=str(item.get("treasure", "") or ""),
-                servant_ids=tuple(str(x) for x in (item.get("servant_ids") or ())),
-                treasure_ids=tuple(str(x) for x in (item.get("treasure_ids") or ())),
-                class_name=item.get("class_name") or None,
-                min_level=item.get("min_level"),
-                player=str(item.get("player", "") or ""),
-                source=str(item.get("source", "any") or "any"),
-                label=str(item.get("label", "") or ""),
-            )
-        )
+        out.append(_candidate_from_dict(item))
     return out

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QFrame,
+    QFormLayout,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -48,8 +49,22 @@ from PySide6.QtWidgets import (
 
 from agent.data.servant_index import ServantIndex, build_index
 from agent.battle.skill_config import SkillConfigStore
+from agent.battle.support_config import (
+    CLASS_CHOICES,
+    SOURCE_CHOICES,
+    SOURCE_LABELS,
+    SupportConfig,
+    SupportConfigStore,
+)
 from agent.infra.logging import get_logger
 from agent.infra.paths import paths as get_paths
+from agent.infra.runtime_settings import (
+    FRIEND_REQUEST_APPLY,
+    FRIEND_REQUEST_CHOICES,
+    FRIEND_REQUEST_LABELS,
+    FRIEND_REQUEST_REJECT,
+    RuntimeSettingsStore,
+)
 from app.client import (
     AutomationRunner,
     DeviceSession,
@@ -62,7 +77,7 @@ log = get_logger("window")
 # 开发环境 chaldea 数据目录。正式版走 M4 数据管线切片（TODO）。
 _DEFAULT_CHALDEA = Path("G:/FGO_Auto/chaldea/userdata/game")
 
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.4.0"
 
 
 def _name_cn_path() -> Path:
@@ -1104,6 +1119,7 @@ class SettingsPage(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._runtime_store = RuntimeSettingsStore()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(28, 24, 28, 20)
         outer.setSpacing(12)
@@ -1115,6 +1131,7 @@ class SettingsPage(QWidget):
         tabs = QTabWidget()
         tabs.setObjectName("settingsTabs")
         tabs.addTab(self._general_tab(), "常规")
+        tabs.addTab(SupportConfigPage(self), "助战选择")
         tabs.addTab(SkillConfigPage(self), "战斗配置")
         outer.addWidget(tabs, 1)
 
@@ -1155,6 +1172,29 @@ class SettingsPage(QWidget):
         card_layout.addWidget(hint)
         layout.addWidget(card)
 
+        friend_card = Card()
+        friend_layout = QVBoxLayout(friend_card)
+        friend_layout.setContentsMargins(18, 16, 18, 16)
+        friend_layout.setSpacing(8)
+        friend_layout.addWidget(QLabel("战后好友申请"))
+        self.friend_request = QComboBox()
+        for value in FRIEND_REQUEST_CHOICES:
+            self.friend_request.addItem(FRIEND_REQUEST_LABELS[value], value)
+        current = self._runtime_store.load().friend_request
+        index = self.friend_request.findData(current)
+        if index >= 0:
+            self.friend_request.setCurrentIndex(index)
+        self.friend_request.currentIndexChanged.connect(self._on_friend_request)
+        friend_layout.addWidget(self.friend_request)
+        friend_hint = QLabel(
+            "战斗结束出现「是否向提供支援的玩家发送好友申请？」时自动处理。"
+            "默认拒绝，不会向陌生人发申请。"
+        )
+        friend_hint.setWordWrap(True)
+        friend_hint.setObjectName("muted")
+        friend_layout.addWidget(friend_hint)
+        layout.addWidget(friend_card)
+
         path_card = Card()
         path_layout = QVBoxLayout(path_card)
         path_layout.setContentsMargins(18, 16, 18, 16)
@@ -1189,6 +1229,11 @@ class SettingsPage(QWidget):
         layout.addStretch(1)
         return page
 
+    def _on_friend_request(self, index: int) -> None:
+        value = self.friend_request.itemData(index)
+        if value in (FRIEND_REQUEST_REJECT, FRIEND_REQUEST_APPLY):
+            self._runtime_store.set_friend_request(value)
+
     def _on_interval(self, value: int) -> None:
         if value == 16:
             text = "16 ms · 60 FPS"
@@ -1200,6 +1245,89 @@ class SettingsPage(QWidget):
             text = f"{value} ms · 约 {1000 / value:.0f} FPS"
         self.interval_value.setText(text)
         self.preview_interval_changed.emit(value)
+
+
+# ---------------------------------------------------------------------------
+# 助战选择页
+# ---------------------------------------------------------------------------
+
+
+class SupportConfigPage(QWidget):
+    """助战选择偏好：指定从者 / 好友名 / 职阶兜底 / 来源。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._store = SupportConfigStore()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+
+        title = QLabel("助战选择")
+        title.setStyleSheet("font-size:15px;font-weight:600;")
+        layout.addWidget(title)
+
+        hint = QLabel(
+            "指定从者名优先；好友名可进一步锁定「某个好友挂的那只」。"
+            "找不到指定从者时，按职阶 → 客将 → 任意一条兜底，不会卡住。"
+        )
+        hint.setWordWrap(True)
+        hint.setObjectName("muted")
+        layout.addWidget(hint)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+        self._servant = QLineEdit()
+        self._servant.setPlaceholderText("留空 = 不指定，按职阶兜底；例：阿尔托莉雅·卡斯特")
+        form.addRow("指定从者", self._servant)
+
+        self._player = QLineEdit()
+        self._player.setPlaceholderText("可选；例：伊兰迪斯")
+        form.addRow("好友名", self._player)
+
+        self._class = QComboBox()
+        for value, label in CLASS_CHOICES:
+            self._class.addItem(label, value)
+        form.addRow("职阶兜底", self._class)
+
+        self._source = QComboBox()
+        for value in SOURCE_CHOICES:
+            self._source.addItem(SOURCE_LABELS[value], value)
+        form.addRow("来源", self._source)
+        layout.addLayout(form)
+
+        self._status = QLabel("")
+        self._status.setObjectName("muted")
+        layout.addWidget(self._status)
+
+        save = QPushButton("保存助战设置")
+        save.clicked.connect(self._save)
+        layout.addWidget(save)
+        layout.addStretch(1)
+
+        self._load()
+
+    def _load(self) -> None:
+        cfg = self._store.load()
+        self._servant.setText(cfg.servant)
+        self._player.setText(cfg.player)
+        index = self._class.findData(cfg.class_name)
+        if index >= 0:
+            self._class.setCurrentIndex(index)
+        index = self._source.findData(cfg.source)
+        if index >= 0:
+            self._source.setCurrentIndex(index)
+
+    def _save(self) -> None:
+        cfg = SupportConfig(
+            servant=self._servant.text().strip(),
+            player=self._player.text().strip(),
+            class_name=str(self._class.currentData() or ""),
+            source=str(self._source.currentData() or "any"),
+        )
+        self._store.set(cfg)
+        target = cfg.servant or f"职阶 {cfg.class_name}"
+        self._status.setText(f"已保存：{target}（来源 {SOURCE_LABELS.get(cfg.source, cfg.source)}）")
+        QMessageBox.information(self, "已保存", "助战设置已保存，下次任务生效。")
 
 
 # ---------------------------------------------------------------------------

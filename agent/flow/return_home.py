@@ -47,6 +47,11 @@ from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
 from agent.battle.perception import BattlePhase
+from agent.infra.runtime_settings import (
+    DEFAULT_FRIEND_REQUEST,
+    FRIEND_REQUEST_APPLY,
+    FRIEND_REQUEST_REJECT,
+)
 from agent.vision.matcher import TemplateLibrary
 
 # ---- 模板与 ROI（全部实测，见模块 docstring）----
@@ -54,6 +59,19 @@ from agent.vision.matcher import TemplateLibrary
 #: 主界面锚点：左上角「通知」标签
 TPL_MAIN_UI = "main_ui.png"
 ROI_MAIN_UI = (40, 0, 140, 90)
+
+#: 战斗结束后「是否向提供支援的玩家发送好友申请？」提示。
+#: 旧收尾状态机没有这一屏，实机连点 12 次未识别后超时（2026-12-12）。
+TPL_FRIEND_REQUEST = "battle/friend_request_zh.png"
+ROI_FRIEND_REQUEST = (400, 150, 520, 120)
+#: 提示下方两个按钮的固定中心（1280×720）：左「结束」、右「申请好友」。
+FRIEND_REJECT_POINT = (320, 615)
+FRIEND_APPLY_POINT = (960, 615)
+
+#: 每日任务列表左上角的「关闭」（带菱形图标）。它既不是日文「戻る」也不是
+#: 中文「◀ 返回」；打完一关回到列表后，只认后两者会卡在这里（2026-12-12 实机）。
+TPL_DAILY_CLOSE = "chaldea_gate/daily_close_zh.png"
+ROI_DAILY_CLOSE = (0, 0, 220, 100)
 
 #: 左上角「戻る」按钮（FGO 中文版显示日文）。位置固定，非箭头形状。
 TPL_BACK = "back.png"
@@ -124,6 +142,7 @@ class ReturnHome:
         sleep: Callable[[float], None] | None = None,
         max_steps: int = 20,
         step_wait_s: float = 1.6,
+        friend_request: str = DEFAULT_FRIEND_REQUEST,
     ) -> None:
         self._screencap = screencap
         self._click = click
@@ -131,15 +150,35 @@ class ReturnHome:
         self._sleep = sleep or (lambda _s: None)
         self._max_steps = max_steps
         self._step_wait_s = step_wait_s
+        self._friend_request = (
+            friend_request if friend_request in (FRIEND_REQUEST_REJECT, FRIEND_REQUEST_APPLY)
+            else DEFAULT_FRIEND_REQUEST
+        )
 
     # ---- 判别 ----
 
     def _is_main_ui(self, frame) -> bool:
         return self._library.match(frame, TPL_MAIN_UI, roi=ROI_MAIN_UI).matched
 
+    def _friend_request_action(self, frame) -> tuple[str, tuple[int, int]] | None:
+        """战后好友申请提示：按设置返回「拒绝」或「申请」动作。"""
+        hit = self._library.match(frame, TPL_FRIEND_REQUEST, roi=ROI_FRIEND_REQUEST)
+        if not hit.matched:
+            return None
+        if self._friend_request == FRIEND_REQUEST_APPLY:
+            return "friend_apply", FRIEND_APPLY_POINT
+        return "friend_reject", FRIEND_REJECT_POINT
+
     def _back_button(self, frame) -> tuple[int, int] | None:
         """左上角「戻る」按钮的位置。命中才返回，否则 None。"""
         hit = self._library.match(frame, TPL_BACK, roi=ROI_BACK)
+        if not hit.matched:
+            return None
+        return hit.center
+
+    def _daily_close_button(self, frame) -> tuple[int, int] | None:
+        """每日任务列表左上角「关闭」的位置。命中才返回，否则 None。"""
+        hit = self._library.match(frame, TPL_DAILY_CLOSE, roi=ROI_DAILY_CLOSE)
         if not hit.matched:
             return None
         return hit.center
@@ -187,6 +226,11 @@ class ReturnHome:
         if self._is_main_ui(frame):
             return "done", None
 
+        # 战后好友申请提示：必须先点掉，否则后面的结算页永远不会出现
+        friend = self._friend_request_action(frame)
+        if friend is not None:
+            return friend
+
         # 结算前两段：标题还在，点画面中央推进
         if self._in_result_screen(frame):
             return "tap_center", TAP_CENTER
@@ -200,6 +244,11 @@ class ReturnHome:
         btn = self._next_button(frame)
         if btn is not None:
             return "next_btn", btn
+
+        # 每日任务列表：左上角「关闭」回迦勒底之门
+        daily_close = self._daily_close_button(frame)
+        if daily_close is not None:
+            return "daily_close", daily_close
 
         # 关卡列表等页面：点左上「戻る」逐层退出
         back = self._back_button(frame)
@@ -245,9 +294,23 @@ def build_return_home(
     click: Callable[[int, int], bool],
     library: TemplateLibrary,
     sleep: Callable[[float], None] | None = None,
+    friend_request: str | None = None,
 ) -> ReturnHome:
-    """构造收尾器。生产与工具共用同一套逻辑。"""
-    return ReturnHome(screencap, click, library, sleep=sleep)
+    """构造收尾器。生产与工具共用同一套逻辑。
+
+    ``friend_request`` 不传时读用户设置（``config/runtime.json``，默认拒绝）。
+    """
+    if friend_request is None:
+        from agent.infra.runtime_settings import RuntimeSettingsStore  # noqa: PLC0415
+
+        friend_request = RuntimeSettingsStore().load().friend_request
+    return ReturnHome(
+        screencap,
+        click,
+        library,
+        sleep=sleep,
+        friend_request=friend_request,
+    )
 
 
 __all__ = [

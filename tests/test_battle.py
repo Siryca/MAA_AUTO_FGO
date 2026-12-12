@@ -799,9 +799,9 @@ class TestReturnHome(unittest.TestCase):
         self.assertTrue(595 <= point[1] <= 680, f"y={point[1]}")
 
     def test_quest_list_clicks_back(self):
-        """关卡列表页：点左上「戻る」。"""
+        """每日任务列表页：左上角是「关闭」，不是「戻る」。"""
         action, point = self._decide("04_quest_list.png")
-        self.assertEqual(action, "back")
+        self.assertEqual(action, "daily_close")
         self.assertTrue(point[0] < 200 and point[1] < 100, f"应在左上角，实际 {point}")
 
     def test_repeat_confirm_clicks_close(self):
@@ -813,6 +813,13 @@ class TestReturnHome(unittest.TestCase):
         self.assertTrue(300 <= point[0] <= 550, f"x={point[0]}")
         self.assertTrue(520 <= point[1] <= 600, f"y={point[1]}")
 
+    def test_daily_list_clicks_close(self):
+        """每日任务列表：左上角「关闭」（不是戻る/返回）。"""
+        action, point = self._decide("08_daily_list.png")
+        self.assertEqual(action, "daily_close")
+        self.assertIsNotNone(point)
+        self.assertTrue(point[0] < 150 and point[1] < 100, f"应在左上角，实际 {point}")
+
     def test_repeat_confirm_not_confused_with_others(self):
         """「连续出击」按钮不在其它页面上出现（判别力 1.000 vs ≤0.706）。"""
         from agent.flow.return_home import TPL_REPEAT_BTN, ROI_REPEAT_BTN
@@ -820,6 +827,43 @@ class TestReturnHome(unittest.TestCase):
         for name in ("01_result_title.png", "03_loot.png", "04_quest_list.png", "05_home.png"):
             hit = self.lib.match(self._frame(name), TPL_REPEAT_BTN, roi=ROI_REPEAT_BTN)
             self.assertFalse(hit.matched, f"{name} 不该命中「连续出击」")
+
+    def test_friend_request_rejected_by_default(self):
+        """战后好友申请：默认点左边「结束」，不向陌生人发申请。"""
+        action, point = self._decide("07_friend_request.png")
+        self.assertEqual(action, "friend_reject")
+        self.assertEqual(point, (320, 615))
+
+    def test_friend_request_can_apply(self):
+        """设置成 apply 时点右边「申请好友」。"""
+        from agent.flow.return_home import ReturnHome
+        from agent.infra.runtime_settings import FRIEND_REQUEST_APPLY
+
+        rh = ReturnHome(
+            lambda: None,
+            lambda x, y: True,
+            self.lib,
+            friend_request=FRIEND_REQUEST_APPLY,
+        )
+        action, point = rh._decide(self._frame("07_friend_request.png"))
+        self.assertEqual(action, "friend_apply")
+        self.assertEqual(point, (960, 615))
+
+    def test_friend_request_template_not_confused_with_others(self):
+        """好友申请提示不在普通结算页/主界面出现。"""
+        from agent.flow.return_home import ROI_FRIEND_REQUEST, TPL_FRIEND_REQUEST
+
+        for name in ("01_result_title.png", "03_loot.png", "04_quest_list.png", "05_home.png"):
+            hit = self.lib.match(self._frame(name), TPL_FRIEND_REQUEST, roi=ROI_FRIEND_REQUEST)
+            self.assertFalse(hit.matched, f"{name} 不该命中好友申请提示")
+
+    def test_daily_close_template_not_confused_with_others(self):
+        """「关闭」模板只在每日任务列表命中，普通结算/主界面不应命中。"""
+        from agent.flow.return_home import ROI_DAILY_CLOSE, TPL_DAILY_CLOSE
+
+        for name in ("01_result_title.png", "03_loot.png", "06_repeat_confirm.png", "05_home.png"):
+            hit = self.lib.match(self._frame(name), TPL_DAILY_CLOSE, roi=ROI_DAILY_CLOSE)
+            self.assertFalse(hit.matched, f"{name} 不该命中每日任务「关闭」")
 
     def test_home_is_terminal(self):
         """主界面：判定为已完成，不再点击。"""

@@ -161,6 +161,41 @@ class TestSupportSlot(unittest.TestCase):
         )
         self.assertFalse(_class_mismatch(entry, same))
 
+    def test_explicit_servant_beats_badge(self):
+        """指定了从者名时，编队页徽章读错不能否决（2026-12-12 实机）。"""
+        from agent.custom.select_support import _class_mismatch
+        from agent.flow.support_select import SupportCandidate, SupportEntry
+        from agent.vision.support_slot import SupportSlot
+
+        entry = SupportEntry(row_y=285, class_name="Caster")
+        slot = SupportSlot(
+            slot_index=2,
+            mark_box=(500, 182, 106, 30),
+            class_name="Berserker",
+            class_score=0.998,
+        )
+        self.assertFalse(
+            _class_mismatch(
+                entry, slot, SupportCandidate(servant="阿尔托莉雅·卡斯特")
+            )
+        )
+
+    def test_support_hint_overrides_slot_class(self):
+        """助战格位提示用真实职阶纠正滞后徽章，避免同名版本选错 ID。"""
+        from agent.custom import context
+        from agent.custom.identify_formation import _classes_with_support_hint
+
+        context.clear_support_hint()
+        try:
+            context.set_support_hint(3, "Caster", ("504500",))
+            classes = [None, None, "Berserker", None, None, None]
+            self.assertEqual(
+                _classes_with_support_hint(classes)[2],
+                "Caster",
+            )
+        finally:
+            context.clear_support_hint()
+
 
 class TestSupportPipelineRoi(unittest.TestCase):
     """pipeline 的搜索 ROI 必须覆盖整行 6 格（不需要 cv2）。"""

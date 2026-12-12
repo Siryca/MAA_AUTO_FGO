@@ -28,6 +28,9 @@ _templates = None
 _index = None
 _skill_config = None
 _servant_map: dict[int, str] = {}
+#: 本场助战信息：slot → (职阶, 候选从者 ID)。编队页的助战位徽章会滞后/
+#: 读错（2026-12-12 选 Castoria 后徽章仍显示 Berserker），用它给编队识别做纠正。
+_support_hint: dict[int, tuple[str | None, tuple[str, ...]]] = {}
 
 
 def _chaldea_dir() -> Path:
@@ -101,6 +104,31 @@ def get_servant_map() -> dict[int, str]:
 def clear_servant_map() -> None:
     global _servant_map
     _servant_map = {}
+
+
+def set_support_hint(
+    slot: int,
+    class_name: str | None,
+    servant_ids: tuple[str, ...] = (),
+) -> None:
+    """记录刚选中的助战落在第几格、职阶与候选 ID。
+
+    编队页的助战位职阶徽章可能滞后或读错，识别从者时用这里的 hint
+    覆盖该格的职阶，避免同名多版本（如 Castoria Caster/Berserker）
+    按错误徽章选错 ID。
+    """
+    global _support_hint
+    _support_hint = dict(_support_hint)
+    _support_hint[int(slot)] = (class_name, tuple(str(x) for x in servant_ids))
+
+
+def get_support_hint() -> dict[int, tuple[str | None, tuple[str, ...]]]:
+    return dict(_support_hint)
+
+
+def clear_support_hint() -> None:
+    global _support_hint
+    _support_hint = {}
 
 
 def controller_adapters(context):

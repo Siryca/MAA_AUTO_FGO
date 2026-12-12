@@ -56,6 +56,32 @@ def _parse_slots(param) -> tuple[int, ...]:
     return tuple(sorted(set(slots))) or _DEFAULT_SLOTS
 
 
+def _classes_with_support_hint(classes: list[str | None]) -> list[str | None]:
+    """用 select_support 记录的格位/职阶覆盖编队页读到的职阶。
+
+    助战位徽章在选完后可能仍显示上一只的职阶（2026-12-12：选 Castoria 后
+    仍读成 Berserker(0.998)），会让同名多版本按错误职阶消歧。助战是刚选中的，
+    它的职阶比这枚小徽章可信。
+    """
+    out = list(classes)
+    try:
+        hints = context.get_support_hint()
+    except Exception:  # noqa: BLE001
+        return out
+    for slot_no, (class_name, _ids) in hints.items():
+        if class_name and 1 <= int(slot_no) <= len(out):
+            before = out[int(slot_no) - 1]
+            if before != class_name:
+                log.info(
+                    "slot%d 职阶用助战提示覆盖：%s → %s",
+                    int(slot_no),
+                    before or "?",
+                    class_name,
+                )
+            out[int(slot_no) - 1] = class_name
+    return out
+
+
 def _identify_by_name(context_, screencap, click, index, image_root, slots, sleep) -> tuple[dict, str]:
     """长按每格进详情页、OCR 右上角从者名（2026-11-14 打通）。
 
@@ -81,7 +107,7 @@ def _identify_by_name(context_, screencap, click, index, image_root, slots, slee
         load_servant_vocabulary(),
         slots,
         [s.box for s in slot_infos],
-        classes=[s.class_name for s in slot_infos],
+        classes=_classes_with_support_hint([s.class_name for s in slot_infos]),
         servant_index=index,
         click=click,
         sleep=sleep,

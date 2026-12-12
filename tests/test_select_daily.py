@@ -88,8 +88,8 @@ class TestSelectDailyQuest(unittest.TestCase):
         cls.lib = _lib()
         cls.frame = _frame()
 
-    def _nav(self, items, library=None, clicks=None):
-        from agent.flow.select_daily import SelectDailyQuest
+    def _nav(self, items, library=None, clicks=None, ap_items=None, refill=None):
+        from agent.flow.select_daily import ROI_AP, SelectDailyQuest
 
         clicks = clicks if clicks is not None else []
 
@@ -98,6 +98,8 @@ class TestSelectDailyQuest(unittest.TestCase):
             return True
 
         def ocr(frame, roi):
+            if roi == ROI_AP:
+                return list(ap_items or [])
             return list(items)
 
         return SelectDailyQuest(
@@ -105,6 +107,7 @@ class TestSelectDailyQuest(unittest.TestCase):
             click,
             library or self.lib,
             ocr,
+            refill=refill,
         ), clicks
 
     def test_skips_completed_mid_and_clicks_beginner(self):
@@ -141,6 +144,93 @@ class TestSelectDailyQuest(unittest.TestCase):
         result = nav.run()
         self.assertTrue(result.ok)
         self.assertEqual(clicks[0][1], 175, "应点真实行 y=175，而不是顶部横幅")
+
+    def test_ap_is_read_and_low_cost_row_chosen(self):
+        """AP 只够初级时，不选已完成的中级/上级，也不选更贵的超级。"""
+        nav, clicks = self._nav(
+            OCR_ITEMS,
+            ap_items=[("35/140", (236, 661, 74, 20))],
+        )
+        result = nav.run()
+        self.assertTrue(result.ok, result.reason)
+        self.assertEqual(result.difficulty, "初级")
+        self.assertEqual(result.ap, 35)
+        self.assertEqual(len(clicks), 1)
+
+
+class _CompletedBeginnerLibrary:
+    """只把初级行标成完成，超级行保持可打。
+
+    初级行 box y=100 → 丝带搜索带 y≈192；超级行 y=500 → 丝带 y≈592。
+    用 400 分界，避开写死单行偏移。
+    """
+
+    def __contains__(self, name: str) -> bool:
+        return True
+
+    def match(self, frame, name, roi=None):
+        return _Hit(bool(roi and roi[1] < 400))
+
+
+class TestSelectDailyWithApRefill(unittest.TestCase):
+    def test_unaffordable_only_row_refills_then_clicks(self):
+        from agent.flow.select_daily import ROI_AP, SelectDailyQuest
+
+        calls = []
+        clicks = []
+        items = [
+            ("每日替换 搜集种火<剑·骑篇>初级", (780, 100, 295, 17)),
+            ("每日替换 搜集种火<剑·骑篇>超级", (780, 500, 295, 17)),
+        ]
+
+        def ocr(frame, roi):
+            if roi == ROI_AP:
+                return [("35/140", (236, 661, 74, 20))]
+            return items
+
+        nav = SelectDailyQuest(
+            lambda: _frame(),
+            lambda x, y: clicks.append((x, y)) or True,
+            _CompletedBeginnerLibrary(),
+            ocr,
+            refill=lambda required: calls.append(required) or True,
+        )
+        result = nav.run()
+        self.assertTrue(result.ok, result.reason)
+        self.assertEqual(calls, [40], "超级需要 40 AP，应请求补 40")
+        self.assertEqual(result.difficulty, "超级")
+        self.assertEqual(clicks[0][1], 542)
+
+    def test_refill_failure_does_not_click(self):
+        from agent.flow.select_daily import ROI_AP, SelectDailyQuest
+
+        clicks = []
+        items = [("每日替换 搜集种火<剑·骑篇>超级", (780, 500, 295, 17))]
+
+        def ocr(frame, roi):
+            if roi == ROI_AP:
+                return [("35/140", (236, 661, 74, 20))]
+            return items
+
+        nav = SelectDailyQuest(
+            lambda: _frame(),
+            lambda x, y: clicks.append((x, y)) or True,
+            _CompletedBeginnerLibrary(),
+            ocr,
+            refill=lambda required: False,
+        )
+        result = nav.run()
+        self.assertFalse(result.ok)
+        self.assertIn("补体力失败", result.reason)
+        self.assertEqual(clicks, [])
+
+    def test_parse_ap_variants(self):
+        from agent.flow.select_daily import parse_ap
+
+        self.assertEqual(parse_ap([("35/140", (0, 0, 10, 10))]), 35)
+        self.assertEqual(parse_ap([("行动力35/140", (0, 0, 10, 10))]), 35)
+        self.assertIsNone(parse_ap([("AP10", (0, 0, 10, 10))]))
+        self.assertIsNone(parse_ap([("140/35", (0, 0, 10, 10))]))
 
 
 class TestPipelineWiring(unittest.TestCase):
