@@ -14,7 +14,16 @@
 
 from PyInstaller.utils.hooks import collect_all
 
-hiddenimports = ["cv2", "numpy"]
+hiddenimports = [
+    "cv2",
+    "numpy",
+    # 桌面客户端是运行时延迟导入的，显式列出避免 modulegraph 漏掉。
+    "app.client",
+    "app.window",
+    "PySide6.QtCore",
+    "PySide6.QtGui",
+    "PySide6.QtWidgets",
+]
 datas = []
 binaries = []
 
@@ -40,8 +49,21 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
-        # 本机没装，显式排除以防将来被间接引入
-        "PySide6", "PyQt5", "PyQt6", "tkinter",
+        # 不用的 Qt 模块，避免 PySide6 hook 把 WebEngine/Quick 一起收进来。
+        "PySide6.QtWebEngineCore",
+        "PySide6.QtWebEngineWidgets",
+        "PySide6.QtWebEngineQuick",
+        "PySide6.QtQml",
+        "PySide6.QtQuick",
+        "PySide6.QtQuickWidgets",
+        "PySide6.Qt3DCore",
+        "PySide6.QtCharts",
+        "PySide6.QtDataVisualization",
+        "PySide6.QtMultimedia",
+        "PySide6.QtMultimediaWidgets",
+        "PySide6.QtPdf",
+        "PySide6.QtPdfWidgets",
+        "PyQt5", "PyQt6", "tkinter",
         # 用不到的重型包
         "matplotlib", "pandas", "scipy", "pytest", "PIL",
         "setuptools", "pip", "wheel",
@@ -62,7 +84,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=True,
+    console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

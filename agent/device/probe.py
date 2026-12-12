@@ -80,6 +80,17 @@ class DeviceInfo:
 
 
 def _run(args: list[str], timeout: float = 10.0) -> subprocess.CompletedProcess[str]:
+    # 不要把本进程的 Qt 环境泄漏给模拟器管理器：MuMuManager 自己也是 Qt 应用，
+    # 如果继承了 QT_QPA_PLATFORM=offscreen 会弹「no Qt platform plugin」错误框，
+    # 探测就永远等不到结果。ADB 不受影响。
+    env = os.environ.copy()
+    for key in (
+        "QT_QPA_PLATFORM",
+        "QT_QPA_PLATFORM_PLUGIN_PATH",
+        "QT_PLUGIN_PATH",
+        "QML2_IMPORT_PATH",
+    ):
+        env.pop(key, None)
     return subprocess.run(
         args,
         capture_output=True,
@@ -89,6 +100,7 @@ def _run(args: list[str], timeout: float = 10.0) -> subprocess.CompletedProcess[
         timeout=timeout,
         creationflags=_NO_WINDOW,
         check=False,
+        env=env,
     )
 
 

@@ -1,8 +1,8 @@
 # MAA_AUTO_FGO
 
-基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 的 FGO 自动助手（实验性）。当前已打通一条完整闭环：主界面 → 迦勒底之门 → 每日任务 → 自动选可打难度 → 助战 → 编队识别 → 3T 战斗 → 结算 → 回主界面。主线章节推进、清日常、GUI、资源热更尚未完成。
+基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 的 FGO 自动助手（实验性）。当前已打通一条完整闭环：主界面 → 迦勒底之门 → 每日任务 → 自动选可打难度 → 助战 → 编队识别 → 3T 战斗 → 结算 → 回主界面。桌面客户端（PySide6）已可用，主线章节推进、资源热更尚未完成。
 
-> 当前状态：**M2 战斗闭环（实验性）**，3T 实测 3 回合通关；M2 验收语料仍未达标（verified 11/40、battle 5/25）。任务入口只保留「回主界面」和「刷每日任务（自动选可打难度）」，不再把未实现的能力挂到界面上。2026-12-12 实机链路已能进迦勒底之门、进每日任务列表并自动跳过已完成的难度；当前账号卡在「从者数 1001/1000 超上限」，腾出 1 个从者位后才能继续出击。
+> 当前状态：**M2 战斗闭环 + 桌面客户端（实验性）**，3T 实测 3 回合通关；M2 验收语料仍未达标（verified 11/40、battle 5/25）。任务入口只保留「回主界面」和「刷每日任务（自动选可打难度）」，不再把未实现的能力挂到界面上。2026-12-12 实机链路已能进迦勒底之门、进每日任务列表并自动跳过已完成的难度；当前账号卡在「从者数 1001/1000 超上限」，腾出 1 个从者位后才能继续出击。
 
 ---
 
@@ -16,7 +16,7 @@
 | M2.5 资源热更 | ⬜ | 未开始 |
 | M3 主线推进 | 🔴 | 当前只有「每日任务」刷本链路，没有章节 NEXT / 剧情 / 关卡计数 / 灵脉石 |
 | M4 数据管线 | 🟡 | 直接读 chaldea 数据，路径硬编码；无切片 / 增量 / 热更 |
-| M5 GUI 与发布 | 🔴 | 只有技能配置单页；PI v2 自定义动作未桥接外部客户端 |
+| M5 GUI 与发布 | ✅ | 桌面客户端已完成：连接设备 / 选择任务 / 运行 / 停止 / 实时画面 / 节点日志 / 战斗配置；PySide6 窗口化 exe 已打包并通过冻结态自检与实机启动验证 |
 | M6 稳定性与多服 | ⬜ | 未开始 |
 
 M0 历史验收明细（2026-11-08）：
@@ -29,10 +29,10 @@ M0 历史验收明细（2026-11-08）：
 | M0-5 schema | ✅ | battle_plan.schema.json |
 | M0-6 设备连接 | ✅ | MuMu 12 实例 2，127.0.0.1:16448（探测会跳过 ADB 未就绪的实例，实例号随启动顺序变化） |
 | M0-7 实时画面 | ✅ | 1280×720 横屏 16:9，**单帧 10 ms**（EmulatorExtras 已启用） |
-| M0-9 headless 无 Qt | ✅ | `sys.modules` 无 PySide6 |
-| M0-10 infra 零框架 | ✅ | 全量 unittest 379 条（无 cv2 时自动跳过 5 条） |
+| M0-9 headless 无 Qt | ✅ | 源码态 `sys.modules` 无 PySide6；冻结态 GUI 构建由 PyInstaller 的 PySide6 runtime hook 预加载 Qt，自检按“冻结态 GUI 构建”放行 |
+| M0-10 infra 零框架 | ✅ | 全量 unittest 388 条（无 cv2 时自动跳过 5 条） |
 | M0-8 回主界面 | ✅ | 真机往返验证：主界面 → 迦勒底之门 → 每日任务 → 主界面，4 步全 PASS；已在主界面时 0 点击；2026-12-12 补章节地图「管理室」与终章地球地图「管理室」两个变体 |
-| M0-1 打包产物 | ✅ | PyInstaller 6.22.3 onedir；2026-12-12 已用当前代码重打，`--headless --selftest` 退出码 0 |
+| M0-1 打包产物 | ✅ | PyInstaller 6.22.3 onedir；2026-12-12 用 PySide6 客户端重打，`console=False`、583.8 MB，冻结态 `--headless --selftest` 退出码 0 |
 
 ### 2026-12-12 审查修复
 
@@ -56,6 +56,17 @@ M0 历史验收明细（2026-11-08）：
 - **实机**：`run.py --headless --task 主线调度` 日志确认 `初级 y=132 可打 / 中级 y=320 已完成 / 上级 y=509 已完成`，随后 `已选难度 初级 @ (928,177)`。选择器本身通过。
 - **回主界面补强**：终章入口地图用 `back_zh.png`（0.9999，`back.png` 0.454）；退回 Ordeal Call 地球地图后，`btn_myroom_zh.png` 只有 0.8976，低于 0.92。新增第二个变体 `btn_myroom_oc_zh.png`（地球地图 1.0000，Traum 地图 0.8976）和 `回主界面-管理室-终章` 分支，两个地图各命中一个变体，不靠降阈值迁就背景。
 
+### 2026-12-12 桌面客户端
+
+- **完整四页客户端**：`app/window.py` 重写为侧边栏四页——连接设备、任务、运行、设置（内置原「战斗配置」）。连接页自动探测并显示 ADB 地址/模拟器/路径/分辨率/单帧耗时；任务页读 `interface.json`，设备未连接时禁用开始；运行页显示实时画面、当前节点、完成节点数、耗时、最近事件、可滚动日志和停止按钮。
+- **线程模型**：设备探测/连接、任务执行、预览截图各用一个 `QThread`。`AutomationRunner` 在任务线程内创建 `Resource`/`Tasker`，Qt 主线程只收信号；预览与任务共用同一 controller，实测 400 ms 间隔下任务运行期间仍持续出帧（14 帧/3.5s），无冲突。
+- **节点事件**：`TaskerEventSink` 订阅任务级事件，`ContextEventSink` 订阅 `Node.PipelineNode.*`；GUI 只展示节点开始/成功/失败、识别未命中和任务完成，不刷屏逐识别日志。
+- **停止语义**：停止按钮调用 `Tasker.post_stop()`，不阻塞 UI；MaaFW 在停止后补发的最后几个节点事件会被 `TaskWorker._emit_node` 安全丢弃，避免 `Signal source has been deleted`。
+- **探测环境隔离**：`agent/device/probe.py::_run()` 启动 MuMuManager 前清掉 `QT_QPA_PLATFORM` / `QT_PLUGIN_PATH` 等变量，避免客户端自己的 Qt 环境让 MuMuManager 弹「no Qt platform plugin」错误框。
+- **高 DPI 自适应**：初始窗口按 `QApplication.primaryScreen().availableGeometry()` 收缩并居中，150% 缩放的 1080p 屏幕（逻辑 1280×720）不会再顶出屏幕底部。
+- **打包发布**：`MAA_AUTO_FGO.spec` 保留 PySide6 的 Core/Gui/Widgets，排除 WebEngine/Quick/PDF/Multimedia 等未用模块；`console=False`，双击无黑色控制台。`dist/MAA_AUTO_FGO/MAA_AUTO_FGO.exe` 为 583.8 MB。
+- **测试**：新增 `tests/test_client.py` 9 条（interface 解析、资源包顺序、节点事件格式化）；全量 388 条通过 / 5 条跳过。
+
 ### 已知阻塞（2026-12-12 实机）
 
 - **账号状态：从者数 1001/1000 超上限。** 选择器点「初级」后游戏弹出「从者数已超上限，请至少留1个以上从者空位，否则无法执行任务出击」。这是账号数据，不是代码：需要先在游戏里腾出至少 1 个从者位（变还/放进灵基保管室），出击才能继续到助战 → 编队 → 战斗。当前链路会在这个弹窗上等 20s，然后 `日常-选择可用难度` 的 next 识别失败。
@@ -70,7 +81,7 @@ python tools/build_exe.py --with-device    # 额外验证设备与截图
 python tools/build_exe.py --trim-servant-art  # 裁掉从者素材（失去编队身份识别）
 ```
 
-产物在 `dist/MAA_AUTO_FGO/`，约 480 MB（含从者卡面/立绘 156 MB，编队身份识别必需）。
+产物在 `dist/MAA_AUTO_FGO/`，约 584 MB（含从者卡面/立绘 156 MB，编队身份识别必需；PySide6 6.12.1 运行时另占约 100 MB）。默认构建 `console=False` 的窗口化 exe，GUI 与 `--headless` 子命令共用同一入口。
 
 三个只在打包产物上才会暴露的坑，已修在构建脚本里：
 
@@ -91,6 +102,17 @@ G:\FGO_Auto\MaaFGO\python\python.exe tools\validate_templates.py
 
 10 个已验证锚点：主界面「通知」、迦勒底之门入口、每日任务横幅、编队「开始任务」、菜单、返回、战斗「攻击」、出卡「返回」、迦勒底之门标题、每日任务标题。
 
+### 桌面客户端
+
+`python run.py` 启动 PySide6 客户端（未安装 PySide6 时仍回退浏览器预览）：
+
+- **连接设备**：自动探测 MuMu / 雷电 / ADB，跳过 ADB 未就绪实例；连接后显示分辨率与单帧耗时。
+- **任务**：任务列表来自 `interface.json`，显示入口、分组和说明；设备未连接时开始按钮禁用。
+- **运行**：实时画面（独立截图线程，任务运行时继续刷新）、当前节点、完成节点数、耗时、最近事件与可滚动日志；支持停止任务。
+- **设置**：预览刷新间隔、日志/数据目录、从者技能释放顺序。
+
+任务执行复用 `app/client.py` 的 `AutomationRunner`：资源按 base → 区服加载，注册 `agent/custom` 全部动作，`Tasker` 在工作线程中创建；`TaskerEventSink` + `ContextEventSink` 把节点事件转成 Qt 信号。停止按钮调用 `Tasker.post_stop()`，不会阻塞界面。
+
 ### 运行
 
 ```bash
@@ -104,7 +126,7 @@ python run.py --headless
 python run.py --headless --task 回主界面
 python run.py --headless --task 主线调度   # 界面上的「刷每日任务（自动选可打难度）」
 
-# 预览（无 PySide6 时走浏览器）
+# 桌面客户端（PySide6；未安装时回退浏览器预览）
 python run.py
 
 # 静态校验（含绿幕掩码、选项覆盖目标守卫）
@@ -119,14 +141,14 @@ G:/FGO_Auto/MaaFGO/python/python.exe tools/replay_corpus.py
 # 实测「截图+识别」循环速度
 G:/FGO_Auto/MaaFGO/python/python.exe tools/bench_recognition.py
 
-# 测试
-python -m unittest discover -s tests
+# 测试（嵌入式 Python 的 sys.path 不含 cwd，必须带 -t .）
+python -m unittest discover -s tests -t .
 ```
 
 ### 已知环境差异
 
 - **EmulatorExtras 需要显式配置**：MaaFramework 不会自动探测 MuMu 路径，必须在 `AdbController` 的 `config` 里给 `extras.mumu.enable / path / index`。缺这项时上层会回退到普通 ADB，功能正常但截图慢 30 倍以上（实测 328 ms vs 10 ms）。已在 `agent/device/controller.py::build_extras_config` 处理。
-- **PySide6 未安装**：`run.py` 会退回浏览器预览（`app/preview.py`，标准库 HTTP 服务）。PySide6 就绪后 `run_gui()` 自动切换到正式窗口。
+- **PySide6 与 Qt 环境**：当前嵌入式 Python 已安装 PySide6 6.12.1，`run.py` 默认启动完整客户端；未安装时退回浏览器预览。探测模拟器时会清掉 `QT_QPA_PLATFORM` 等 Qt 环境变量，避免 MuMuManager 继承 offscreen 配置后弹「no Qt platform plugin」。
 
 ---
 
@@ -196,7 +218,7 @@ python -m unittest discover -s tests
 ```
 MAA_AUTO_FGO/
 ├── interface.json      ProjectInterface V2 入口（当前 2 个任务，只暴露已验证链路）
-├── app/                L5 Shell：PySide6 主窗口
+├── app/                L5 Shell：PySide6 桌面客户端（client.py + window.py）
 ├── agent/              L2 业务：Custom Action、战斗引擎、数据访问
 ├── assets/             L3/L4：pipeline、任务、选项、模板图
 ├── data/               runtime：索引与 data pack
@@ -211,7 +233,7 @@ MAA_AUTO_FGO/
 
 ## 技术栈
 
-`MaaFramework`（控制 + 识别）· `Python 3.12`（业务）· `PySide6`（GUI，未完成）· `PyInstaller`（打包）· `chaldea-data`（知识库数据源）
+`MaaFramework`（控制 + 识别）· `Python 3.12`（业务）· `PySide6`（桌面客户端）· `PyInstaller`（打包）· `chaldea-data`（知识库数据源）
 
 ---
 

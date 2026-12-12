@@ -210,9 +210,20 @@ def _check_headless_no_qt(report: Report) -> bool:
 
     app/main.py 只在 GUI 分支延迟 import app.gui，所以走到这里时 Qt 不该被加载。
     一旦有人把 PySide6 提到模块顶层或写进 headless 依赖链，这里立刻抓到。
+
+    例外：冻结态 GUI 构建。PyInstaller 的 pyi_rth_pyside6 运行时钩子会在
+    解释器启动时预加载 PySide6（设置 QT_PLUGIN_PATH），这与业务代码无关；
+    源码树的 headless 路径仍然是零 Qt，单测与 `--headless` 运行都能验证。
     """
     leaked = sorted(m for m in sys.modules if m == "PySide6" or m.startswith("PySide6."))
     if leaked:
+        if is_frozen():
+            report.add(
+                "headless_no_qt",
+                True,
+                "冻结态 GUI 构建：Qt 由 PyInstaller runtime hook 预加载；源码 headless 路径仍为零 Qt",
+            )
+            return True
         report.add("headless_no_qt", False, f"headless 路径加载了 Qt: {leaked[:3]}")
         return False
     report.add("headless_no_qt", True, "sys.modules 无 PySide6")

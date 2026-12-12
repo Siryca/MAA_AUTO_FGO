@@ -6,6 +6,7 @@ headless 下不得加载 PySide6（M0-9 验收项），所以 app.gui 只在真�
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -22,7 +23,15 @@ def _ensure_utf8_console() -> None:
 
     Windows 默认代码页是 936（GBK），而我们所有输出都是中文。不处理的话，
     打包后的 exe 在管道/日志里会输出乱码，排查问题时连报错都读不出来。
+
+    窗口化 exe（PyInstaller console=False）没有 stdout/stderr，先补一个
+    devnull 流，避免 headless/selftest 分支里的 print 触发异常。
     """
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+
     if sys.platform == "win32":
         try:
             import ctypes  # noqa: PLC0415

@@ -1,20 +1,30 @@
-"""PySide6 主窗口：连接页 / 任务页 / 运行页 / 战斗配置页。
+"""PySide6 桌面客户端：连接设备 → 选择任务 → 运行 / 停止 / 看画面与日志。
 
-战斗配置页（用户需求）是当前唯一完整实现的页：配置单一从者的技能使用顺序，
-不填则默认第 1 回合全开（1→2→3）。其余页在 M5 逐步补。
-
-本模块只在 PySide6 就绪时被 app/gui.run_gui() 导入，headless 不加载。
+设计约束：
+- MaaFW 的 Resource/Tasker 只在工作线程里创建和运行，Qt 主线程只收信号；
+- 设备探测/连接也在工作线程，避免 ADB 超时把窗口卡死；
+- 预览是独立的截图线程，任务运行时仍能刷新，但截图失败只降级不弹窗；
+- 不把 PySide6 依赖带进 headless 路径（本模块只由 app/gui.py 延迟导入）。
 """
 
 from __future__ import annotations
 
+import logging
+import os
+import subprocess
 import sys
+import time
 from pathlib import Path
+from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QFont, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QComboBox,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -22,23 +32,39 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSlider,
     QSplitter,
+    QStackedWidget,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from agent.data.servant_index import ServantIndex, build_index
 from agent.battle.skill_config import SkillConfigStore
+from agent.infra.logging import get_logger
+from agent.infra.paths import paths as get_paths
+from app.client import (
+    AutomationRunner,
+    DeviceSession,
+    TaskSpec,
+    load_tasks,
+)
+
+log = get_logger("window")
 
 # 开发环境 chaldea 数据目录。正式版走 M4 数据管线切片（TODO）。
 _DEFAULT_CHALDEA = Path("G:/FGO_Auto/chaldea/userdata/game")
 
+APP_VERSION = "0.2.0"
+
 
 def _name_cn_path() -> Path:
-    from agent.infra.paths import paths  # noqa: PLC0415
-
-    return paths().resource / "base" / "servant_names_cn.json"
+    return get_paths().resource / "base" / "servant_names_cn.json"
 
 
 def _build_index() -> ServantIndex | None:
@@ -51,6 +77,839 @@ def _build_index() -> ServantIndex | None:
         return None
 
 
+def _open_path(path: Path) -> None:
+    """在资源管理器里打开目录/文件；失败只记日志。"""
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(path))  # type: ignore[attr-defined]  # noqa: S606
+        else:
+            subprocess.Popen(["xdg-open", str(path)])  # noqa: S603,S607
+    except Exception:  # noqa: BLE001
+        log.exception("打开路径失败: %s", path)
+
+
+# ---------------------------------------------------------------------------
+# 与 MaaFW 交互的工作线程
+# ---------------------------------------------------------------------------
+
+
+class DeviceWorker(QThread):
+    """探测 / 连接设备。结果通过信号回主线程。"""
+
+    done = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, session: DeviceSession, mode: str, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._session = session
+        self._mode = mode
+
+    def run(self) -> None:
+        try:
+            if self._mode == "probe":
+                info = self._session.probe()
+                self.done.emit(info)
+                return
+
+            info = self._session.connect()
+            size = self._session.device.image_size() if self._session.device else (0, 0)
+            ms = self._session.device.benchmark_screencap(rounds=3) if self._session.device else 0.0
+            self.done.emit({"info": info, "size": size, "ms": ms})
+        except Exception as exc:  # noqa: BLE001
+            log.exception("设备操作失败")
+            self.failed.emit(str(exc))
+
+
+class PreviewWorker(QThread):
+    """独立截图线程：主线程只负责把 QImage 画出来。"""
+
+    frame = Signal(object)
+    error = Signal(str)
+
+    def __init__(self, session: DeviceSession, interval_ms: int = 500, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._session = session
+        self._interval = max(120, interval_ms)
+        self._stop = False
+
+    def set_interval(self, interval_ms: int) -> None:
+        self._interval = max(120, interval_ms)
+
+    def stop(self) -> None:
+        self._stop = True
+
+    def run(self) -> None:
+        errors = 0
+        while not self._stop:
+            started = time.perf_counter()
+            try:
+                if not self._session.connected:
+                    self.msleep(self._interval)
+                    continue
+                image = self._session.screencap()
+                self.frame.emit(image)
+                errors = 0
+            except Exception as exc:  # noqa: BLE001
+                errors += 1
+                if errors == 1:
+                    log.warning("预览截图失败: %s", exc)
+                    self.error.emit(str(exc))
+                self.msleep(min(2000, 300 * errors))
+                continue
+            elapsed = (time.perf_counter() - started) * 1000
+            self.msleep(max(60, int(self._interval - elapsed)))
+
+
+class TaskWorker(QThread):
+    """在后台跑一个 pipeline 任务；stop() 可从主线程调用。"""
+
+    node = Signal(str)
+    finished_ok = Signal(bool, str)
+
+    def __init__(
+        self,
+        device: Any,
+        entry: str,
+        region: str,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._device = device
+        self._entry = entry
+        self._region = region
+        self._runner: AutomationRunner | None = None
+        self._stop_requested = False
+
+    def stop(self) -> None:
+        self._stop_requested = True
+        if self._runner is not None:
+            self._runner.stop()
+
+    def _emit_node(self, line: str) -> None:
+        # MaaFW 的 stop 回调可能在 QThread 已经结束、对象被 deleteLater 之后
+        # 才把最后几个节点事件送上来；此时信号源已删除，直接丢弃即可。
+        try:
+            self.node.emit(line)
+        except RuntimeError:
+            pass
+
+    def run(self) -> None:
+        try:
+            runner = AutomationRunner(
+                self._device,
+                region=self._region,
+                on_node=self._emit_node,
+            )
+            self._runner = runner
+            if self._stop_requested:
+                self.finished_ok.emit(False, "已停止")
+                return
+            ok, message = runner.run(self._entry)
+            self.finished_ok.emit(ok, message)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("任务线程异常")
+            self.finished_ok.emit(False, f"线程异常：{exc}")
+
+
+# ---------------------------------------------------------------------------
+# 日志桥
+# ---------------------------------------------------------------------------
+
+
+class LogBridge(QObject):
+    message = Signal(str)
+
+
+class QtLogHandler(logging.Handler):
+    """把 maafgo logger 的记录发到 Qt 信号。"""
+
+    def __init__(self, bridge: LogBridge) -> None:
+        super().__init__()
+        self._bridge = bridge
+        self.setFormatter(logging.Formatter("%(asctime)s  %(message)s", "%H:%M:%S"))
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self._bridge.message.emit(self.format(record))
+        except Exception:  # noqa: BLE001
+            self.handleError(record)
+
+
+# ---------------------------------------------------------------------------
+# 通用小部件
+# ---------------------------------------------------------------------------
+
+
+class Card(QFrame):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("card")
+        self.setFrameShape(QFrame.Shape.NoFrame)
+
+
+class StatusPill(QLabel):
+    def __init__(self, text: str = "未连接", parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.setObjectName("statusPill")
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setFixedHeight(26)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.set_state("idle", text)
+
+    def set_state(self, state: str, text: str) -> None:
+        self.setProperty("state", state)
+        self.setText(text)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+
+class PreviewView(QLabel):
+    """保持 16:9、居中缩放的黑底画面。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("preview")
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setMinimumSize(480, 270)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setText("连接设备后显示实时画面")
+        self._pixmap: QPixmap | None = None
+
+    def set_frame(self, image: Any) -> None:
+        try:
+            height, width, channels = image.shape
+            fmt = QImage.Format.Format_BGR888 if channels == 3 else QImage.Format.Format_Grayscale8
+            qimage = QImage(image.data, width, height, channels * width, fmt).copy()
+            self._pixmap = QPixmap.fromImage(qimage)
+            self._apply()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("预览帧转换失败: %s", exc)
+
+    def clear_frame(self) -> None:
+        self._pixmap = None
+        self.setText("连接设备后显示实时画面")
+        self.setPixmap(QPixmap())
+
+    def _apply(self) -> None:
+        if self._pixmap is None or self._pixmap.isNull():
+            return
+        size = self.size() - QSize(16, 16)
+        if size.width() <= 0 or size.height() <= 0:
+            return
+        self.setPixmap(
+            self._pixmap.scaled(
+                size,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._apply()
+
+
+# ---------------------------------------------------------------------------
+# 连接页
+# ---------------------------------------------------------------------------
+
+
+class ConnectionPage(QWidget):
+    connect_requested = Signal()
+    disconnect_requested = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._session: DeviceSession | None = None
+        self._worker: DeviceWorker | None = None
+        self._connected = False
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(28, 24, 28, 24)
+        outer.setSpacing(16)
+
+        title = QLabel("连接设备")
+        title.setObjectName("pageTitle")
+        subtitle = QLabel("自动探测 MuMu / 雷电 / ADB 设备，连接后即可选择任务。")
+        subtitle.setObjectName("muted")
+        outer.addWidget(title)
+        outer.addWidget(subtitle)
+
+        card = Card()
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(22, 20, 22, 20)
+        card_layout.setSpacing(14)
+
+        head = QHBoxLayout()
+        head.addWidget(QLabel("当前设备"))
+        head.addStretch(1)
+        self.pill = StatusPill("未探测")
+        head.addWidget(self.pill)
+        card_layout.addLayout(head)
+
+        self.device_name = QLabel("尚未探测设备")
+        self.device_name.setObjectName("deviceName")
+        card_layout.addWidget(self.device_name)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(8)
+        self._detail_labels: dict[str, QLabel] = {}
+        for row, (key, label) in enumerate(
+            (
+                ("address", "ADB 地址"),
+                ("emulator", "模拟器"),
+                ("adb", "ADB 路径"),
+                ("resolution", "画面尺寸"),
+                ("speed", "单帧耗时"),
+            )
+        ):
+            name = QLabel(label)
+            name.setObjectName("muted")
+            value = QLabel("—")
+            value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            grid.addWidget(name, row, 0)
+            grid.addWidget(value, row, 1)
+            self._detail_labels[key] = value
+        grid.setColumnStretch(1, 1)
+        card_layout.addLayout(grid)
+
+        buttons = QHBoxLayout()
+        self.refresh_btn = QPushButton("刷新设备")
+        self.refresh_btn.clicked.connect(self.refresh)
+        self.connect_btn = QPushButton("连接设备")
+        self.connect_btn.setObjectName("primary")
+        self.connect_btn.clicked.connect(self.connect_requested.emit)
+        self.disconnect_btn = QPushButton("断开")
+        self.disconnect_btn.setObjectName("danger")
+        self.disconnect_btn.clicked.connect(self.disconnect_requested.emit)
+        self.disconnect_btn.setEnabled(False)
+        buttons.addWidget(self.refresh_btn)
+        buttons.addWidget(self.connect_btn)
+        buttons.addWidget(self.disconnect_btn)
+        buttons.addStretch(1)
+        card_layout.addLayout(buttons)
+        outer.addWidget(card)
+
+        tip = Card()
+        tip_layout = QVBoxLayout(tip)
+        tip_layout.setContentsMargins(18, 14, 18, 14)
+        tip_title = QLabel("连接前检查")
+        tip_title.setObjectName("cardTitle")
+        tip_layout.addWidget(tip_title)
+        for text in (
+            "模拟器已启动，且在设置里开启了 ADB 调试；",
+            "游戏已登录到主界面（或任意可识别页面）；",
+            "多开时只会自动选择 ADB 真正可用的那个实例。",
+        ):
+            row = QLabel(f"·  {text}")
+            row.setObjectName("muted")
+            row.setWordWrap(True)
+            tip_layout.addWidget(row)
+        outer.addWidget(tip)
+        outer.addStretch(1)
+
+    def bind(self, session: DeviceSession) -> None:
+        self._session = session
+
+    def set_busy(self, busy: bool, text: str = "") -> None:
+        self.refresh_btn.setEnabled(not busy)
+        self.connect_btn.setEnabled(not busy and not self._connected)
+        if busy:
+            self.pill.set_state("busy", text or "处理中…")
+
+    def show_info(self, info: Any) -> None:
+        self.set_busy(False)
+        if info is None:
+            self.device_name.setText("未发现可用设备")
+            self.pill.set_state("error", "未发现")
+            for label in self._detail_labels.values():
+                label.setText("—")
+            self.connect_btn.setEnabled(False)
+            return
+        self.device_name.setText(info.label)
+        self._detail_labels["address"].setText(info.address)
+        self._detail_labels["emulator"].setText(info.emulator)
+        self._detail_labels["adb"].setText(str(info.adb_path))
+        self.pill.set_state(
+            "ok" if info.running and info.adb_ready else "warn",
+            "ADB 就绪" if info.running and info.adb_ready else "不可用",
+        )
+        self.connect_btn.setEnabled(not self._connected and info.running and info.adb_ready)
+
+    def set_connected(self, data: dict[str, Any]) -> None:
+        self.set_busy(False)
+        info = data["info"]
+        width, height = data.get("size", (0, 0))
+        ms = data.get("ms", 0.0)
+        self._connected = True
+        self.device_name.setText(info.label)
+        self._detail_labels["resolution"].setText(f"{width} × {height}")
+        self._detail_labels["speed"].setText(f"{ms:.1f} ms")
+        self.pill.set_state("ok", "已连接")
+        self.connect_btn.setEnabled(False)
+        self.disconnect_btn.setEnabled(True)
+
+    def set_disconnected(self) -> None:
+        self._connected = False
+        self.pill.set_state("idle", "未连接")
+        self.connect_btn.setEnabled(True)
+        self.disconnect_btn.setEnabled(False)
+
+    def show_error(self, message: str) -> None:
+        self.set_busy(False)
+        self.pill.set_state("error", "失败")
+        self.device_name.setText(message)
+        self.connect_btn.setEnabled(True)
+
+    def refresh(self) -> None:
+        if self._session is None:
+            return
+        if self._worker is not None and self._worker.isRunning():
+            return
+        self.set_busy(True, "探测中…")
+        worker = DeviceWorker(self._session, "probe", self)
+        self._worker = worker
+        worker.done.connect(self.show_info)
+        worker.failed.connect(self.show_error)
+        worker.finished.connect(self._clear_worker)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _clear_worker(self) -> None:
+        self._worker = None
+
+    def shutdown(self) -> None:
+        worker = self._worker
+        if worker is not None and worker.isRunning():
+            worker.wait(15000)
+        self._worker = None
+
+
+# ---------------------------------------------------------------------------
+# 任务页
+# ---------------------------------------------------------------------------
+
+
+class TaskPage(QWidget):
+    start_requested = Signal(object, str)  # TaskSpec, region
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._tasks: list[TaskSpec] = []
+        self._connected = False
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(28, 24, 28, 24)
+        outer.setSpacing(16)
+
+        title = QLabel("选择任务")
+        title.setObjectName("pageTitle")
+        subtitle = QLabel("任务来自 interface.json。开始前会自动连接设备并加载对应区服资源。")
+        subtitle.setObjectName("muted")
+        outer.addWidget(title)
+        outer.addWidget(subtitle)
+
+        body = QHBoxLayout()
+        body.setSpacing(16)
+
+        left = Card()
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(14, 14, 14, 14)
+        left_layout.setSpacing(10)
+        list_head = QHBoxLayout()
+        list_head.addWidget(QLabel("可用任务"))
+        list_head.addStretch(1)
+        self.count_label = QLabel("0 个")
+        self.count_label.setObjectName("muted")
+        list_head.addWidget(self.count_label)
+        left_layout.addLayout(list_head)
+
+        self.list = QListWidget()
+        self.list.setObjectName("taskList")
+        self.list.setSpacing(6)
+        self.list.setWordWrap(True)
+        self.list.currentRowChanged.connect(self._on_row_changed)
+        left_layout.addWidget(self.list, 1)
+        body.addWidget(left, 3)
+
+        right = Card()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(22, 20, 22, 20)
+        right_layout.setSpacing(12)
+        self.detail_title = QLabel("请选择任务")
+        self.detail_title.setObjectName("deviceName")
+        self.detail_title.setWordWrap(True)
+        right_layout.addWidget(self.detail_title)
+        self.detail_desc = QLabel("")
+        self.detail_desc.setObjectName("muted")
+        self.detail_desc.setWordWrap(True)
+        right_layout.addWidget(self.detail_desc)
+
+        meta = QGridLayout()
+        meta.setHorizontalSpacing(14)
+        meta.setVerticalSpacing(8)
+        self.entry_label = QLabel("—")
+        self.group_label = QLabel("—")
+        for row, (name, value) in enumerate((("入口", self.entry_label), ("分组", self.group_label))):
+            meta.addWidget(QLabel(name), row, 0)
+            meta.addWidget(value, row, 1)
+        meta.setColumnStretch(1, 1)
+        right_layout.addLayout(meta)
+
+        region_row = QHBoxLayout()
+        region_row.addWidget(QLabel("区服资源"))
+        self.region = QComboBox()
+        self.region.addItem("国服（base + cn）", "cn")
+        self.region.addItem("日服（base + jp）", "jp")
+        self.region.addItem("仅 base", "base")
+        region_row.addWidget(self.region, 1)
+        right_layout.addLayout(region_row)
+
+        right_layout.addStretch(1)
+        self.start_btn = QPushButton("开始任务")
+        self.start_btn.setObjectName("primary")
+        self.start_btn.setMinimumHeight(42)
+        self.start_btn.setToolTip("请先在“连接设备”页连接模拟器")
+        self.start_btn.clicked.connect(self._emit_start)
+        self.start_btn.setEnabled(False)
+        right_layout.addWidget(self.start_btn)
+        body.addWidget(right, 2)
+        outer.addLayout(body, 1)
+
+    def load(self, tasks: list[TaskSpec]) -> None:
+        self._tasks = tasks
+        self.list.clear()
+        for task in tasks:
+            item = QListWidgetItem()
+            item.setData(Qt.ItemDataRole.UserRole, task)
+            item.setText(f"{task.label}\n{task.description or task.entry}")
+            item.setSizeHint(QSize(0, 68))
+            self.list.addItem(item)
+        self.count_label.setText(f"{len(tasks)} 个")
+        if tasks:
+            self.list.setCurrentRow(0)
+        else:
+            self.detail_title.setText("没有可执行任务")
+            self.detail_desc.setText("请检查 interface.json 的 task 列表。")
+            self.start_btn.setEnabled(False)
+
+    def _on_row_changed(self, row: int) -> None:
+        task = self.current_task()
+        if task is None:
+            self.start_btn.setEnabled(False)
+            return
+        self.detail_title.setText(task.label)
+        self.detail_desc.setText(task.description or "无描述")
+        self.entry_label.setText(task.entry)
+        self.group_label.setText(task.group or "—")
+        self.start_btn.setEnabled(self._connected)
+
+    def set_device_connected(self, connected: bool) -> None:
+        self._connected = connected
+        self.start_btn.setToolTip(
+            "" if connected else "请先在“连接设备”页连接模拟器"
+        )
+        self.start_btn.setEnabled(connected and self.current_task() is not None)
+
+    def current_task(self) -> TaskSpec | None:
+        item = self.list.currentItem()
+        if item is None:
+            return None
+        return item.data(Qt.ItemDataRole.UserRole)
+
+    def _emit_start(self) -> None:
+        task = self.current_task()
+        if task is None or not self._connected:
+            return
+        self.start_requested.emit(task, str(self.region.currentData()))
+
+    def set_running(self, running: bool) -> None:
+        self.start_btn.setEnabled(
+            not running and self._connected and self.current_task() is not None
+        )
+        self.list.setEnabled(not running)
+        self.region.setEnabled(not running)
+
+
+# ---------------------------------------------------------------------------
+# 运行页
+# ---------------------------------------------------------------------------
+
+
+class RunPage(QWidget):
+    stop_requested = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._started_at: float | None = None
+        self._node_count = 0
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(28, 24, 28, 20)
+        outer.setSpacing(14)
+
+        head = QHBoxLayout()
+        title_box = QVBoxLayout()
+        title = QLabel("运行")
+        title.setObjectName("pageTitle")
+        self.task_title = QLabel("尚未开始任务")
+        self.task_title.setObjectName("muted")
+        title_box.addWidget(title)
+        title_box.addWidget(self.task_title)
+        head.addLayout(title_box)
+        head.addStretch(1)
+        self.state = StatusPill("空闲")
+        head.addWidget(self.state)
+        self.stop_btn = QPushButton("停止任务")
+        self.stop_btn.setObjectName("danger")
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.clicked.connect(self._stop)
+        head.addWidget(self.stop_btn)
+        outer.addLayout(head)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+
+        preview_card = Card()
+        preview_layout = QVBoxLayout(preview_card)
+        preview_layout.setContentsMargins(12, 12, 12, 12)
+        preview_layout.setSpacing(8)
+        preview_head = QHBoxLayout()
+        preview_head.addWidget(QLabel("实时画面"))
+        preview_head.addStretch(1)
+        self.preview_hint = QLabel("等待连接")
+        self.preview_hint.setObjectName("muted")
+        preview_head.addWidget(self.preview_hint)
+        preview_layout.addLayout(preview_head)
+        self.preview = PreviewView()
+        preview_layout.addWidget(self.preview, 1)
+        splitter.addWidget(preview_card)
+
+        side = Card()
+        side_layout = QVBoxLayout(side)
+        side_layout.setContentsMargins(18, 16, 18, 16)
+        side_layout.setSpacing(8)
+        side_layout.addWidget(QLabel("当前节点"))
+        self.node_label = QLabel("—")
+        self.node_label.setObjectName("nodeName")
+        self.node_label.setWordWrap(True)
+        self.node_label.setMinimumHeight(52)
+        side_layout.addWidget(self.node_label)
+
+        info = QGridLayout()
+        info.setHorizontalSpacing(12)
+        info.setVerticalSpacing(6)
+        self.elapsed_label = QLabel("00:00")
+        self.nodes_label = QLabel("0")
+        self.region_label = QLabel("—")
+        for row, (name, value) in enumerate(
+            (("已运行", self.elapsed_label), ("完成节点", self.nodes_label), ("区服", self.region_label))
+        ):
+            info.addWidget(QLabel(name), row, 0)
+            info.addWidget(value, row, 1)
+        info.setColumnStretch(1, 1)
+        side_layout.addLayout(info)
+        side_layout.addSpacing(6)
+        side_layout.addWidget(QLabel("最近事件"))
+        self.recent = QPlainTextEdit()
+        self.recent.setObjectName("recent")
+        self.recent.setReadOnly(True)
+        self.recent.setMaximumBlockCount(8)
+        self.recent.setPlaceholderText("任务节点事件会显示在这里")
+        side_layout.addWidget(self.recent, 1)
+        splitter.addWidget(side)
+        splitter.setSizes([760, 360])
+        outer.addWidget(splitter, 1)
+
+        log_card = Card()
+        log_layout = QVBoxLayout(log_card)
+        log_layout.setContentsMargins(12, 10, 12, 10)
+        log_layout.setSpacing(6)
+        log_head = QHBoxLayout()
+        log_head.addWidget(QLabel("运行日志"))
+        log_head.addStretch(1)
+        clear_btn = QPushButton("清空")
+        clear_btn.setObjectName("flat")
+        clear_btn.clicked.connect(self.clear_log)
+        open_btn = QPushButton("打开日志目录")
+        open_btn.setObjectName("flat")
+        open_btn.clicked.connect(lambda: _open_path(get_paths().logs))
+        log_head.addWidget(clear_btn)
+        log_head.addWidget(open_btn)
+        log_layout.addLayout(log_head)
+        self.log = QPlainTextEdit()
+        self.log.setObjectName("log")
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(3000)
+        self.log.setPlaceholderText("运行日志")
+        log_layout.addWidget(self.log)
+        outer.addWidget(log_card, 1)
+
+        self._clock = QTimer(self)
+        self._clock.setInterval(1000)
+        self._clock.timeout.connect(self._tick)
+        self._clock.start()
+
+    # ---- 状态 ----
+
+    def begin(self, task_label: str, region: str) -> None:
+        self._started_at = time.time()
+        self._node_count = 0
+        self.task_title.setText(task_label)
+        self.region_label.setText(region)
+        self.node_label.setText("加载资源…")
+        self.nodes_label.setText("0")
+        self.elapsed_label.setText("00:00")
+        self.recent.clear()
+        self.state.set_state("running", "运行中")
+        self.stop_btn.setEnabled(True)
+        self.stop_btn.setText("停止任务")
+        self.append_log(f"开始任务：{task_label}（区服 {region}）")
+
+    def finish(self, ok: bool, message: str) -> None:
+        self._started_at = None
+        stopped = "已停止" in message
+        if stopped:
+            self.state.set_state("idle", "已停止")
+        else:
+            self.state.set_state("ok" if ok else "error", "完成" if ok else "失败")
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.setText("停止任务")
+        self.node_label.setText("任务结束")
+        self.append_log(f"任务结束：{message}")
+        if not ok and not stopped:
+            self.recent.appendPlainText(f"✗ {message}")
+
+    def stopping(self) -> None:
+        self.state.set_state("busy", "停止中…")
+        self.stop_btn.setEnabled(False)
+        self.append_log("正在停止任务…")
+
+    def set_node(self, line: str) -> None:
+        if line.startswith("✓"):
+            self._node_count += 1
+            self.nodes_label.setText(str(self._node_count))
+        if line.startswith(("▶", "✓", "✗")):
+            self.node_label.setText(line.lstrip("▶✓✗ ").strip() or line)
+        self.recent.appendPlainText(line)
+        self.append_log(line)
+
+    def append_log(self, line: str) -> None:
+        self.log.appendPlainText(line)
+
+    def clear_log(self) -> None:
+        self.log.clear()
+
+    def set_preview_hint(self, text: str) -> None:
+        self.preview_hint.setText(text)
+
+    def _tick(self) -> None:
+        if self._started_at is None:
+            return
+        elapsed = int(time.time() - self._started_at)
+        self.elapsed_label.setText(f"{elapsed // 60:02d}:{elapsed % 60:02d}")
+
+    def _stop(self) -> None:
+        self.stopping()
+        self.stop_requested.emit()
+
+
+# ---------------------------------------------------------------------------
+# 设置页（含战斗配置）
+# ---------------------------------------------------------------------------
+
+
+class SettingsPage(QWidget):
+    preview_interval_changed = Signal(int)
+    region_changed = Signal(str)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(28, 24, 28, 20)
+        outer.setSpacing(12)
+
+        title = QLabel("设置")
+        title.setObjectName("pageTitle")
+        outer.addWidget(title)
+
+        tabs = QTabWidget()
+        tabs.setObjectName("settingsTabs")
+        tabs.addTab(self._general_tab(), "常规")
+        tabs.addTab(SkillConfigPage(self), "战斗配置")
+        outer.addWidget(tabs, 1)
+
+    def _general_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(14)
+
+        card = Card()
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(18, 16, 18, 16)
+        card_layout.setSpacing(10)
+        card_layout.addWidget(QLabel("预览刷新间隔"))
+        row = QHBoxLayout()
+        self.interval = QSlider(Qt.Orientation.Horizontal)
+        self.interval.setRange(200, 2000)
+        self.interval.setSingleStep(100)
+        self.interval.setValue(500)
+        self.interval_value = QLabel("500 ms")
+        self.interval_value.setObjectName("muted")
+        self.interval.valueChanged.connect(self._on_interval)
+        row.addWidget(self.interval, 1)
+        row.addWidget(self.interval_value)
+        card_layout.addLayout(row)
+        hint = QLabel("任务运行时也会刷新；间隔越大越省 CPU。")
+        hint.setObjectName("muted")
+        card_layout.addWidget(hint)
+        layout.addWidget(card)
+
+        path_card = Card()
+        path_layout = QVBoxLayout(path_card)
+        path_layout.setContentsMargins(18, 16, 18, 16)
+        path_layout.setSpacing(8)
+        path_layout.addWidget(QLabel("目录"))
+        for text, path in (
+            ("应用日志", get_paths().logs),
+            ("MaaFW 日志", get_paths().logs / "maa"),
+            ("用户数据", get_paths().userdata),
+        ):
+            row = QHBoxLayout()
+            label = QLabel(text)
+            label.setObjectName("muted")
+            row.addWidget(label, 1)
+            btn = QPushButton("打开")
+            btn.setObjectName("flat")
+            btn.clicked.connect(lambda _=False, p=path: _open_path(p))
+            row.addWidget(btn)
+            path_layout.addLayout(row)
+        layout.addWidget(path_card)
+
+        about = Card()
+        about_layout = QVBoxLayout(about)
+        about_layout.setContentsMargins(18, 16, 18, 16)
+        about_layout.setSpacing(6)
+        about_layout.addWidget(QLabel(f"MAA_AUTO_FGO  v{APP_VERSION}"))
+        about_layout.addWidget(QLabel("MaaFramework 5.14 · PySide6 桌面客户端"))
+        for label in about_layout.findChildren(QLabel):
+            label.setObjectName("muted")
+        layout.addWidget(about)
+
+        layout.addStretch(1)
+        return page
+
+    def _on_interval(self, value: int) -> None:
+        self.interval_value.setText(f"{value} ms")
+        self.preview_interval_changed.emit(value)
+
+
+# ---------------------------------------------------------------------------
+# 战斗配置页（保留原有功能）
+# ---------------------------------------------------------------------------
+
+
 class SkillConfigPage(QWidget):
     """战斗配置页：从者技能使用顺序。"""
 
@@ -61,17 +920,19 @@ class SkillConfigPage(QWidget):
         self._current_id: str | None = None
 
         layout = QVBoxLayout(self)
-        title = QLabel("战斗配置 — 从者技能使用顺序")
-        title.setStyleSheet("font-size:16px;font-weight:bold;")
+        layout.setContentsMargins(16, 16, 16, 16)
+        title = QLabel("从者技能使用顺序")
+        title.setStyleSheet("font-size:15px;font-weight:600;")
         layout.addWidget(title)
 
-        hint = QLabel("为单一从者配置技能释放顺序。不配置的从者默认第 1 回合全开（1→2→3），"
-                      "之后每回合技能冷却完毕就按顺序释放。")
+        hint = QLabel(
+            "为单一从者配置技能释放顺序。不配置的从者默认第 1 回合全开（1→2→3），"
+            "之后每回合技能冷却完毕就按顺序释放。"
+        )
         hint.setWordWrap(True)
-        hint.setStyleSheet("color:#888;")
+        hint.setObjectName("muted")
         layout.addWidget(hint)
 
-        # 搜索行
         search_row = QHBoxLayout()
         self._search = QLineEdit()
         self._search.setPlaceholderText("搜索从者名字 / 职阶（如：阿尔托莉雅、Saber）")
@@ -82,7 +943,6 @@ class SkillConfigPage(QWidget):
         search_row.addWidget(search_btn)
         layout.addLayout(search_row)
 
-        # 左右分栏：从者列表 + 配置面板
         splitter = QSplitter(Qt.Orientation.Horizontal)
         self._list = QListWidget()
         self._list.itemSelectionChanged.connect(self._on_select)
@@ -91,7 +951,7 @@ class SkillConfigPage(QWidget):
         panel = QWidget()
         panel_layout = QVBoxLayout(panel)
         self._panel_title = QLabel("请选择从者")
-        self._panel_title.setStyleSheet("font-weight:bold;")
+        self._panel_title.setStyleSheet("font-weight:600;")
         panel_layout.addWidget(self._panel_title)
 
         self._order_combos: list[QComboBox] = []
@@ -122,8 +982,6 @@ class SkillConfigPage(QWidget):
 
         self._reload_list()
 
-    # ---- 从者列表 ----
-
     def _reload_list(self) -> None:
         self._list.clear()
         if self._index is None:
@@ -145,8 +1003,6 @@ class SkillConfigPage(QWidget):
             return
         for entry in self._index.search(query, limit=100):
             self._add_item(entry)
-
-    # ---- 配置面板 ----
 
     def _on_select(self) -> None:
         items = self._list.selectedItems()
@@ -188,25 +1044,351 @@ class SkillConfigPage(QWidget):
             return
         self._store.remove(self._current_id)
         self._store.save()
-        # 重置面板为默认顺序
         for pos, combo in enumerate(self._order_combos):
             combo.setCurrentIndex(pos)
         QMessageBox.information(self, "已清除", "已恢复默认（第 1 回合全开 1→2→3）")
 
 
-class MainWindow(QMainWindow):
-    """主窗口。当前只有战斗配置页，其余页后续补。"""
+# ---------------------------------------------------------------------------
+# 主窗口
+# ---------------------------------------------------------------------------
 
+
+class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("MAA_AUTO_FGO")
-        self.resize(900, 620)
-        self.setCentralWidget(SkillConfigPage(self))
+        self.setWindowTitle("MAA_AUTO_FGO · FGO 自动化控制台")
+        self._fit_to_screen()
+
+        self._session = DeviceSession()
+        self._device_worker: DeviceWorker | None = None
+        self._task_worker: TaskWorker | None = None
+        self._preview: PreviewWorker | None = None
+        self._preview_ms = 500
+
+        self._log_bridge = LogBridge()
+        self._log_handler = QtLogHandler(self._log_bridge)
+        logging.getLogger("maafgo").addHandler(self._log_handler)
+
+        central = QWidget()
+        root = QHBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(self._build_sidebar())
+        root.addWidget(self._build_content(), 1)
+        self.setCentralWidget(central)
+
+        self._log_bridge.message.connect(self._run_page.append_log)
+        self._run_page.stop_requested.connect(self._stop_task)
+        self._task_page.start_requested.connect(self._start_task)
+        self._connection_page.connect_requested.connect(self._connect_device)
+        self._connection_page.disconnect_requested.connect(self._disconnect_device)
+        self._settings_page.preview_interval_changed.connect(self._set_preview_interval)
+
+        self._load_tasks()
+        QTimer.singleShot(300, self._connection_page.refresh)
+
+    def _fit_to_screen(self) -> None:
+        """按可用屏幕收缩初始尺寸并居中。
+
+        Qt 6 的 availableGeometry 已经是逻辑像素，150% 缩放的 1080p 屏幕只有
+        1280x720 可用；固定 1180x760 会顶出屏幕底部。这里同时下调 min size，
+        否则小屏上 resize 会被 minimumSize 顶回去。
+        """
+        screen = QApplication.primaryScreen()
+        if screen is None:
+            self.resize(1180, 760)
+            self.setMinimumSize(980, 640)
+            return
+        avail = screen.availableGeometry()
+        width = min(1180, max(760, avail.width() - 80))
+        height = min(760, max(520, avail.height() - 80))
+        self.setMinimumSize(min(980, width), min(640, height))
+        self.resize(width, height)
+        self.move(
+            avail.x() + max(0, (avail.width() - width) // 2),
+            avail.y() + max(0, (avail.height() - height) // 2),
+        )
+
+    # ---- 构建 ----
+
+    def _build_sidebar(self) -> QWidget:
+        bar = QWidget()
+        bar.setObjectName("sidebar")
+        bar.setFixedWidth(208)
+        layout = QVBoxLayout(bar)
+        layout.setContentsMargins(16, 22, 16, 18)
+        layout.setSpacing(6)
+
+        brand = QLabel("FGO  <span style='color:#4da3ff'>AUTO</span>")
+        brand.setObjectName("brand")
+        brand.setTextFormat(Qt.TextFormat.RichText)
+        layout.addWidget(brand)
+        sub = QLabel("MAA 自动化控制台")
+        sub.setObjectName("brandSub")
+        layout.addWidget(sub)
+        layout.addSpacing(22)
+
+        self._nav_group = QButtonGroup(self)
+        self._nav_group.setExclusive(True)
+        self._nav_buttons: list[QPushButton] = []
+        for index, text in enumerate(("连接设备", "任务", "运行", "设置")):
+            btn = QPushButton(text)
+            btn.setObjectName("nav")
+            btn.setCheckable(True)
+            btn.setMinimumHeight(40)
+            btn.clicked.connect(lambda _=False, i=index: self._switch_page(i))
+            self._nav_group.addButton(btn, index)
+            layout.addWidget(btn)
+            self._nav_buttons.append(btn)
+        self._nav_buttons[0].setChecked(True)
+        layout.addStretch(1)
+
+        self.side_status = StatusPill("未连接")
+        layout.addWidget(self.side_status)
+        version = QLabel(f"v{APP_VERSION} · M2")
+        version.setObjectName("brandSub")
+        layout.addWidget(version)
+        return bar
+
+    def _build_content(self) -> QWidget:
+        self._stack = QStackedWidget()
+        self._connection_page = ConnectionPage()
+        self._task_page = TaskPage()
+        self._run_page = RunPage()
+        self._settings_page = SettingsPage()
+        for page in (self._connection_page, self._task_page, self._run_page, self._settings_page):
+            self._stack.addWidget(page)
+        self._connection_page.bind(self._session)
+        return self._stack
+
+    def _switch_page(self, index: int) -> None:
+        self._stack.setCurrentIndex(index)
+        if 0 <= index < len(self._nav_buttons):
+            self._nav_buttons[index].setChecked(True)
+
+    def _load_tasks(self) -> None:
+        tasks = load_tasks(get_paths().interface)
+        self._task_page.load(tasks)
+
+    # ---- 设备 ----
+
+    def _connect_device(self) -> None:
+        if self._device_worker is not None and self._device_worker.isRunning():
+            return
+        self._connection_page.set_busy(True, "连接中…")
+        worker = DeviceWorker(self._session, "connect", self)
+        self._device_worker = worker
+        worker.done.connect(self._on_device_connected)
+        worker.failed.connect(self._on_device_failed)
+        worker.finished.connect(self._clear_device_worker)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _clear_device_worker(self) -> None:
+        self._device_worker = None
+
+    def _on_device_connected(self, data: object) -> None:
+        if not isinstance(data, dict):
+            return
+        self._connection_page.set_connected(data)
+        self.side_status.set_state("ok", "设备已连接")
+        self._task_page.set_device_connected(True)
+        self._run_page.set_preview_hint("实时")
+        self._start_preview()
+        log.info("设备已连接：%s", data["info"].label)
+        self._switch_page(1)
+
+    def _on_device_failed(self, message: str) -> None:
+        self._connection_page.show_error(message)
+        self.side_status.set_state("error", "连接失败")
+        QMessageBox.warning(self, "连接失败", message)
+
+    def _disconnect_device(self) -> None:
+        if self._task_worker is not None and self._task_worker.isRunning():
+            QMessageBox.information(self, "任务运行中", "请先停止任务，再断开设备。")
+            return
+        self._stop_preview()
+        self._session.disconnect()
+        self._connection_page.set_disconnected()
+        self._task_page.set_device_connected(False)
+        self.side_status.set_state("idle", "未连接")
+        self._run_page.set_preview_hint("等待连接")
+        self._run_page.preview.clear_frame()
+
+    def _start_preview(self) -> None:
+        self._stop_preview()
+        if not self._session.connected:
+            return
+        self._preview = PreviewWorker(self._session, self._preview_ms, self)
+        self._preview.frame.connect(self._run_page.preview.set_frame)
+        self._preview.error.connect(lambda msg: self._run_page.set_preview_hint(f"预览失败：{msg[:30]}"))
+        self._preview.finished.connect(self._preview.deleteLater)
+        self._preview.start()
+
+    def _stop_preview(self) -> None:
+        if self._preview is not None:
+            self._preview.stop()
+            self._preview.wait(3000)
+            self._preview = None
+
+    def _set_preview_interval(self, value: int) -> None:
+        self._preview_ms = value
+        if self._preview is not None:
+            self._preview.set_interval(value)
+
+    # ---- 任务 ----
+
+    def _start_task(self, task: TaskSpec, region: str) -> None:
+        if not self._session.connected:
+            QMessageBox.warning(self, "设备未连接", "请先在“连接设备”页连接模拟器。")
+            self._switch_page(0)
+            return
+        if self._task_worker is not None and self._task_worker.isRunning():
+            return
+
+        self._switch_page(2)
+        self._run_page.begin(task.label, region)
+        self._task_page.set_running(True)
+
+        self._task_worker = TaskWorker(self._session.device, task.entry, region, self)
+        self._task_worker.node.connect(self._run_page.set_node)
+        self._task_worker.finished_ok.connect(self._on_task_finished)
+        self._task_worker.finished.connect(self._task_worker.deleteLater)
+        self._task_worker.start()
+
+    def _stop_task(self) -> None:
+        if self._task_worker is not None:
+            self._task_worker.stop()
+
+    def _on_task_finished(self, ok: bool, message: str) -> None:
+        self._run_page.finish(ok, message)
+        self._task_page.set_running(False)
+        self._task_worker = None
+        if not ok:
+            if "已停止" in message:
+                log.info("任务已停止")
+            else:
+                log.warning("任务失败：%s", message)
+
+    # ---- 关闭 ----
+
+    def _shutdown(self) -> None:
+        if getattr(self, "_cleaned", False):
+            return
+        self._cleaned = True
+
+        self._connection_page.shutdown()
+        worker = self._device_worker
+        if worker is not None and worker.isRunning():
+            worker.wait(15000)
+        self._device_worker = None
+
+        task = self._task_worker
+        if task is not None and task.isRunning():
+            task.stop()
+            task.wait(8000)
+        self._task_worker = None
+
+        self._stop_preview()
+        self._session.disconnect()
+        logging.getLogger("maafgo").removeHandler(self._log_handler)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if self._task_worker is not None and self._task_worker.isRunning():
+            reply = QMessageBox.question(
+                self,
+                "任务运行中",
+                "任务还在运行，确定退出并停止任务吗？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+        self._shutdown()
+        super().closeEvent(event)
+
+
+# ---------------------------------------------------------------------------
+# 样式
+# ---------------------------------------------------------------------------
+
+_QSS = """
+* { font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif; font-size: 13px; }
+QMainWindow, QWidget { background: #0f1419; color: #e6edf3; }
+QLabel { background: transparent; }
+#sidebar { background: #121820; border-right: 1px solid #222d38; }
+#brand { font-size: 24px; font-weight: 700; color: #ffffff; letter-spacing: 1px; }
+#brandSub { color: #6f7f90; font-size: 11px; }
+#pageTitle { font-size: 24px; font-weight: 700; color: #ffffff; }
+#deviceName { font-size: 18px; font-weight: 600; color: #ffffff; }
+#muted { color: #8b98a5; }
+#cardTitle { font-weight: 600; color: #cdd9e5; }
+#card { background: #171d24; border: 1px solid #26313c; border-radius: 12px; }
+#statusPill { border-radius: 10px; padding: 2px 9px; font-size: 11px; font-weight: 600; }
+#statusPill[state="idle"] { background: #26313c; color: #9aa8b6; }
+#statusPill[state="busy"] { background: #3a2d12; color: #f0b429; }
+#statusPill[state="ok"] { background: #123326; color: #3ddc84; }
+#statusPill[state="warn"] { background: #3a2d12; color: #f0b429; }
+#statusPill[state="error"] { background: #3a1717; color: #ff6b6b; }
+QPushButton { background: #222d38; color: #dbe6f0; border: 1px solid #2f3d4a;
+              border-radius: 8px; padding: 7px 14px; }
+QPushButton:hover { background: #2a3743; border-color: #3d5060; }
+QPushButton:pressed { background: #1b242d; }
+QPushButton:disabled { color: #5f6b78; background: #1b222a; border-color: #242e38; }
+QPushButton#primary { background: #1f6feb; border-color: #1f6feb; color: #ffffff; font-weight: 600; }
+QPushButton#primary:hover { background: #2f7ff5; }
+QPushButton#primary:disabled { background: #24384f; border-color: #24384f; color: #7387a0; }
+QPushButton#danger { background: #3a1717; border-color: #5c2424; color: #ff8e8e; }
+QPushButton#danger:hover { background: #4a1d1d; }
+QPushButton#danger:disabled { background: #1b222a; border-color: #242e38; color: #5f6b78; }
+QPushButton#flat { background: transparent; border: 1px solid #2b3742; padding: 4px 10px; }
+QPushButton#flat:hover { background: #222d38; }
+QPushButton#nav { text-align: left; padding: 9px 14px; background: transparent;
+                  border: 1px solid transparent; color: #9aa8b6; font-size: 14px; }
+QPushButton#nav:hover { background: #1a232c; color: #dbe6f0; }
+QPushButton#nav:checked { background: #1c2a38; border-color: #2b4257; color: #ffffff; font-weight: 600; }
+QListWidget { background: transparent; border: none; outline: none; }
+QListWidget#taskList::item { background: #131a21; border: 1px solid #222d38;
+                             border-radius: 9px; padding: 10px 12px; color: #c6d2de; }
+QListWidget#taskList::item:hover { background: #1a232c; border-color: #2e4050; }
+QListWidget#taskList::item:selected { background: #17293b; border-color: #2f6da8; color: #ffffff; }
+QListWidget::item { padding: 6px 8px; border-radius: 6px; }
+QListWidget::item:selected { background: #1c2a38; color: #ffffff; }
+QComboBox { background: #131a21; border: 1px solid #2a3642; border-radius: 7px; padding: 6px 10px; }
+QComboBox:hover { border-color: #3d5060; }
+QComboBox QAbstractItemView { background: #171d24; border: 1px solid #2a3642;
+                             selection-background-color: #1c2a38; }
+QLineEdit { background: #131a21; border: 1px solid #2a3642; border-radius: 7px; padding: 7px 10px; }
+QLineEdit:focus { border-color: #1f6feb; }
+QPlainTextEdit { background: #0c1116; border: 1px solid #222d38; border-radius: 8px;
+                 color: #b9c7d4; selection-background-color: #1f6feb; padding: 6px; }
+QPlainTextEdit#log { font-family: "Cascadia Mono", "Consolas", monospace; font-size: 12px; }
+QPlainTextEdit#recent { font-size: 12px; }
+#preview { background: #080b0e; border: 1px solid #222d38; border-radius: 8px; color: #5f6b78; }
+#nodeName { font-size: 17px; font-weight: 600; color: #7cc4ff; }
+QSplitter::handle { background: #0f1419; width: 8px; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #2b3742; border-radius: 5px; min-height: 24px; }
+QScrollBar::handle:vertical:hover { background: #3d5060; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QTabWidget::pane { border: 1px solid #26313c; border-radius: 10px; background: #171d24; }
+QTabBar::tab { background: transparent; color: #8b98a5; padding: 8px 18px; }
+QTabBar::tab:selected { color: #ffffff; border-bottom: 2px solid #1f6feb; }
+QSlider::groove:horizontal { height: 4px; background: #26313c; border-radius: 2px; }
+QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0;
+                             background: #4da3ff; border-radius: 7px; }
+"""
 
 
 def run_window() -> int:
     """GUI 入口（app/gui.py 调用）。"""
     app = QApplication(sys.argv)
+    app.setApplicationName("MAA_AUTO_FGO")
+    app.setFont(QFont("Microsoft YaHei UI", 10))
+    app.setStyleSheet(_QSS)
     window = MainWindow()
+    app.aboutToQuit.connect(window._shutdown)
     window.show()
     return app.exec()

@@ -1,0 +1,268 @@
+"""桌面客户端后端：任务清单、设备会话、任务执行器。
+
+这一层**不依赖 PySide6**，方便离线测试；Qt 窗口只负责把这里的回调
+映射成信号。CLI（app/headless.py）也复用同一套资源包顺序和任务执行逻辑。
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from agent.device.controller import MaaDevice
+from agent.device.probe import DeviceInfo, probe_default_device
+from agent.infra.logging import get_logger
+from agent.infra.paths import paths as get_paths
+
+log = get_logger("client")
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    """interface.json 里的一条可执行任务。"""
+
+    name: str
+    label: str
+    entry: str
+    description: str = ""
+    group: str = ""
+
+
+def load_tasks(interface_path: Path | str) -> list[TaskSpec]:
+    """读取 interface.json 的 task 列表。
+
+    只返回有 entry 的任务：没有 entry 的条目在 MaaFW 里点不动，
+    不应该出现在客户端里。
+    """
+    path = Path(interface_path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        log.warning("读取 interface 失败: %s", exc)
+        return []
+
+    out: list[TaskSpec] = []
+    for item in data.get("task", ()):
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        entry = str(item.get("entry") or "").strip()
+        if not name or not entry:
+            continue
+        groups = item.get("group") or ()
+        group = str(groups[0]) if groups else ""
+        out.append(
+            TaskSpec(
+                name=name,
+                label=str(item.get("label") or name),
+                entry=entry,
+                description=str(item.get("description") or ""),
+                group=group,
+            )
+        )
+    return out
+
+
+def ordered_resource_packs(resource_root: Path | str, region: str = "cn") -> list[Path]:
+    """按 base → 区服 的顺序返回资源包。后加载者覆盖同名文件。"""
+    root = Path(resource_root)
+    packs: list[Path] = []
+    base = root / "base"
+    if base.is_dir():
+        packs.append(base)
+    if region != "base":
+        pack = root / region
+        if pack.is_dir():
+            packs.append(pack)
+    return packs
+
+
+def format_node_event(msg: str, details: dict[str, Any] | None = None) -> str | None:
+    """把 MaaFW 的 raw notification 收敛成一行人类可读的状态。
+
+    只保留流水线节点和任务级事件；识别/动作的每次成功都打会淹没日志。
+    """
+    d = details or {}
+    node_details = d.get("node_details") or {}
+    name = str(
+        node_details.get("name") or d.get("name") or d.get("entry") or ""
+    ).strip()
+    node_id = d.get("node_id")
+    if not name and node_id is not None:
+        name = f"节点 #{node_id}"
+    if msg == "Node.PipelineNode.Starting":
+        return f"▶ {name}" if name else "▶ 节点开始"
+    if msg == "Node.PipelineNode.Succeeded":
+        return f"✓ {name}" if name else "✓ 节点完成"
+    if msg == "Node.PipelineNode.Failed":
+        return f"✗ {name} 失败" if name else "✗ 节点失败"
+    if msg == "Node.Recognition.Failed":
+        return f"  识别未命中：{name}" if name else "  识别未命中"
+    if msg == "Node.NextList.Failed":
+        return f"  next 未命中：{name}" if name else "  next 未命中"
+    if msg == "Tasker.Task.Succeeded":
+        return "任务完成"
+    if msg == "Tasker.Task.Failed":
+        return "任务失败"
+    return None
+
+
+class DeviceSession:
+    """一个设备连接的生命周期。GUI 与 CLI 共用。"""
+
+    def __init__(self) -> None:
+        self.info: DeviceInfo | None = None
+        self.device: MaaDevice | None = None
+
+    @property
+    def connected(self) -> bool:
+        return bool(self.device and self.device.connected)
+
+    def probe(self) -> DeviceInfo | None:
+        self.info = probe_default_device()
+        return self.info
+
+    def connect(self, package: str = "") -> DeviceInfo:
+        if self.info is None:
+            self.probe()
+        if self.info is None:
+            raise RuntimeError("未发现可用设备")
+        device = MaaDevice(self.info)
+        device.connect(package=package)
+        self.device = device
+        return self.info
+
+    def screencap(self) -> Any:
+        if self.device is None:
+            raise RuntimeError("设备尚未连接")
+        return self.device.screencap()
+
+    def disconnect(self) -> None:
+        self.device = None
+
+
+class AutomationRunner:
+    """加载资源并执行一个 pipeline 任务。
+
+    `run()` 是阻塞的，调用方应放在工作线程里。`stop()` 可从其他线程调用。
+    """
+
+    def __init__(
+        self,
+        device: MaaDevice,
+        region: str = "cn",
+        on_node: Callable[[str], None] | None = None,
+    ) -> None:
+        self._device = device
+        self._region = region
+        self._on_node = on_node
+        self._stop = threading.Event()
+        self._tasker: Any = None
+        self._job: Any = None
+        self._resource: Any = None
+        self._sink: Any = None
+        self._maa_log = get_paths().logs / "maa"
+
+    @property
+    def stopping(self) -> bool:
+        return self._stop.is_set()
+
+    def stop(self) -> None:
+        self._stop.set()
+        tasker = self._tasker
+        if tasker is not None:
+            try:
+                # 不在 GUI 线程 wait：post_stop 本身是异步的，job.wait() 会随任务结束返回。
+                tasker.post_stop()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("停止任务失败: %s", exc)
+
+    def _emit(self, line: str) -> None:
+        # post_stop() 自身也会被 MaaFW 当成一个任务，回调会补一条「任务完成」。
+        # 停止后这条不算成功，丢掉。
+        if self._stop.is_set() and line in ("任务完成", "任务失败"):
+            return
+        if self._on_node is not None:
+            try:
+                self._on_node(line)
+            except Exception:  # noqa: BLE001
+                log.exception("节点回调异常")
+
+    def _sink_classes(self):
+        # 延迟导入：没有 MaaFw 时 app.client 仍可被测试/静态检查导入。
+        from maa.context import ContextEventSink  # noqa: PLC0415
+        from maa.tasker import TaskerEventSink  # noqa: PLC0415
+
+        outer = self
+
+        class _TaskSink(TaskerEventSink):
+            def on_raw_notification(self, tasker, msg, details):  # noqa: ANN001
+                line = format_node_event(msg, details)
+                if line:
+                    outer._emit(line)
+
+        class _ContextSink(ContextEventSink):
+            def on_raw_notification(self, context, msg, details):  # noqa: ANN001
+                line = format_node_event(msg, details)
+                if line:
+                    outer._emit(line)
+
+        return _TaskSink, _ContextSink
+
+    def run(self, task_entry: str) -> tuple[bool, str]:
+        from maa.define import LoggingLevelEnum  # noqa: PLC0415
+        from maa.resource import Resource  # noqa: PLC0415
+        from maa.tasker import Tasker  # noqa: PLC0415
+
+        app = get_paths()
+        packs = ordered_resource_packs(app.resource, self._region)
+        if not packs:
+            return False, f"没有可加载的资源包: {app.resource}"
+
+        try:
+            self._maa_log.mkdir(parents=True, exist_ok=True)
+            Tasker.set_log_dir(self._maa_log)
+            Tasker.set_stdout_level(LoggingLevelEnum.Info)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("配置 MaaFW 日志失败: %s", exc)
+
+        resource = Resource()
+        for pack in packs:
+            if self._stop.is_set():
+                return False, "已停止"
+            job = resource.post_bundle(str(pack)).wait()
+            if not getattr(job.status, "succeeded", False):
+                return False, f"资源加载失败: {pack} -> {job.status}"
+            self._emit(f"资源已加载：{pack.name}")
+
+        from agent.custom import context as battle_ctx  # noqa: PLC0415
+        from agent.custom import register_all  # noqa: PLC0415
+
+        battle_ctx.clear_servant_map()
+        register_all(resource)
+
+        tasker = Tasker()
+        if not tasker.bind(resource, self._device.controller):
+            return False, "Tasker 绑定控制器失败"
+        self._resource = resource
+        self._tasker = tasker
+        task_sink_cls, context_sink_cls = self._sink_classes()
+        task_sink = task_sink_cls()
+        context_sink = context_sink_cls()
+        tasker.add_sink(task_sink)
+        tasker.add_context_sink(context_sink)
+        self._sink = (task_sink, context_sink)
+
+        if self._stop.is_set():
+            return False, "已停止（任务启动前）"
+
+        job = tasker.post_task(task_entry)
+        self._job = job
+        job.wait()
+        ok = bool(getattr(job.status, "succeeded", False))
+        if self._stop.is_set():
+            return False, "已停止"
+        return ok, ("成功" if ok else f"失败（MaaFW 日志: {self._maa_log}）")
