@@ -148,6 +148,11 @@ class MaaDevice:
             raise DeviceError(
                 f"{self.info.label} 未启动，请先启动模拟器实例后再连接"
             )
+        if not getattr(self.info, "adb_ready", True):
+            raise DeviceError(
+                f"{self.info.label}：ADB 端口 {self.info.address} 不可用。"
+                f"请在模拟器设置里开启 ADB 调试（或重启实例）后重试。"
+            )
 
         extras = build_extras_config(self.info, package)
         if extras:

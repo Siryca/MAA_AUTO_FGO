@@ -360,5 +360,48 @@ class TestBackTemplates(unittest.TestCase):
             self.assertGreaterEqual(hit.score, 0.95, f"{name} 应命中日文返回")
 
 
+class TestReturnHomeChapterMap(unittest.TestCase):
+    """章节地图左上角是「管理室」，不是「返回」。
+
+    实机踩坑（2026-12-12）：Traum 章节地图上 back.png 最高 0.542、
+    main_ui 0.802，旧版「回主界面」空转到 20s 超时失败；点「管理室」
+    会经加载页回主界面。这里把模板判别力和 pipeline 接线一起钉死。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from agent.vision.matcher import TemplateLibrary
+
+        cls.lib = TemplateLibrary(
+            ROOT / "assets/resource/base/templates.json", ROOT / "assets/resource"
+        )
+        cls.frames = ROOT / "tests/fixtures/captures/return-home"
+
+    def _frame(self, name):
+        from agent.infra.imaging import load_image
+
+        return load_image(str(self.frames / name))
+
+    def test_chapter_map_hits_myroom_template(self):
+        hit = self.lib.match(
+            self._frame("07_chapter_map.png"), "btn_myroom_zh.png", roi=(0, 0, 280, 110)
+        )
+        self.assertGreaterEqual(hit.score, 0.99, "章节地图应命中「管理室」")
+
+    def test_home_does_not_hit_myroom_template(self):
+        hit = self.lib.match(
+            self._frame("05_home.png"), "btn_myroom_zh.png", roi=(0, 0, 280, 110)
+        )
+        self.assertLess(hit.score, 0.85, "主界面「通知」不应误命中「管理室」")
+
+    def test_return_home_has_myroom_branch(self):
+        nodes = _load_nodes()
+        self.assertIn("回主界面-管理室", nodes)
+        self.assertIn("回主界面-管理室", _next_of(nodes["回主界面"]))
+        node = nodes["回主界面-管理室"]
+        self.assertEqual(node["recognition"]["param"]["template"], "btn_myroom_zh.png")
+        self.assertGreaterEqual(node["recognition"]["param"]["threshold"], 0.9)
+
+
 if __name__ == "__main__":
     unittest.main()

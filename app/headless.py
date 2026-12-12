@@ -100,6 +100,7 @@ def _run_task(task: str, region: str = "cn") -> int:
     """加载资源并执行任务。"""
     from maa.resource import Resource  # noqa: PLC0415
     from maa.tasker import Tasker  # noqa: PLC0415
+    from maa.define import LoggingLevelEnum  # noqa: PLC0415
 
     app = get_paths()
     info = probe_default_device()
@@ -109,6 +110,15 @@ def _run_task(task: str, region: str = "cn") -> int:
 
     device = MaaDevice(info)
     device.connect()
+
+    # MaaFW 自己的日志必须落盘：任务失败时 job.status 只有 succeeded/failed，
+    # 真正原因（节点没命中、控制器掉线、pipeline 解析失败）只在 maa.log 里。
+    maa_log = app.logs / "maa"
+    try:
+        Tasker.set_log_dir(maa_log)
+        Tasker.set_stdout_level(LoggingLevelEnum.Info)
+    except Exception as exc:  # noqa: BLE001 日志配置失败不应阻断任务
+        log.warning("配置 MaaFW 日志失败: %s", exc)
 
     resource = Resource()
     packs = _ordered_packs(app.resource, region)
@@ -134,7 +144,10 @@ def _run_task(task: str, region: str = "cn") -> int:
     tasker.bind(resource, device.controller)
     job = tasker.post_task(task).wait()
     ok = bool(getattr(job.status, "succeeded", False))
-    print(f"任务 {task}: {'成功' if ok else '失败'} ({job.status})")
+    if ok:
+        print(f"任务 {task}: 成功")
+    else:
+        print(f"任务 {task}: 失败（MaaFW 日志: {maa_log}）")
     return 0 if ok else 1
 
 

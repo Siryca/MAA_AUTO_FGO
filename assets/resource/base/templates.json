@@ -57,6 +57,38 @@
       "green_ratio": 0.0,
       "green_mask": false
     },
+    "btn_myroom_zh.png": {
+      "layer": "cn",
+      "content": "剧情章节地图左上角「管理室」按钮（点击后回主界面）",
+      "role": "click_target",
+      "host": [
+        "main_story_map"
+      ],
+      "anchor": [
+        0,
+        0,
+        208,
+        74
+      ],
+      "roi": [
+        0,
+        0,
+        280,
+        110
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "Traum 章节地图（2026-12-12 实机抓帧）",
+        "miss": 0.757,
+        "miss_page": "主界面「通知」按钮（同为左上白底按钮，文字不同）"
+      },
+      "threshold": 0.92,
+      "status": "verified",
+      "note": "章节地图左上角是「管理室」而不是「返回」：2026-12-12 实测，`回主界面` 只挂了 back.png，在此页最高 0.542，20s 后任务超时失败；点「管理室」会经加载页回主界面。模板裁到按钮外框，主界面「通知」最高 0.757，阈值 0.92 有足够间隔。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
+    },
     "chaldea_gate/主界面页签-迦勒底之门.png": {
       "layer": "cn",
       "content": "「迦勒底之门」入口横幅",

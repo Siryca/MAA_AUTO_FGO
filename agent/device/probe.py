@@ -2,9 +2,12 @@
 
 探测顺序（找到即停）：
 1. 上次成功连接（调用方传入）
-2. MuMu 12：MuMuManager.exe info -v <idx> 解析 adb_port
+2. MuMu 12：MuMuManager.exe info -v <idx> 解析 adb_port，
+   并对每个「已启动」实例做 connect + shell 验证，跳过 ADB 没开的实例
 3. 雷电 9：ldconsole.exe list2 解析实例，端口 5555 + 2*index
-4. 系统 adb devices
+
+系统 adb devices 不参与自动选择：真机分辨率不一定是 1280x720，
+误选会让后续识别全部错位；需要时用 `--serial` 显式指定。
 
 原则：端口一律探测获得，不硬编码。
 """
@@ -52,11 +55,23 @@ class DeviceInfo:
     manager: Path | None = None
     running: bool = True
     """实例是否已启动。未启动时需要先 start_emulator()，否则 connect 必然失败。"""
+    adb_ready: bool = True
+    """ADB 端口是否真的可用（connect + shell 成功）。
+
+    `running=True` 只说明模拟器进程/Android 起来了，不代表 ADB 调试已开。
+    2026-12-12 实测：MuMu 实例 0 进程在跑，但 16384 端口拒绝连接；
+    旧逻辑直接返回实例 0，MaaFW 报 `adb shell settings` 失败，很难定位。
+    """
 
     @property
     def label(self) -> str:
         if self.emulator == "mumu":
-            state = "" if self.running else "（未启动）"
+            if not self.running:
+                state = "（未启动）"
+            elif not self.adb_ready:
+                state = "（ADB 未就绪）"
+            else:
+                state = ""
             return f"MuMu 12 实例 {self.instance}{state}"
         if self.emulator == "ldplayer":
             state = "" if self.running else "（未启动）"
@@ -127,6 +142,24 @@ def _mumu_info(manager: Path, index: int) -> dict | None:
     return data
 
 
+def _adb_ready(adb: Path, address: str) -> bool:
+    """ADB 端口是否真的能用：connect 成功 + shell echo 回 ok。
+
+    只看 `MuMuManager info` 的 `is_android_started` 不够：实例进程在跑，
+    但 ADB 调试可能没开/端口没监听，MaaFW 会在 `adb shell settings` 处
+    报一句 `child return error`，看不出是 ADB 没开。
+    """
+    try:
+        connected = _run([str(adb), "connect", address], timeout=5.0)
+        output = f"{connected.stdout or ''}{connected.stderr or ''}".lower()
+        if "cannot connect" in output or "failed" in output:
+            return False
+        result = _run([str(adb), "-s", address, "shell", "echo", "ok"], timeout=5.0)
+        return result.returncode == 0 and "ok" in (result.stdout or "").lower()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def probe_mumu(
     instance: int | None = None,
     manager: Path | None = None,
@@ -134,8 +167,10 @@ def probe_mumu(
 ) -> DeviceInfo | None:
     """探测 MuMu 实例。
 
-    instance=None 时扫描 0..max_index-1：优先返回**运行中且有 adb_port** 的实例，
-    没有则返回第一个存在的实例（running=False，调用方需要先启动）。
+    instance=None 时扫描 0..max_index-1：优先返回**运行中且 ADB 真的可用**的实例；
+    没有则返回第一个存在的实例（running=False，调用方需要先启动）；
+    有进程但 ADB 未就绪的实例也会返回（adb_ready=False），让上层给出明确提示，
+    而不是让 MaaFW 报一句看不懂的 `adb shell` 失败。
     """
     manager = manager or find_mumu_manager()
     if manager is None:
@@ -148,6 +183,7 @@ def probe_mumu(
 
     indexes = [instance] if instance is not None else range(max_index)
     fallback: DeviceInfo | None = None
+    unready: DeviceInfo | None = None
 
     for idx in indexes:
         data = _mumu_info(manager, idx)
@@ -158,14 +194,30 @@ def probe_mumu(
         started = bool(data.get("is_process_started")) and bool(data.get("is_android_started"))
 
         if started and port:
-            return DeviceInfo(
+            address = f"127.0.0.1:{int(port)}"
+            info = DeviceInfo(
                 emulator="mumu",
                 adb_path=adb.resolve(),
-                address=f"127.0.0.1:{int(port)}",
+                address=address,
                 instance=idx,
                 manager=manager,
                 running=True,
+                adb_ready=False,
             )
+            if _adb_ready(adb, address):
+                return DeviceInfo(
+                    emulator="mumu",
+                    adb_path=adb.resolve(),
+                    address=address,
+                    instance=idx,
+                    manager=manager,
+                    running=True,
+                    adb_ready=True,
+                )
+            if unready is None:
+                unready = info
+            log.warning("MuMu 实例 %s 已启动，但 ADB %s 不可用", idx, address)
+            continue
 
         if fallback is None:
             # 实例存在但没启动：记下备用，端口用官方推导规则 16384 + 32*index
@@ -176,9 +228,10 @@ def probe_mumu(
                 instance=idx,
                 manager=manager,
                 running=False,
+                adb_ready=False,
             )
 
-    return fallback
+    return unready or fallback
 
 
 def probe_ldplayer(instance: int = 0, console: Path | None = None) -> DeviceInfo | None:
@@ -209,12 +262,15 @@ def probe_ldplayer(instance: int = 0, console: Path | None = None) -> DeviceInfo
         if index != instance or not started:
             continue
         # 雷电默认 5555 起，多开步长 2
+        address = f"127.0.0.1:{5555 + index * 2}"
         return DeviceInfo(
             emulator="ldplayer",
             adb_path=adb.resolve(),
-            address=f"127.0.0.1:{5555 + index * 2}",
+            address=address,
             instance=index,
             manager=console,
+            running=True,
+            adb_ready=_adb_ready(adb, address),
         )
 
     return None
@@ -237,16 +293,25 @@ def probe_adb_devices(adb: Path | None = None) -> list[str]:
 
 
 def probe_default_device() -> DeviceInfo | None:
-    """按优先级找第一个可用设备。找不到返回 None（是环境问题，不是异常）。"""
+    """按优先级找第一个可用设备。找不到返回 None（是环境问题，不是异常）。
+
+    优先返回 `adb_ready=True` 的实例；如果 MuMu 有进程但 ADB 没开，
+    会继续试雷电，最后才退回那个未就绪的实例，让上层给出明确提示。
+    """
+    fallback: DeviceInfo | None = None
     for probe in (probe_mumu, probe_ldplayer):
         try:
             info = probe()
         except Exception as exc:  # noqa: BLE001 探测不应因单个模拟器异常而中断
-            log.warning("%s 探测异常: %s", probe.__name__, exc)
+            log.warning("%s 探测异常: %s", getattr(probe, "__name__", "probe"), exc)
             continue
-        if info is not None:
+        if info is None:
+            continue
+        if info.adb_ready:
             return info
-    return None
+        if fallback is None:
+            fallback = info
+    return fallback
 
 
 def connect_adb(info: DeviceInfo, timeout: float = 20.0) -> None:
