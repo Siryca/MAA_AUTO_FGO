@@ -48,6 +48,25 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestAutoBattleResult(unittest.TestCase):
+    """结束态语义：只有打赢/进结算算成功。
+
+    2026-12-12 审查修正：ABORTED 之前被算成功，用户点停止会得到
+    「任务成功」并继续跑收尾，和「停止」的语义相反。
+    """
+
+    def test_only_win_and_result_are_success(self):
+        from agent.battle.runtime import BattleResult
+        from agent.custom.auto_battle import is_success_result
+
+        self.assertTrue(is_success_result(BattleResult.WIN))
+        self.assertTrue(is_success_result(BattleResult.RESULT))
+        for result in (BattleResult.LOSE, BattleResult.TIMEOUT, BattleResult.ABORTED):
+            self.assertFalse(
+                is_success_result(result), f"{result.value} 不应被算成功"
+            )
+
+
 class TestLibraryAccessors(unittest.TestCase):
     """两个库不能混用（2026-11-10 实机踩到的生产级 bug）。
 

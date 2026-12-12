@@ -29,16 +29,17 @@ from typing import Literal
 
 from agent.battle.perception import BattlePhase, BattleState
 
-ActionKind = Literal["skill", "np", "card", "order_change", "master_skill"]
+ActionKind = Literal["open_cards", "skill", "np", "card", "order_change", "master_skill"]
 
 
 @dataclass(frozen=True)
 class Action:
     """一个动作。kind 决定其余字段的含义：
 
+    - open_cards: 技能阶段点「攻击」，打开出卡界面
     - skill: slot + index（1-3），target 可选（self/slotN/敌方）
-    - np: slot（从者槽位）+ index（本回合第几张宝具卡，1 起）+
-      np_charged（本回合共几张宝具卡）。宝具卡位置随张数变化，三个值必须一起给
+    - np: slot（从者槽位，1-3）。ADR-022 起宝具卡按**槽位固定坐标**点，
+      index / np_charged 只是兼容字段，执行层不再用它们推算位置
     - card: card_type（busters/arts/quick）+ slot（归属，可选）
     - order_change: from_/to_ 换人
     - master_skill: index（御主礼装技能 1-3）
@@ -56,7 +57,11 @@ class Action:
 
 @dataclass(frozen=True)
 class ActionPlan:
-    """一批动作 + 执行后应进入的阶段（用于校验）。"""
+    """一批动作 + 计划元数据。
+
+    `expect_phase` 目前**只作计划说明**，runtime 还没有拿它做校验；
+    点击是否生效由下一帧重新感知阶段来判断。别把它当成保证。
+    """
 
     actions: tuple[Action, ...] = ()
     expect_phase: str = ""

@@ -71,6 +71,23 @@ class TestInterfaceEntries(unittest.TestCase):
         for entry in ("主线调度", "日常调度"):
             self.assertIn(entry, self.nodes, f"缺少入口节点 {entry}")
 
+    def test_option_overrides_target_existing_nodes(self):
+        """选项的 pipeline_override 必须指向真实节点。
+
+        2026-12-12 审查发现：6 个选项全部指向不存在的
+        `任务配置` / `主线-配置` / `日常-配置`，选中后完全不生效。
+        """
+        missing = []
+        for name, option in (self.interface.get("option") or {}).items():
+            targets = []
+            for case in option.get("cases") or []:
+                targets += list(case.get("pipeline_override") or {})
+            targets += list(option.get("pipeline_override") or {})
+            for target in targets:
+                if target not in self.nodes:
+                    missing.append(f"{name} -> {target}")
+        self.assertEqual(missing, [], f"这些选项覆盖目标不存在: {missing}")
+
 
 class TestPipelineChains(unittest.TestCase):
     """链路连通性。"""

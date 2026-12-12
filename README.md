@@ -1,25 +1,46 @@
 # MAA_AUTO_FGO
 
-基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 的 FGO 全自动助手：自动推主线、自动清日常，Windows 单 exe 直连 MuMu / 雷电模拟器。
+基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 的 FGO 自动助手（实验性）。当前已打通一条完整闭环：主界面 → 迦勒底之门 → 每日任务 → 中级火种 → 助战 → 编队识别 → 3T 战斗 → 结算 → 回主界面。主线章节推进、清日常、GUI、资源热更尚未完成。
 
-> 当前状态：**开发中**。M0a 核心链路已跑通（探测 → 连接 → 截图），M0b 打包与 M1 尚未开始。进度见下方「开发进度」。
+> 当前状态：**M2 战斗闭环（实验性）**，3T 实测 3 回合通关；M2 验收语料仍未达标（verified 11/40、battle 5/25）。任务入口只保留「回主界面」和「刷每日任务（中级火种）」，不再把未实现的能力挂到界面上。
 
 ---
 
 ## 开发进度
 
+| 里程碑 | 状态 | 说明 |
+|---|---|---|
+| M0 连通骨架 | ✅ | 探测/连接/截图/打包链路验证；`dist` 仍是 11-08 旧产物，需重打 |
+| M1 登录与日常 | 🟡 | 冷启动归位可用；日常三个子任务导航未标定，暂不挂任务入口 |
+| M2 战斗引擎 | 🟡 | 实机 3T 通关（3 回合 / 战斗 136s）；语料验收 1/3；战败、敌方感知、换人未完成 |
+| M2.5 资源热更 | ⬜ | 未开始 |
+| M3 主线推进 | 🔴 | 当前只有「每日火种」刷本链路，没有章节 NEXT / 剧情 / 关卡计数 / 灵脉石 |
+| M4 数据管线 | 🟡 | 直接读 chaldea 数据，路径硬编码；无切片 / 增量 / 热更 |
+| M5 GUI 与发布 | 🔴 | 只有技能配置单页；PI v2 自定义动作未桥接外部客户端；exe 过期 |
+| M6 稳定性与多服 | ⬜ | 未开始 |
+
+M0 历史验收明细（2026-11-08）：
+
 | 验收项 | 状态 | 实测 |
 |---|---|---|
 | M0-2 DLL 加载 | ✅ | 开发态使用 MaaFw 自带 bin |
 | M0-3 资源加载 | ✅ | base → cn 按区服加载（jp 不参与，避免覆盖国服模板） |
-| M0-4 interface 解析 | ✅ | 3 任务 / 6 选项 |
+| M0-4 interface 解析 | ✅ | 2 任务 / 0 选项（2026-12-12 清理空选项后） |
 | M0-5 schema | ✅ | battle_plan.schema.json |
-| M0-6 设备连接 | ✅ | MuMu 12 实例 2，127.0.0.1:16448 |
+| M0-6 设备连接 | ✅ | MuMu 12 实例 2，127.0.0.1:16448（实例号随启动顺序变化） |
 | M0-7 实时画面 | ✅ | 1280×720 横屏 16:9，**单帧 10 ms**（EmulatorExtras 已启用） |
 | M0-9 headless 无 Qt | ✅ | `sys.modules` 无 PySide6 |
-| M0-10 infra 零框架 | ✅ | 38 个 unittest 全过（无 cv2 时自动跳过 16 个） |
+| M0-10 infra 零框架 | ✅ | 全量 unittest 353 条（无 cv2 时自动跳过 5 条） |
 | M0-8 回主界面 | ✅ | 真机往返验证：主界面 → 迦勒底之门 → 每日任务 → 主界面，4 步全 PASS；已在主界面时 0 点击 |
-| M0-1 打包产物 | ✅ | PyInstaller 6.22 onedir，`--selftest --with-device` 退出码 0，`--task 回主界面` 成功 |
+| M0-1 打包产物 | ✅ | PyInstaller 6.22 onedir；但 `dist` 停在 11-08，需用当前代码重打 |
+
+### 2026-12-12 审查修复
+
+- **语料重标**：`battle_skill` 两帧 `skills` 8→4（旧值是已证伪的饱和度判据快照，不是真值）；`result` 两帧 `other`→`result`（result 模板接入后基线未重标）。断言失败 4→0，verified 8→11、battle 4→5；计数门仍是 1/3。
+- **interface 清理**：删除 6 个 `pipeline_override` 指向不存在节点的选项（渠道 / 推进上限 / 灵脉石 / 每日一抽 / 战斗模式 / 种树策略）；「自动推主线」改名「刷每日任务（中级火种）」；「清日常」暂不挂任务入口，流水线骨架保留。
+- **校验器**：新增 option 覆盖目标存在性、task.option 引用存在性检查，补 3 条单测。以后「界面上选了但运行时不生效」会在静态校验阶段直接报 error。
+- **自动战斗**：`ABORTED` 不再算成功（用户点停止返回失败，不继续执行收尾）；新增连续 120 步未识别保护（实机约 60s），避免战败弹窗空转到 1200 步（约 10 分钟）。
+- **文档**：修正 `Action.np`「按张数」的过期注释、`expect_phase`「已用于校验」的失真说明，并同步本 README。
 
 ### 打包
 
@@ -59,14 +80,21 @@ python run.py --headless --selftest
 # 设备冒烟：探测 → 连接 → 截图 → 诊断
 python run.py --headless
 
+# 执行任务（--task 是 pipeline 入口节点名，不是界面标签）
+python run.py --headless --task 回主界面
+python run.py --headless --task 主线调度   # 界面上的「刷每日任务（中级火种）」
+
 # 预览（无 PySide6 时走浏览器）
 python run.py
 
-# 静态校验（含绿幕掩码守卫）
+# 静态校验（含绿幕掩码、选项覆盖目标守卫）
 python tools/validate_pipeline.py --strict
 
 # 模板验证：按清单判 PASS/FAIL/RISK/SKIP/REJECT
 G:/FGO_Auto/MaaFGO/python/python.exe tools/validate_templates.py
+
+# 语料回放（断言 + 计数门）
+G:/FGO_Auto/MaaFGO/python/python.exe tools/replay_corpus.py
 
 # 实测「截图+识别」循环速度
 G:/FGO_Auto/MaaFGO/python/python.exe tools/bench_recognition.py
@@ -119,16 +147,17 @@ python -m unittest discover -s tests
 
 ---
 
-## 目标能力
+## 目标能力与当前状态
 
-| 能力 | 说明 |
-|---|---|
-| 自动推主线 | 从章节地图自动找 NEXT，进本 → 助战 → 编队 → 战斗 → 跳剧情 → 结算 → 下一关，支持推进上限与灵脉石续关 |
-| 清日常 | 登录、每日一抽、友情十连、种树、礼物盒整理、QP / 种火 / 修炼场循环刷取 |
-| 战斗自动化 | 优先执行方案（Chaldea / 本地编辑器），无方案时走启发式策略 |
-| 模拟器直连 | MuMu 12 / 雷电 9 / 夜神 / 真机，自动探测端口，掉线重连 |
-| 单 exe 分发 | 解压双击即用，不要求 Python / Node / BBchannel |
-| 资源热更 | 游戏更新后无需重新发版，模板图与知识库独立更新 |
+| 能力 | 当前状态 | 说明 |
+|---|---|---|
+| 刷每日任务 | 🟡 可用（实验性） | 迦勒底之门 → 每日任务 → 中级火种 → 助战 → 编队识别 → 3T → 结算 → 回主界面 |
+| 自动推主线 | 🔴 未实现 | 计划从章节地图找 NEXT，进本 → 助战 → 编队 → 战斗 → 跳剧情 → 结算 → 下一关；推进上限与灵脉石续关都还没有 |
+| 清日常 | 🔴 只有骨架 | 登录/归位可用；每日一抽、友情十连、种树、礼物盒的导航尚未标定，暂不挂任务入口 |
+| 战斗自动化 | 🟡 启发式可用 | 优先执行方案（Chaldea / 本地编辑器），无方案时走启发式；战败处理、换人、御主技能尚未完成 |
+| 模拟器直连 | ✅ 可用 | MuMu 12 已验证；雷电 / 夜神 / 真机尚未实测 |
+| 单 exe 分发 | 🟡 链路可用 | PyInstaller onedir 已跑通，但当前 `dist` 是 11-08 旧产物，需重打 |
+| 资源热更 | 🔴 未实现 | 游戏更新后仍需重新发版 |
 
 ---
 
@@ -146,7 +175,7 @@ python -m unittest discover -s tests
 
 ```
 MAA_AUTO_FGO/
-├── interface.json      ProjectInterface V2 入口（草案，见文件内 TODO）
+├── interface.json      ProjectInterface V2 入口（当前 2 个任务，只暴露已验证链路）
 ├── app/                L5 Shell：PySide6 主窗口
 ├── agent/              L2 业务：Custom Action、战斗引擎、数据访问
 ├── assets/             L3/L4：pipeline、任务、选项、模板图
@@ -162,7 +191,7 @@ MAA_AUTO_FGO/
 
 ## 技术栈
 
-`MaaFramework`（控制 + 识别）· `Python 3.12`（业务）· `PySide6`（GUI）· `PyInstaller`（打包）· `chaldea-data`（知识库数据源）
+`MaaFramework`（控制 + 识别）· `Python 3.12`（业务）· `PySide6`（GUI，未完成）· `PyInstaller`（打包）· `chaldea-data`（知识库数据源）
 
 ---
 

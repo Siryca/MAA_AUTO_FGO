@@ -193,10 +193,10 @@ def _friendly_slot(target: Any) -> int | None:
 
 
 def execute(executor: Executor, plan: object) -> list[str]:
-    """按 ActionPlan 逐个执行动作，返回已执行动作的描述（供 runtime 校验）。
+    """按 ActionPlan 逐个执行动作，返回已执行动作的描述（供日志复盘）。
 
-    executor 本身不判断成败（点击是否生效由 runtime 用 expect_phase 校验），
-    这里只把动作机械地映射到坐标点击并记录执行轨迹。
+    executor 本身不判断成败；runtime 目前也**没有**用 `plan.expect_phase`
+    做校验，只能靠下一帧重新感知阶段。这里只把动作机械地映射到坐标点击。
     """
     from agent.battle.decider import Action  # noqa: PLC0415
 

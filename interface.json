@@ -1,8 +1,8 @@
 {
   "interface_version": 2,
   "name": "MAA_AUTO_FGO",
-  "description": "FGO 全自动助手：自动推主线、清日常。要求游戏画面为横屏 16:9，推荐分辨率 1280 x 720。",
-  "version": "0.1.0",
+  "description": "FGO 自动助手（实验性）：自动刷每日任务（中级火种），3T 战斗并回到主界面。要求游戏画面为横屏 16:9，推荐分辨率 1280 x 720。主线章节推进与清日常尚未实现。",
+  "version": "0.1.1",
   "license": "AGPL-3.0",
   "controller": [
     {
@@ -18,9 +18,6 @@
       "path": [
         "assets/resource/base",
         "assets/resource/cn"
-      ],
-      "option": [
-        "game_package"
       ]
     },
     {
@@ -29,21 +26,13 @@
       "path": [
         "assets/resource/base",
         "assets/resource/jp"
-      ],
-      "option": [
-        "game_package"
       ]
     }
   ],
   "group": [
     {
-      "name": "主线",
-      "label": "主线推进",
-      "default_expand": true
-    },
-    {
       "name": "日常",
-      "label": "日常清理",
+      "label": "日常",
       "default_expand": true
     },
     {
@@ -66,183 +55,17 @@
       ]
     },
     {
-      "name": "自动推主线",
-      "label": "自动推主线",
+      "name": "刷每日任务",
+      "label": "刷每日任务（中级火种）",
       "entry": "主线调度",
-      "description": "从当前章节地图开始，自动寻找 NEXT 推进，支持剧情跳过与灵脉石续关。首次使用建议推进上限设为 1。",
+      "description": "从主界面进入迦勒底之门 → 每日任务 → 中级火种，选助战、识别编队、自动战斗，结束后回到主界面。当前只实现这一条刷本链路，不是主线章节推进。",
       "controller": [
         "安卓设备"
-      ],
-      "option": [
-        "quest_limit",
-        "battle_mode",
-        "apple_policy",
-        "revive_limit"
-      ],
-      "group": [
-        "主线"
-      ]
-    },
-    {
-      "name": "清日常",
-      "label": "清日常",
-      "entry": "日常调度",
-      "description": "依次执行登录、每日一抽、友情十连、种树、礼物盒整理。任一任务失败不阻塞后续。",
-      "controller": [
-        "安卓设备"
-      ],
-      "option": [
-        "daily_summon",
-        "apple_policy"
       ],
       "group": [
         "日常"
       ]
     }
   ],
-  "option": {
-    "game_package": {
-      "type": "select",
-      "label": "游戏渠道",
-      "default_case": "bili",
-      "cases": [
-        {
-          "name": "bili",
-          "label": "B服",
-          "pipeline_override": {
-            "任务配置": {
-              "attach": {
-                "package": "com.bilibili.fatego"
-              }
-            }
-          }
-        },
-        {
-          "name": "xiaomi",
-          "label": "小米服",
-          "pipeline_override": {
-            "任务配置": {
-              "attach": {
-                "package": "com.xiaomi.fgo"
-              }
-            }
-          }
-        },
-        {
-          "name": "yyb",
-          "label": "应用宝服",
-          "pipeline_override": {
-            "任务配置": {
-              "attach": {
-                "package": "com.tencent.tmgp.fgo"
-              }
-            }
-          }
-        }
-      ]
-    },
-    "quest_limit": {
-      "type": "input",
-      "label": "推进上限",
-      "inputs": [
-        {
-          "name": "quest_limit",
-          "label": "关数",
-          "default": "1",
-          "pipeline_type": "int",
-          "verify": "^\\d+$",
-          "pattern_msg": "请输入非负整数"
-        }
-      ],
-      "pipeline_override": {
-        "主线-配置": {
-          "attach": {
-            "quest_limit": "{quest_limit}"
-          }
-        }
-      }
-    },
-    "battle_mode": {
-      "type": "select",
-      "label": "战斗方式",
-      "default_case": "auto",
-      "cases": [
-        {
-          "name": "auto",
-          "label": "方案优先，无方案走启发式"
-        },
-        {
-          "name": "heuristic",
-          "label": "只用启发式"
-        }
-      ]
-    },
-    "apple_policy": {
-      "type": "select",
-      "label": "体力不足时",
-      "default_case": "ask",
-      "cases": [
-        {
-          "name": "gold",
-          "label": "优先金苹果"
-        },
-        {
-          "name": "silver",
-          "label": "优先银苹果"
-        },
-        {
-          "name": "copper",
-          "label": "优先铜苹果"
-        },
-        {
-          "name": "ask",
-          "label": "暂停等人处理"
-        }
-      ]
-    },
-    "revive_limit": {
-      "type": "input",
-      "label": "灵脉石续关",
-      "inputs": [
-        {
-          "name": "revive_limit",
-          "label": "上限次数（0 为不续关）",
-          "default": "0",
-          "pipeline_type": "int",
-          "verify": "^\\d+$",
-          "pattern_msg": "请输入非负整数"
-        }
-      ],
-      "pipeline_override": {
-        "主线-配置": {
-          "attach": {
-            "revive_limit": "{revive_limit}"
-          }
-        }
-      }
-    },
-    "daily_summon": {
-      "type": "switch",
-      "label": "每日一抽（消耗 1 颗有偿石）",
-      "description": "当前游戏版本存在每日一抽活动。开启后首次运行需二次确认，每次消耗记入 logs/quartz-consume.log，每日最多 1 次。活动结束后该功能将移除。",
-      "default_case": "No",
-      "cases": [
-        {
-          "name": "No",
-          "label": "不执行"
-        },
-        {
-          "name": "Yes",
-          "label": "执行（需二次确认）",
-          "pipeline_override": {
-            "日常-配置": {
-              "attach": {
-                "daily_summon": true
-              }
-            }
-          }
-        }
-      ]
-    }
-  }
+  "option": {}
 }

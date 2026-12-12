@@ -88,11 +88,24 @@ class AutoBattleAction(CustomAction):
             )
             outcome = runtime.run()
             log.info("自动战斗结束: %s（出战 %s）", outcome.describe(), servant_map or "未识别")
-            # 战败 / 超时视为失败，其余（胜利 / 结算 / 主动中止）算成功，交给 pipeline 收尾
-            return outcome.result in (BattleResult.WIN, BattleResult.RESULT, BattleResult.ABORTED)
+            if outcome.result is BattleResult.ABORTED:
+                log.warning("自动战斗被用户停止，按失败返回（不继续执行收尾节点）")
+            return is_success_result(outcome.result)
         except Exception:  # noqa: BLE001
             log.exception("自动战斗异常")
             return False
+
+
+def is_success_result(result) -> bool:
+    """只有「打赢」或「进入结算」算成功。
+
+    2026-12-12 审查修正：之前把 `ABORTED` 也算成功，用户点「停止」后
+    任务结果会显示成功，并且 pipeline 继续跑收尾，语义完全反了。
+    战败 / 超时 / 用户停止都必须返回失败，让上层任务停在原地。
+    """
+    from agent.battle.runtime import BattleResult  # noqa: PLC0415
+
+    return result in (BattleResult.WIN, BattleResult.RESULT)
 
 
 def _parse_max_turns(param) -> int:

@@ -253,6 +253,27 @@ def scan_registered_actions(custom_dir: Path) -> tuple[set[str], set[str]]:
     return actions, recognitions
 
 
+def _option_override_targets(interface: dict) -> list[tuple[str, str]]:
+    """收集 option 的 pipeline_override 目标节点名。
+
+    返回 `[(选项名/分支名, 目标节点), ...]`。`pipeline_override` 的 key 是
+    **节点名**，不是任意字符串——写成不存在的节点时 MaaFW 不会报错，只是
+    静默不生效。实测 interface.json 的 6 个选项全部踩了这个坑。
+    """
+    out: list[tuple[str, str]] = []
+    for name, option in (interface.get("option") or {}).items():
+        if not isinstance(option, dict):
+            continue
+        for case in option.get("cases") or []:
+            if not isinstance(case, dict):
+                continue
+            for target in case.get("pipeline_override") or {}:
+                out.append((f"{name}/{case.get('name', '-')}", str(target)))
+        for target in option.get("pipeline_override") or {}:
+            out.append((f"{name}(input)", str(target)))
+    return out
+
+
 def validate(
     resource_root: Path,
     *,
@@ -260,6 +281,7 @@ def validate(
     custom_dir: Path | None = None,
     safety_file: Path | None = None,
     templates_file: Path | None = None,
+    interface_file: Path | None = None,
 ) -> list[Issue]:
     issues: list[Issue] = []
     files = _iter_pipeline_files(resource_root)
@@ -305,7 +327,7 @@ def validate(
     # 但 pipeline 里根本没有这两个节点——点任务直接报 entry not found，
     # 而 validate_pipeline 全绿（它当时只管「节点之间引用的完整性」，管不到入口）。
     # 入口缺失是**运行时才炸**的洞，静态校验必须兜住。
-    interface_file = ROOT / "interface.json"
+    interface_file = interface_file or ROOT / "interface.json"
     if interface_file.is_file():
         try:
             interface = json.loads(interface_file.read_text(encoding="utf-8"))
@@ -325,6 +347,33 @@ def validate(
                         str(interface_file),
                         f"任务 {task.get('name')!r} 的 entry {entry!r} 在 pipeline 里不存在"
                         f"——点这个任务会直接报 entry not found。",
+                    )
+                )
+
+        # 任务的 option 引用必须存在；否则选中这个任务的配置项会静默消失。
+        option_names = set((interface.get("option") or {}).keys())
+        for task in interface.get("task", []) or []:
+            if not isinstance(task, dict):
+                continue
+            for option_name in task.get("option") or []:
+                if option_name not in option_names:
+                    issues.append(
+                        Issue(
+                            "error",
+                            str(interface_file),
+                            f"任务 {task.get('name')!r} 引用了不存在的选项 {option_name!r}。",
+                        )
+                    )
+
+        # option 的 pipeline_override 目标必须存在；否则选中后完全不生效。
+        for label, target in _option_override_targets(interface):
+            if target not in all_names:
+                issues.append(
+                    Issue(
+                        "error",
+                        str(interface_file),
+                        f"选项 {label!r} 的 pipeline_override 指向不存在的节点 {target!r}"
+                        f"——MaaFW 不会报错，但这个选项选中后不会生效。",
                     )
                 )
 
@@ -546,6 +595,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resource", default=str(ROOT / "assets" / "resource"))
     parser.add_argument("--custom", default=str(ROOT / "agent" / "custom"))
     parser.add_argument("--safety", default=str(ROOT / "assets" / "safety" / "forbidden.json"))
+    parser.add_argument("--interface", default=str(ROOT / "interface.json"))
     parser.add_argument("--strict", action="store_true")
     args = parser.parse_args(argv)
 
@@ -554,6 +604,7 @@ def main(argv: list[str] | None = None) -> int:
         strict=args.strict,
         custom_dir=Path(args.custom),
         safety_file=Path(args.safety),
+        interface_file=Path(args.interface),
     )
 
     errors = [i for i in issues if i.level == "error"]

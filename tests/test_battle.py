@@ -414,6 +414,42 @@ class TestBattleRuntime(unittest.TestCase):
         self.assertGreater(len(clicks), 0, "应执行了选卡点击")
 
 
+class TestRuntimeStallGuard(unittest.TestCase):
+    """未知画面不能空转到 10 分钟。
+
+    2026-12-12 审查：perceive 目前不产生 DEFEAT（战败模板未标定），
+    真战败会落到 other，一直空转到 max_steps=1200（约 10 分钟）。
+    这道保护让它在连续 N 步未识别后提前返回，并说明原因。
+    """
+
+    def test_unknown_phase_stops_early(self):
+        from unittest import mock
+
+        import numpy as np
+
+        from agent.battle.perception import BattlePhase, BattleState
+        from agent.battle.runtime import BattleRuntime
+        from agent.vision.matcher import TemplateLibrary
+
+        lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        rt = BattleRuntime(
+            lambda: np.zeros((8, 8, 3), dtype=np.uint8),
+            lambda x, y: True,
+            lib,
+            max_turns=40,
+            max_stall_steps=5,
+        )
+        with mock.patch(
+            "agent.battle.runtime.perceive",
+            lambda *a, **k: BattleState(phase=BattlePhase.OTHER),
+        ):
+            outcome = rt.run()
+
+        self.assertEqual(outcome.result.value, "timeout")
+        self.assertIn("未识别", outcome.note)
+        self.assertIn("5", outcome.note)
+
+
 @needs_cv2
 class TestDecideSkills(unittest.TestCase):
     """技能释放：按从者配置顺序 + CD 状态。"""

@@ -133,6 +133,12 @@ class BattleRuntime:
         skill_config: object | None = None,
         event_sink: Callable[[object], None] | None = None,
         wave_probe: WaveProbe | None = None,
+        #: 连续「未识别画面」的步数上限。默认 120 步（实机约 0.5s/步 ≈ 60s）。
+        #:
+        #: 战败后游戏会停在「战斗不能」弹窗，而 perceive 目前**不产生 DEFEAT**
+        #: （战败模板未标定），没有这道保护会一直空转到 1200 步（约 10 分钟）。
+        #: 正常的宝具/攻击演出通常 10~15s，远低于 60s，不会误杀。
+        max_stall_steps: int = 120,
         #: 读宝具槽百分比用的 OCR（可选）。给了就用 OCR 读数字，
         #: 能识别 100% 以上的过充（模板只能认「正好 100%」）。
         np_ocr: object | None = None,
@@ -154,6 +160,7 @@ class BattleRuntime:
         self._event_sink = event_sink
         self._wave_probe = wave_probe
         self._np_ocr = np_ocr
+        self._max_stall_steps = max_stall_steps
         # 最近一次施放技能的从者槽位：技能弹「请选择对象」时用来点对应立绘。
         self._last_caster: int = 1
         #: 上一步技能**指定的目标槽位**（None = 没指定，回落到施法者自己）。
@@ -209,7 +216,9 @@ class BattleRuntime:
         # 本回合内已执行的技能/出卡动作数（方案逐条下发用）。
         done_skills = 0
         done_cards = 0
-        prev_phase: BattlePhase | None = None
+        #: 连续「未识别画面」计数。战败弹窗/卡死时靠它提前退出，
+        #: 不再等满 max_steps（1200 步 ≈ 10 分钟）。
+        stall_steps = 0
         #: 本回合是否已经出现过「出卡阶段」。
         #:
         #: ⚠ 不能写成 `prev_phase == CARD and phase == SKILL`（2026-11-14 实机踩到）：
@@ -244,6 +253,19 @@ class BattleRuntime:
             state = perceive(frame, self._library, self._np_ocr)
             self._emit("perception_ms", (time.perf_counter() - t0) * 1000, turn + 1)
             self._emit("phase", (None, state.phase.value), turn + 1)
+
+            if state.phase == BattlePhase.OTHER:
+                stall_steps += 1
+                if stall_steps >= self._max_stall_steps:
+                    return self._finish(
+                        BattleOutcome(
+                            BattleResult.TIMEOUT, turn,
+                            f"连续 {stall_steps} 步画面未识别（疑似战败/卡死），已提前停止",
+                        ),
+                        started,
+                    )
+            else:
+                stall_steps = 0
 
             if state.phase == BattlePhase.RESULT:
                 self._do_return_home(turn)
@@ -283,7 +305,6 @@ class BattleRuntime:
                 done_skills = 0
                 done_cards = 0
                 self._emit("turn", turn, turn)
-            prev_phase = state.phase
 
             if state.phase in (BattlePhase.SKILL, BattlePhase.CARD):
                 plan = decide(

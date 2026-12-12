@@ -183,5 +183,85 @@ class TestUncalibratedTemplateGuard(unittest.TestCase):
         self.assertFalse([m for m in msgs if "未标定" in m or "阈值两处不一致" in m], f"不该报错，实际 {msgs}")
 
 
+class TestInterfaceOptionGuard(unittest.TestCase):
+    """interface.json 的选项必须真的能生效。
+
+    实测踩过：6 个选项的 `pipeline_override` 全指向不存在的节点
+    （`任务配置` / `主线-配置` / `日常-配置`），MaaFW 不报错，
+    用户在界面上选完一切照旧。静态校验必须兜住这一类静默失效。
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="maafgo_iface_"))
+        base = self.tmp / "base"
+        (base / "pipeline").mkdir(parents=True)
+        (base / "pipeline" / "t.json").write_text(
+            json.dumps({"入口": {"next": []}}, ensure_ascii=False), encoding="utf-8"
+        )
+        self.interface = self.tmp / "interface.json"
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _issues(self, interface: dict):
+        self.interface.write_text(
+            json.dumps(interface, ensure_ascii=False), encoding="utf-8"
+        )
+        return validate(self.tmp, interface_file=self.interface)
+
+    def _base_interface(self, **extra) -> dict:
+        data = {
+            "interface_version": 2,
+            "task": [{"name": "测试任务", "entry": "入口"}],
+            "option": {},
+        }
+        data.update(extra)
+        return data
+
+    def test_missing_override_target_is_error(self):
+        data = self._base_interface(
+            option={
+                "渠道": {
+                    "type": "select",
+                    "cases": [
+                        {"name": "bili", "pipeline_override": {"不存在的节点": {"attach": {}}}}
+                    ],
+                }
+            }
+        )
+        msgs = [i.message for i in self._issues(data)]
+        self.assertTrue(
+            any("pipeline_override" in m and "不存在的节点" in m for m in msgs),
+            f"应当报出覆盖目标不存在，实际 issues={msgs}",
+        )
+
+    def test_existing_override_target_passes(self):
+        data = self._base_interface(
+            option={
+                "渠道": {
+                    "type": "select",
+                    "cases": [
+                        {"name": "bili", "pipeline_override": {"入口": {"pre_delay": 1}}}
+                    ],
+                }
+            }
+        )
+        msgs = [i.message for i in self._issues(data)]
+        self.assertFalse(
+            [m for m in msgs if "pipeline_override" in m],
+            f"目标存在时不该报错，实际 {msgs}",
+        )
+
+    def test_task_references_missing_option_is_error(self):
+        data = self._base_interface(
+            task=[{"name": "测试任务", "entry": "入口", "option": ["没定义"]}]
+        )
+        msgs = [i.message for i in self._issues(data)]
+        self.assertTrue(
+            any("不存在的选项" in m and "没定义" in m for m in msgs),
+            f"应当报出选项引用不存在，实际 issues={msgs}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

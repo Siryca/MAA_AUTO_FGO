@@ -325,9 +325,9 @@
     {
       "path": "captures/20261108-154000/battle_skill.png",
       "domain": "battle",
-      "verified": false,
-      "origin": "auto_baseline",
-      "note": "当前行为快照（回归基线，非专家真值）",
+      "verified": true,
+      "origin": "measured",
+      "note": "2026-12-12 人工复核：9 个技能里 5 个显示「剩余N」，可用 4；旧值 8 是已证伪的饱和度判据快照（恒报可用），不是真值。",
       "assertions": [
         {
           "kind": "phase",
@@ -337,7 +337,7 @@
         },
         {
           "kind": "skills",
-          "expect": 8,
+          "expect": 4,
           "target": "",
           "negative": false
         },
@@ -498,7 +498,7 @@
       "domain": "battle",
       "verified": true,
       "origin": "measured",
-      "note": "实测复核",
+      "note": "2026-12-12 人工复核：9 个技能里 5 个显示「剩余N」，可用 4；旧值 8 是已证伪的饱和度判据快照（恒报可用），不是真值。",
       "assertions": [
         {
           "kind": "phase",
@@ -508,7 +508,7 @@
         },
         {
           "kind": "skills",
-          "expect": 8,
+          "expect": 4,
           "target": "",
           "negative": false
         },
@@ -1048,13 +1048,13 @@
     {
       "path": "captures/20261108-200224/result.png",
       "domain": "result",
-      "verified": false,
-      "origin": "auto_baseline",
-      "note": "当前行为快照（回归基线，非专家真值）",
+      "verified": true,
+      "origin": "measured",
+      "note": "2026-12-12 人工复核：顶部「战斗结果」标题可见，阶段应为 result；旧值 other 是 result 模板接入前的行为快照。",
       "assertions": [
         {
           "kind": "phase",
-          "expect": "other",
+          "expect": "result",
           "target": "",
           "negative": false
         },
@@ -1111,13 +1111,13 @@
     {
       "path": "captures/20261108-203643/result_exp.png",
       "domain": "result",
-      "verified": false,
-      "origin": "auto_baseline",
-      "note": "当前行为快照（回归基线，非专家真值）",
+      "verified": true,
+      "origin": "measured",
+      "note": "2026-12-12 人工复核：顶部「战斗结果」标题可见，阶段应为 result；旧值 other 是 result 模板接入前的行为快照。",
       "assertions": [
         {
           "kind": "phase",
-          "expect": "other",
+          "expect": "result",
           "target": "",
           "negative": false
         },
