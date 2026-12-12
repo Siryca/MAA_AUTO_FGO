@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from agent.infra.logging import get_logger
-from agent.infra.paths import paths as get_paths
+from agent.infra.paths import is_frozen, paths as get_paths
 
 EXIT_OK = 0
 EXIT_DLL = 2
@@ -87,7 +87,8 @@ def _check_dll(report: Report, app) -> bool:
         bundled = None
 
     if bundled is not None and bundled.is_file():
-        report.add("dll", True, f"开发态：使用 MaaFw 自带 bin ({bundled.parent})")
+        origin = "打包态" if is_frozen() else "开发态"
+        report.add("dll", True, f"{origin}：使用 MaaFw 自带 bin ({bundled.parent})")
         return True
 
     report.add("dll", False, f"未找到 MaaFramework.dll（deps={deps}，MaaFw 自带 bin 也不存在）")
@@ -230,8 +231,18 @@ def _check_infra_pure(report: Report) -> bool:
     # 顶层出现即违规。cv2 不在判据内（M0-10 只点名 maa/PySide6/onnx）。
     banned = {"maa", "PySide6", "onnx", "onnxruntime"}
     infra_dir = get_paths().root / "agent" / "infra"
+    files = sorted(infra_dir.glob("*.py"))
+    if not files:
+        # 冻结态只带 Python 字节码，没有 .py 源码；这项检查改由
+        # tools/build_exe.py 在源码树可用时强制跑一遍，避免「0 个模块」空过。
+        if is_frozen():
+            report.add("infra_pure", True, "打包产物无源码；构建期已校验（tools/build_exe.py）")
+            return True
+        report.add("infra_pure", False, "找不到 agent/infra 源码，无法验证")
+        return False
+
     offenders: list[str] = []
-    for path in sorted(infra_dir.glob("*.py")):
+    for path in files:
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         except (OSError, SyntaxError) as exc:
@@ -249,7 +260,7 @@ def _check_infra_pure(report: Report) -> bool:
     if offenders:
         report.add("infra_pure", False, f"混入重框架: {offenders[:3]}")
         return False
-    report.add("infra_pure", True, f"{len(list(infra_dir.glob('*.py')))} 个模块顶层无重框架")
+    report.add("infra_pure", True, f"{len(files)} 个模块顶层无重框架")
     return True
 
 

@@ -18,8 +18,14 @@ hiddenimports = ["cv2", "numpy"]
 datas = []
 binaries = []
 
-for _pkg in ("maa", "maaagentbinary"):
-    _d, _b, _h = collect_all(_pkg)
+for _pkg in ("maa", "MaaAgentBinary"):
+    # 注意大小写：PyPI 包名是 MaaAgentBinary。写成小写时 PyInstaller 会把它
+    # 当成「不是 package 的模块」，静默收集 0 个文件（2026-12-12 实测）。
+    try:
+        _d, _b, _h = collect_all(_pkg)
+    except Exception as exc:  # 可选依赖，缺了不该阻断构建
+        print(f"跳过可选包 {_pkg}: {exc}")
+        continue
     datas += _d
     binaries += _b
     hiddenimports += _h

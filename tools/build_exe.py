@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import os
 import shutil
 import subprocess
@@ -79,6 +80,43 @@ def _dir_size(path: Path) -> float:
     return sum(f.stat().st_size for f in path.rglob("*") if f.is_file()) / 1048576
 
 
+def _check_infra_purity() -> bool:
+    """构建前校验 agent/infra 顶层没有重框架（M0-10）。
+
+    打包产物里只有字节码、没有 .py 源码，`app/selftest` 的同一项检查在冻结态
+    只能跳过；所以在源码树可用的构建期强制跑一遍，避免「0 个模块」空过。
+    """
+    banned = {"maa", "PySide6", "onnx", "onnxruntime"}
+    infra_dir = ROOT / "agent" / "infra"
+    files = sorted(infra_dir.glob("*.py"))
+    if not files:
+        print(f"  infra 纯净性：找不到源码目录 {infra_dir}")
+        return False
+
+    offenders: list[str] = []
+    for path in files:
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        except (OSError, SyntaxError) as exc:
+            offenders.append(f"{path.name}: 解析失败 {exc}")
+            continue
+        for node in tree.body:
+            names: list[str] = []
+            if isinstance(node, ast.Import):
+                names = [a.name.split(".")[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module.split(".")[0]]
+            for name in names:
+                if name in banned:
+                    offenders.append(f"{path.name}: {name}")
+
+    if offenders:
+        print(f"  infra 纯净性：混入重框架 {offenders[:5]}")
+        return False
+    print(f"  infra 纯净性：{len(files)} 个模块通过")
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--skip-smoke", action="store_true")
@@ -94,6 +132,11 @@ def main(argv: list[str] | None = None) -> int:
         # 而且 assets 里的大目录用"移动"处理更省事。
         shutil.rmtree(BUILD, ignore_errors=True)
         print("已清理 build/")
+
+    print("== 构建前检查 ==")
+    if not _check_infra_purity():
+        print("构建前检查失败，已中止")
+        return 1
 
     # 1) 把已有产物挪开。
     # PyInstaller 的 COLLECT 会 rmtree 目标目录，而删除上万个文件会触发
