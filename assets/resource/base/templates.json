@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "description": "模板清单与标定结果。声明每个模板「实际内容是什么、应该出现在哪个页面、承担什么角色、阈值多少」。验证工具据此判定，而不是拿模板去所有截图上盲试。",
-  "updated_at": "2026-11-08",
+  "updated_at": "2026-12-12",
   "region": "cn",
   "coordinate_space": "1280x720（MaaFW display_short_side=720 归一化后）",
   "principles": [
@@ -1265,6 +1265,316 @@
       "status": "verified",
       "method": "ccoeff",
       "note": "⚠ **「×」按钮有两个视觉变体，必须分开模板**（2026-11-10 实机踩到）。公告弹窗的 ×（`login/公告关闭.png`）在网页活动弹窗上只有 **0.8527**，低于阈值 → 归位卡在弹窗上 45 步、整条主线失败。这里补的是网页活动弹窗（游玩指引入口那种 web view）的 ×，实测 1.0000 / 噪声 ≤0.4376。两个模板各自 0.9 阈值，靠「任选其一命中」覆盖两种变体——**不要用调低阈值来兼容变体**（那是拿判别力换覆盖率）。"
+    },
+    "stamina/plus_zh.png": {
+      "layer": "cn",
+      "content": "主界面行动力条上的「+」按钮",
+      "role": "click_target",
+      "host": [
+        "home"
+      ],
+      "anchor": [
+        148,
+        671,
+        42,
+        42
+      ],
+      "roi": [
+        130,
+        650,
+        80,
+        70
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.9918,
+        "noise_page": "行动力回复/兑换弹窗（同一加号在遮罩下仍可见）"
+      },
+      "threshold": 0.95,
+      "status": "unverified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "图形本身在行动力回复/兑换弹窗遮罩下仍可见，不能单独当页面锚点；体力合成流程只在 ensure_home 确认主界面后点它。"
+    },
+    "stamina/recover_title_zh.png": {
+      "layer": "cn",
+      "content": "行动力回复页标题「行动力回复」",
+      "role": "page_anchor",
+      "host": [
+        "stamina_recover"
+      ],
+      "anchor": [
+        515,
+        28,
+        245,
+        44
+      ],
+      "roi": [
+        450,
+        10,
+        380,
+        80
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.435,
+        "noise_page": "青铜果实兑换页"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "2026-12-12 国服实机 1280×720 抓帧裁剪，实测标题命中 1.000，兑换页/主界面均低于 0.44。"
+    },
+    "stamina/exchange_tree_btn_zh.png": {
+      "layer": "cn",
+      "content": "行动力回复页右下角「兑换青铜树苗」按钮",
+      "role": "click_target",
+      "host": [
+        "stamina_recover"
+      ],
+      "anchor": [
+        795,
+        590,
+        250,
+        36
+      ],
+      "roi": [
+        760,
+        560,
+        340,
+        100
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.611,
+        "noise_page": "青铜果实兑换页"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "只裁按钮文字行，不含按钮下方会随剩余次数变化的数字；点击中心仍落在按钮内。"
+    },
+    "stamina/tree_title_zh.png": {
+      "layer": "cn",
+      "content": "青铜树苗兑换页标题「青铜果实」",
+      "role": "page_anchor",
+      "host": [
+        "stamina_exchange"
+      ],
+      "anchor": [
+        455,
+        72,
+        190,
+        46
+      ],
+      "roi": [
+        420,
+        50,
+        300,
+        90
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.435,
+        "noise_page": "行动力回复页"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "兑换页顶部道具名，用于确认已进入兑换页；不依赖持有数量/AP 数字。"
+    },
+    "stamina/max_plus_zh.png": {
+      "layer": "cn",
+      "content": "兑换页滑条右侧「最大」加号箭头",
+      "role": "click_target",
+      "host": [
+        "stamina_exchange"
+      ],
+      "anchor": [
+        864,
+        248,
+        68,
+        74
+      ],
+      "roi": [
+        830,
+        210,
+        240,
+        120
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.5366,
+        "noise_page": "主界面"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "只裁蓝色加号箭头，避开右侧「最大」文字和数量数字；点击中心就是加号。"
+    },
+    "stamina/exchange_btn_zh.png": {
+      "layer": "cn",
+      "content": "兑换页底部「交换」按钮文字",
+      "role": "click_target",
+      "host": [
+        "stamina_exchange"
+      ],
+      "anchor": [
+        738,
+        574,
+        152,
+        46
+      ],
+      "roi": [
+        650,
+        530,
+        300,
+        110
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.7122,
+        "noise_page": "行动力回复页"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "只裁「交换」文字与按钮内白底，不用整颗按钮外框，降低与「关闭」按钮的相似度。"
+    },
+    "stamina/done_title_zh.png": {
+      "layer": "cn",
+      "content": "兑换成功弹窗「成功获得」标题",
+      "role": "page_anchor",
+      "host": [
+        "stamina_done"
+      ],
+      "anchor": [
+        535,
+        212,
+        210,
+        44
+      ],
+      "roi": [
+        480,
+        180,
+        340,
+        100
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.34,
+        "noise_page": "行动力回复页"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "只裁「成功获得」这一行，不含「青铜果实 x2」动态数量；数量随最大兑换数变化也能命中。"
+    },
+    "stamina/close_btn_zh.png": {
+      "layer": "cn",
+      "content": "兑换成功弹窗底部「关闭」按钮",
+      "role": "click_target",
+      "host": [
+        "stamina_done"
+      ],
+      "anchor": [
+        560,
+        572,
+        165,
+        50
+      ],
+      "roi": [
+        520,
+        540,
+        300,
+        110
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.887,
+        "noise_page": "行动力回复页底部关闭按钮（同为白底但外框不同）"
+      },
+      "threshold": 0.92,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "保留整颗按钮外框以区分行动力回复页的「关闭」；阈值 0.92 与负样本 0.887 留 0.033 间隔。"
+    },
+    "stamina/close_recover_btn_zh.png": {
+      "layer": "cn",
+      "content": "行动力回复页底部「关闭」按钮",
+      "role": "click_target",
+      "host": [
+        "stamina_recover"
+      ],
+      "anchor": [
+        560,
+        590,
+        165,
+        55
+      ],
+      "roi": [
+        500,
+        560,
+        300,
+        100
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.7369,
+        "noise_page": "青铜果实兑换页"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "行动力回复页关闭按钮；成功后回到主界面，兑换成功关闭也回到这一页。"
+    },
+    "stamina/cancel_btn_zh.png": {
+      "layer": "cn",
+      "content": "青铜果实兑换页底部「取消」按钮",
+      "role": "click_target",
+      "host": [
+        "stamina_exchange"
+      ],
+      "anchor": [
+        410,
+        565,
+        112,
+        63
+      ],
+      "roi": [
+        380,
+        540,
+        180,
+        110
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.7619,
+        "noise_page": "行动力回复页"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "归位状态机用它从兑换弹窗退回行动力回复页；不与「关闭」按钮混用。"
     }
   },
   "battle_anchors_missing": {

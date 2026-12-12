@@ -184,11 +184,16 @@ class AutomationRunner:
         self._job: Any = None
         self._resource: Any = None
         self._sink: Any = None
+        self._prepared = False
         self._maa_log = get_paths().logs / "maa"
 
     @property
     def stopping(self) -> bool:
         return self._stop.is_set()
+
+    @property
+    def prepared(self) -> bool:
+        return self._prepared
 
     def stop(self) -> None:
         self._stop.set()
@@ -232,7 +237,17 @@ class AutomationRunner:
 
         return _TaskSink, _ContextSink
 
-    def run(self, task_entry: str) -> tuple[bool, str]:
+    def prepare(self) -> tuple[bool, str]:
+        """加载资源、注册 Custom Action、绑定 Tasker。
+
+        队列执行时只调用一次：Resource 的 bundle 加载和 custom 注册是 4–5 秒级
+        开销，不能让队列里的每个任务都重付一遍。
+        """
+        if self._prepared:
+            return True, "资源已加载"
+        if self._stop.is_set():
+            return False, "已停止（任务启动前）"
+
         from maa.define import LoggingLevelEnum  # noqa: PLC0415
         from maa.resource import Resource  # noqa: PLC0415
         from maa.tasker import Tasker  # noqa: PLC0415
@@ -275,14 +290,38 @@ class AutomationRunner:
         tasker.add_sink(task_sink)
         tasker.add_context_sink(context_sink)
         self._sink = (task_sink, context_sink)
+        self._prepared = True
+        return True, "资源已加载"
 
+    def run(self, task_entry: str) -> tuple[bool, str]:
+        """执行一个 pipeline 任务；同一个 runner 可连续调用多次。
+
+        `prepare()` 失败或用户已停止时不会 post_task。任务失败不会销毁
+        Tasker，队列里的下一个任务仍可继续（是否继续由调用方决定）。
+        """
         if self._stop.is_set():
-            return False, "已停止（任务启动前）"
+            return False, "已停止"
+        ok, message = self.prepare()
+        if not ok:
+            return False, message
+        tasker = self._tasker
+        if tasker is None:
+            return False, "Tasker 未初始化"
 
-        job = tasker.post_task(task_entry)
+        from agent.custom import context as battle_ctx  # noqa: PLC0415
+
+        # 每场任务清一次从者映射，避免上一场的编队状态串到下一场。
+        battle_ctx.clear_servant_map()
+
+        try:
+            job = tasker.post_task(task_entry)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("提交任务失败: %s", task_entry)
+            return False, f"提交任务失败：{exc}"
         self._job = job
         job.wait()
         ok = bool(getattr(job.status, "succeeded", False))
         if self._stop.is_set():
             return False, "已停止"
         return ok, ("成功" if ok else f"失败（MaaFW 日志: {self._maa_log}）")
+

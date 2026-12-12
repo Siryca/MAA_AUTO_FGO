@@ -232,6 +232,54 @@ class TestEnsureHome(unittest.TestCase):
         self.assertEqual(len(clicked), 1)
         self.assertTrue(any("close_web_popup" in line for line in result.trace))
 
+    def test_stamina_done_dialog_is_closed(self):
+        """体力合成成功弹窗没有左上角返回，归位要先点底部「关闭」。"""
+        nav, clicked, _ = self._nav(
+            [_FakeFrame(stamina_done=True), _FakeFrame(main_ui=True)]
+        )
+        result = nav.run()
+        self.assertTrue(result.ok)
+        self.assertEqual(clicked, [(640, 552)])
+        self.assertTrue(any("stamina_done_close" in line for line in result.trace))
+
+    def test_stamina_exchange_dialog_is_cancelled(self):
+        """兑换弹窗先点「取消」退回行动力回复页，再走关闭。"""
+        nav, clicked, _ = self._nav(
+            [_FakeFrame(stamina_cancel=True), _FakeFrame(main_ui=True)]
+        )
+        result = nav.run()
+        self.assertTrue(result.ok)
+        self.assertEqual(len(clicked), 1)
+        self.assertTrue(any("stamina_exchange_cancel" in line for line in result.trace))
+
+    def test_stamina_recover_page_is_closed(self):
+        """行动力回复页底部「关闭」也要被归位状态机识别。"""
+        nav, clicked, _ = self._nav(
+            [_FakeFrame(stamina_recover=True), _FakeFrame(main_ui=True)]
+        )
+        result = nav.run()
+        self.assertTrue(result.ok)
+        self.assertEqual(clicked, [(640, 616)])
+        self.assertTrue(any("stamina_recover_close" in line for line in result.trace))
+
+    def test_stamina_dialog_wins_over_main_ui_anchor(self):
+        """弹窗盖在主界面上时，左上角「通知」仍可见，不能误判已归位。
+
+        实机回归（2026-12-12）：兑换弹窗打开时 main_ui 命中，归位直接返回
+        「已在主界面」，随后点行动力加号被弹窗挡住，体力合成 20s 超时。
+        """
+        nav, clicked, _ = self._nav(
+            [
+                _FakeFrame(main_ui=True, stamina_cancel=True),
+                _FakeFrame(main_ui=True),
+            ]
+        )
+        result = nav.run()
+        self.assertTrue(result.ok)
+        self.assertEqual(len(clicked), 1)
+        self.assertTrue(any("stamina_exchange_cancel" in line for line in result.trace))
+        self.assertEqual(result.trace[-1], "[2] 已在主界面")
+
     def test_unknown_frame_does_not_click(self):
         """认不出的画面**不点**（fail-closed）。"""
         nav, clicked, sleeps = self._nav([_FakeFrame(), _FakeFrame(main_ui=True)])
@@ -271,6 +319,9 @@ class _FakeFrame:
         back=False,
         back_zh=False,
         close_web=False,
+        stamina_done=False,
+        stamina_cancel=False,
+        stamina_recover=False,
     ):
         self.main_ui = main_ui
         self.title = title
@@ -279,6 +330,9 @@ class _FakeFrame:
         self.back = back
         self.back_zh = back_zh
         self.close_web = close_web
+        self.stamina_done = stamina_done
+        self.stamina_cancel = stamina_cancel
+        self.stamina_recover = stamina_recover
 
 
 class _FakeHit:
@@ -302,6 +356,14 @@ class _FakeLibrary:
             return _FakeHit(bool(getattr(frame, "close", False)))
         if tpl == eh.TPL_CLOSE_WEB:
             return _FakeHit(bool(getattr(frame, "close_web", False)))
+        if tpl == eh.TPL_STAMINA_DONE:
+            return _FakeHit(bool(getattr(frame, "stamina_done", False)))
+        if tpl == eh.TPL_STAMINA_DONE_CLOSE:
+            return _FakeHit(bool(getattr(frame, "stamina_done", False)))
+        if tpl == eh.TPL_STAMINA_EXCHANGE_CANCEL:
+            return _FakeHit(bool(getattr(frame, "stamina_cancel", False)))
+        if tpl == eh.TPL_STAMINA_RECOVER_CLOSE:
+            return _FakeHit(bool(getattr(frame, "stamina_recover", False)))
         if tpl == eh.TPL_SPLASH:
             return _FakeHit(bool(getattr(frame, "splash", False)))
         if tpl == eh.TPL_CLEAR_CACHE:

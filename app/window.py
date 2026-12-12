@@ -21,6 +21,7 @@ from typing import Any
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QFont, QImage, QPixmap
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QButtonGroup,
     QComboBox,
@@ -61,7 +62,7 @@ log = get_logger("window")
 # 开发环境 chaldea 数据目录。正式版走 M4 数据管线切片（TODO）。
 _DEFAULT_CHALDEA = Path("G:/FGO_Auto/chaldea/userdata/game")
 
-APP_VERSION = "0.2.2"
+APP_VERSION = "0.3.0"
 
 
 def _name_cn_path() -> Path:
@@ -174,21 +175,28 @@ class PreviewWorker(QThread):
 
 
 class TaskWorker(QThread):
-    """在后台跑一个 pipeline 任务；stop() 可从主线程调用。"""
+    """在后台按队列顺序跑多个 pipeline 任务；stop() 可停止整个队列。
+
+    资源只加载一次（`AutomationRunner.prepare()`），后续任务复用同一个
+    `Tasker`，避免每个任务重复 4–5 秒的资源加载。某个任务失败不会中断
+    队列，最终汇总为一次 `finished_ok(False, ...)`；用户停止则立即结束队列。
+    """
 
     node = Signal(str)
+    task_started = Signal(int, int, str)  # index(1-based), total, label
+    task_finished = Signal(int, bool, str)  # index, ok, message
     finished_ok = Signal(bool, str)
 
     def __init__(
         self,
         device: Any,
-        entry: str,
+        tasks: list[tuple[str, str]],
         region: str,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._device = device
-        self._entry = entry
+        self._tasks = list(tasks)
         self._region = region
         self._runner: AutomationRunner | None = None
         self._stop_requested = False
@@ -207,6 +215,10 @@ class TaskWorker(QThread):
             pass
 
     def run(self) -> None:
+        total = len(self._tasks)
+        if total == 0:
+            self.finished_ok.emit(False, "任务队列为空")
+            return
         try:
             runner = AutomationRunner(
                 self._device,
@@ -217,11 +229,43 @@ class TaskWorker(QThread):
             if self._stop_requested:
                 self.finished_ok.emit(False, "已停止")
                 return
-            ok, message = runner.run(self._entry)
-            self.finished_ok.emit(ok, message)
+            ok, message = runner.prepare()
+            if not ok:
+                self.finished_ok.emit(False, message)
+                return
+
+            failures: list[str] = []
+            completed = 0
+            for index, (label, entry) in enumerate(self._tasks, start=1):
+                if self._stop_requested or runner.stopping:
+                    self.finished_ok.emit(
+                        False, f"已停止（完成 {completed}/{total} 个任务）"
+                    )
+                    return
+                self.task_started.emit(index, total, label)
+                ok, message = runner.run(entry)
+                completed += 1
+                self.task_finished.emit(index, ok, message)
+                if not ok:
+                    if "已停止" in message:
+                        self.finished_ok.emit(
+                            False, f"已停止（完成 {completed}/{total} 个任务）"
+                        )
+                        return
+                    failures.append(f"{label}：{message}")
+
+            if failures:
+                self.finished_ok.emit(
+                    False,
+                    f"完成 {completed}/{total} 个任务，失败 {len(failures)} 个："
+                    + "；".join(failures),
+                )
+            else:
+                self.finished_ok.emit(True, f"全部完成（{completed}/{total} 个任务）")
         except Exception as exc:  # noqa: BLE001
             log.exception("任务线程异常")
             self.finished_ok.emit(False, f"线程异常：{exc}")
+
 
 
 # ---------------------------------------------------------------------------
@@ -595,8 +639,41 @@ class ConnectionPage(QWidget):
 # ---------------------------------------------------------------------------
 
 
+class TaskListWidget(QListWidget):
+    """支持内部拖动排序，并在 drop 后保留多选项。"""
+
+    order_changed = Signal()
+
+    @staticmethod
+    def _task_name(item: QListWidgetItem | None) -> str:
+        if item is None:
+            return ""
+        task = item.data(Qt.ItemDataRole.UserRole)
+        return str(getattr(task, "name", "") or "")
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        selected = {
+            self._task_name(item) for item in self.selectedItems() if self._task_name(item)
+        }
+        current = self._task_name(self.currentItem())
+        super().dropEvent(event)
+        # InternalMove 会重建行，Qt 不保证选中状态跟着走；按任务名恢复。
+        self.clearSelection()
+        current_item: QListWidgetItem | None = None
+        for row in range(self.count()):
+            item = self.item(row)
+            name = self._task_name(item)
+            if name and name in selected:
+                item.setSelected(True)
+            if name and name == current:
+                current_item = item
+        if current_item is not None:
+            self.setCurrentItem(current_item)
+        self.order_changed.emit()
+
+
 class TaskPage(QWidget):
-    start_requested = Signal(object, str)  # TaskSpec, region
+    start_requested = Signal(object, str)  # list[TaskSpec], region
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -609,8 +686,12 @@ class TaskPage(QWidget):
 
         title = QLabel("选择任务")
         title.setObjectName("pageTitle")
-        subtitle = QLabel("任务来自 interface.json。开始前会自动连接设备并加载对应区服资源。")
+        subtitle = QLabel(
+            "任务来自 interface.json。Ctrl / Shift 可多选，拖动任务可调整顺序；"
+            "开始后会按列表顺序依次执行，资源只加载一次。"
+        )
         subtitle.setObjectName("muted")
+        subtitle.setWordWrap(True)
         outer.addWidget(title)
         outer.addWidget(subtitle)
 
@@ -624,17 +705,32 @@ class TaskPage(QWidget):
         list_head = QHBoxLayout()
         list_head.addWidget(QLabel("可用任务"))
         list_head.addStretch(1)
+        self.selected_label = QLabel("已选 0 个")
+        self.selected_label.setObjectName("muted")
+        list_head.addWidget(self.selected_label)
         self.count_label = QLabel("0 个")
         self.count_label.setObjectName("muted")
         list_head.addWidget(self.count_label)
         left_layout.addLayout(list_head)
 
-        self.list = QListWidget()
+        self.list = TaskListWidget()
         self.list.setObjectName("taskList")
         self.list.setSpacing(6)
         self.list.setWordWrap(True)
-        self.list.currentRowChanged.connect(self._on_row_changed)
+        self.list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.list.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.list.setDragEnabled(True)
+        self.list.setAcceptDrops(True)
+        self.list.setDropIndicatorShown(True)
+        self.list.setDragDropOverwriteMode(False)
+        self.list.itemSelectionChanged.connect(self._on_selection_changed)
+        self.list.order_changed.connect(self._on_order_changed)
         left_layout.addWidget(self.list, 1)
+        drag_hint = QLabel("Ctrl / Shift 多选 · 拖动排序 · 按从上到下的顺序执行")
+        drag_hint.setObjectName("muted")
+        drag_hint.setWordWrap(True)
+        left_layout.addWidget(drag_hint)
         body.addWidget(left, 3)
 
         right = Card()
@@ -688,25 +784,67 @@ class TaskPage(QWidget):
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, task)
             item.setText(f"{task.label}\n{task.description or task.entry}")
-            item.setSizeHint(QSize(0, 68))
+            # 描述最多 4 行中文；68px 会把第 3 行压到下一项上（0.3.0 截图复现）。
+            # 固定 112px 让标题 + 4 行描述都能落在项内，列表滚动由 QListWidget 负责。
+            item.setSizeHint(QSize(0, 112))
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsDragEnabled)
             self.list.addItem(item)
-        self.count_label.setText(f"{len(tasks)} 个")
+        self.count_label.setText(f"共 {len(tasks)} 个")
         if tasks:
             self.list.setCurrentRow(0)
+            self._on_selection_changed()
         else:
             self.detail_title.setText("没有可执行任务")
             self.detail_desc.setText("请检查 interface.json 的 task 列表。")
+            self.selected_label.setText("已选 0 个")
             self.start_btn.setEnabled(False)
 
-    def _on_row_changed(self, row: int) -> None:
-        task = self.current_task()
-        if task is None:
+    def selected_tasks(self) -> list[TaskSpec]:
+        """按当前列表从上到下的顺序返回选中任务。"""
+        items = [item for item in self.list.selectedItems() if item is not None]
+        items.sort(key=self.list.row)
+        out: list[TaskSpec] = []
+        for item in items:
+            task = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(task, TaskSpec):
+                out.append(task)
+        return out
+
+    def _on_order_changed(self) -> None:
+        self._tasks = [
+            task
+            for row in range(self.list.count())
+            if isinstance(
+                (task := self.list.item(row).data(Qt.ItemDataRole.UserRole)), TaskSpec
+            )
+        ]
+        self._on_selection_changed()
+
+    def _on_selection_changed(self) -> None:
+        tasks = self.selected_tasks()
+        self.selected_label.setText(f"已选 {len(tasks)} 个")
+        if not tasks:
+            self.detail_title.setText("请选择任务")
+            self.detail_desc.setText("Ctrl / Shift 多选；拖动任务可调整执行顺序。")
+            self.entry_label.setText("—")
+            self.group_label.setText("—")
             self.start_btn.setEnabled(False)
             return
-        self.detail_title.setText(task.label)
-        self.detail_desc.setText(task.description or "无描述")
-        self.entry_label.setText(task.entry)
-        self.group_label.setText(task.group or "—")
+        if len(tasks) == 1:
+            task = tasks[0]
+            self.detail_title.setText(task.label)
+            self.detail_desc.setText(task.description or "无描述")
+            self.entry_label.setText(task.entry)
+            self.group_label.setText(task.group or "—")
+        else:
+            self.detail_title.setText(f"已选 {len(tasks)} 个任务")
+            lines = [
+                f"{index}. {task.label}"
+                for index, task in enumerate(tasks, start=1)
+            ]
+            self.detail_desc.setText("将按列表顺序依次执行：\n" + "\n".join(lines))
+            self.entry_label.setText("按队列顺序")
+            self.group_label.setText("—")
         self.start_btn.setEnabled(self._connected)
 
     def set_device_connected(self, connected: bool) -> None:
@@ -714,26 +852,25 @@ class TaskPage(QWidget):
         self.start_btn.setToolTip(
             "" if connected else "请先在“连接设备”页连接模拟器"
         )
-        self.start_btn.setEnabled(connected and self.current_task() is not None)
+        self.start_btn.setEnabled(connected and bool(self.selected_tasks()))
 
     def current_task(self) -> TaskSpec | None:
-        item = self.list.currentItem()
-        if item is None:
-            return None
-        return item.data(Qt.ItemDataRole.UserRole)
+        tasks = self.selected_tasks()
+        return tasks[0] if tasks else None
 
     def _emit_start(self) -> None:
-        task = self.current_task()
-        if task is None or not self._connected:
+        tasks = self.selected_tasks()
+        if not tasks or not self._connected:
             return
-        self.start_requested.emit(task, str(self.region.currentData()))
+        self.start_requested.emit(tasks, str(self.region.currentData()))
 
     def set_running(self, running: bool) -> None:
         self.start_btn.setEnabled(
-            not running and self._connected and self.current_task() is not None
+            not running and self._connected and bool(self.selected_tasks())
         )
         self.list.setEnabled(not running)
         self.region.setEnabled(not running)
+
 
 
 # ---------------------------------------------------------------------------
@@ -748,6 +885,8 @@ class RunPage(QWidget):
         super().__init__(parent)
         self._started_at: float | None = None
         self._node_count = 0
+        self._total = 0
+        self._completed = 0
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(28, 24, 28, 20)
@@ -808,10 +947,16 @@ class RunPage(QWidget):
         info.setHorizontalSpacing(12)
         info.setVerticalSpacing(6)
         self.elapsed_label = QLabel("00:00")
+        self.progress_label = QLabel("0/0")
         self.nodes_label = QLabel("0")
         self.region_label = QLabel("—")
         for row, (name, value) in enumerate(
-            (("已运行", self.elapsed_label), ("完成节点", self.nodes_label), ("区服", self.region_label))
+            (
+                ("已运行", self.elapsed_label),
+                ("任务进度", self.progress_label),
+                ("完成节点", self.nodes_label),
+                ("区服", self.region_label),
+            )
         ):
             info.addWidget(QLabel(name), row, 0)
             info.addWidget(value, row, 1)
@@ -860,19 +1005,42 @@ class RunPage(QWidget):
 
     # ---- 状态 ----
 
-    def begin(self, task_label: str, region: str) -> None:
+    def begin(self, task_labels: list[str], region: str) -> None:
+        labels = list(task_labels)
+        self._total = len(labels)
+        self._completed = 0
         self._started_at = time.time()
         self._node_count = 0
-        self.task_title.setText(task_label)
+        self.task_title.setText(
+            f"队列：{self._total} 个任务" if self._total > 1 else (labels[0] if labels else "—")
+        )
         self.region_label.setText(region)
+        self.progress_label.setText(f"0/{self._total}")
         self.node_label.setText("加载资源…")
         self.nodes_label.setText("0")
         self.elapsed_label.setText("00:00")
         self.recent.clear()
         self.state.set_state("running", "运行中")
         self.stop_btn.setEnabled(True)
-        self.stop_btn.setText("停止任务")
-        self.append_log(f"开始任务：{task_label}（区服 {region}）")
+        self.stop_btn.setText("停止全部任务" if self._total > 1 else "停止任务")
+        self.append_log(
+            f"开始任务队列（{self._total} 个，区服 {region}）："
+            + " → ".join(labels)
+        )
+
+    def task_started(self, index: int, total: int, label: str) -> None:
+        self._total = total
+        self.task_title.setText(f"第 {index}/{total} 个：{label}")
+        self.node_label.setText("加载任务…")
+        self.append_log(f"—— 第 {index}/{total} 个任务：{label} ——")
+
+    def task_finished(self, index: int, ok: bool, message: str) -> None:
+        self._completed = index
+        self.progress_label.setText(f"{index}/{self._total}")
+        mark = "✓" if ok else "✗"
+        self.append_log(f"{mark} 第 {index}/{self._total} 个任务结束：{message}")
+        if not ok:
+            self.recent.appendPlainText(f"✗ 第 {index} 个任务失败：{message}")
 
     def finish(self, ok: bool, message: str) -> None:
         self._started_at = None
@@ -883,8 +1051,9 @@ class RunPage(QWidget):
             self.state.set_state("ok" if ok else "error", "完成" if ok else "失败")
         self.stop_btn.setEnabled(False)
         self.stop_btn.setText("停止任务")
-        self.node_label.setText("任务结束")
-        self.append_log(f"任务结束：{message}")
+        self.progress_label.setText(f"{self._completed}/{self._total}")
+        self.node_label.setText("队列结束")
+        self.append_log(f"队列结束：{message}")
         if not ok and not stopped:
             self.recent.appendPlainText(f"✗ {message}")
 
@@ -1391,24 +1560,32 @@ class MainWindow(QMainWindow):
 
     # ---- 任务 ----
 
-    def _start_task(self, task: TaskSpec, region: str) -> None:
+    def _start_task(self, tasks: object, region: str) -> None:
         if not self._session.connected:
             QMessageBox.warning(self, "设备未连接", "请先在“连接设备”页连接模拟器。")
             self._switch_page(0)
             return
         if self._task_worker is not None and self._task_worker.isRunning():
             return
+        if not isinstance(tasks, (list, tuple)):
+            return
+        selected = [task for task in tasks if isinstance(task, TaskSpec)]
+        if not selected:
+            return
 
         self._switch_page(2)
-        self._run_page.begin(task.label, region)
+        self._run_page.begin([task.label for task in selected], region)
         self._task_page.set_running(True)
         self._task_active = True
         if self._preview is not None:
             self._preview.set_interval(self._effective_preview_interval())
 
-        self._task_worker = TaskWorker(self._session.device, task.entry, region, self)
+        queue = [(task.label, task.entry) for task in selected]
+        self._task_worker = TaskWorker(self._session.device, queue, region, self)
         self._task_worker.node.connect(self._run_page.set_node)
-        self._task_worker.finished_ok.connect(self._on_task_finished)
+        self._task_worker.task_started.connect(self._run_page.task_started)
+        self._task_worker.task_finished.connect(self._run_page.task_finished)
+        self._task_worker.finished_ok.connect(self._on_queue_finished)
         self._task_worker.finished.connect(self._task_worker.deleteLater)
         self._task_worker.start()
 
@@ -1416,7 +1593,7 @@ class MainWindow(QMainWindow):
         if self._task_worker is not None:
             self._task_worker.stop()
 
-    def _on_task_finished(self, ok: bool, message: str) -> None:
+    def _on_queue_finished(self, ok: bool, message: str) -> None:
         self._run_page.finish(ok, message)
         self._task_page.set_running(False)
         self._task_worker = None
@@ -1425,9 +1602,9 @@ class MainWindow(QMainWindow):
             self._preview.set_interval(self._effective_preview_interval())
         if not ok:
             if "已停止" in message:
-                log.info("任务已停止")
+                log.info("任务队列已停止：%s", message)
             else:
-                log.warning("任务失败：%s", message)
+                log.warning("任务队列结束：%s", message)
 
     # ---- 关闭 ----
 

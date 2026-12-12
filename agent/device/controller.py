@@ -24,7 +24,11 @@ from agent.infra.logging import get_logger
 log = get_logger("controller")
 
 SCREENCAP_METHODS = 1 | 2 | 4 | 64  # 71
-INPUT_METHODS = 1 | 2 | 4 | 8  # 15
+# 2026-12-12 实测：MuMu 实例 2（1600×900 / rotation=90）走 EmulatorExtras
+# touch 时，MaaFW 会把 1280 空间的点击点再旋转一次，187,705 被送到 19,234，
+# 结果点行动力「+」变成了点左上角。截图走 EmulatorExtras 仍然正常，所以只把
+# 输入降级到 ADB / Minitouch / Maatouch，不接受 EmulatorExtras 输入。
+INPUT_METHODS = 1 | 2 | 4  # 7
 
 MUMU_EXTRAS_LIB = ("nx_main/sdk/external_renderer_ipc.dll", "shell/sdk/external_renderer_ipc.dll")
 

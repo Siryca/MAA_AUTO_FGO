@@ -70,6 +70,18 @@ ROI_BACK = (40, 0, 140, 80)
 #: 那里根本没有日文「戻る」（2026-11-10 实机踩到）。
 TPL_BACK_ZH = "back_zh.png"
 
+#: 体力合成相关弹窗（2026-12-12 国服实机抓帧）：
+#: 行动力回复页 / 青铜树苗兑换页没有左上角返回，只有底部「关闭」「取消」。
+#: 不先关掉这三类页面，归位状态机会在「认不出 → 不点」里空转到 45 步。
+TPL_STAMINA_DONE = "stamina/done_title_zh.png"
+ROI_STAMINA_DONE = (480, 180, 340, 100)
+TPL_STAMINA_DONE_CLOSE = "stamina/close_btn_zh.png"
+ROI_STAMINA_DONE_CLOSE = (520, 540, 300, 110)
+TPL_STAMINA_EXCHANGE_CANCEL = "stamina/cancel_btn_zh.png"
+ROI_STAMINA_EXCHANGE_CANCEL = (380, 540, 180, 110)
+TPL_STAMINA_RECOVER_CLOSE = "stamina/close_recover_btn_zh.png"
+ROI_STAMINA_RECOVER_CLOSE = (500, 560, 300, 100)
+
 #: 标题页推进点击点（点画面中央，不点「清除缓存」按钮本身）
 TAP_CENTER = (640, 600)
 
@@ -118,16 +130,41 @@ class EnsureHome:
     def _decide(self, frame) -> tuple[str, tuple[int, int] | None]:
         """判断当前在哪、下一步点什么。
 
-        **顺序要紧**：主界面必须先判。主界面左上角那块区域和「戻る」按钮的
-        ROI 是重叠的（都在 (40,0,140,~85)），先判主界面才不会在主界面上点「返回」。
-        同理，弹窗关闭按钮在右上角，和其它锚点不重叠，放前面只是为了让
-        「有弹窗就先关弹窗」。
+        **顺序要紧**：体力合成都弹窗必须先判，它们盖在主界面上，但左上角
+        「通知」仍露在外面，先判 main_ui 会把弹窗误当成主界面。弹窗都只提供
+        底部关闭/取消，和左上角返回的 ROI 不重叠，所以放最前面安全。
+        之后才是主界面和「返回」——主界面必须先于返回判，避免在主界面上点返回。
         """
-        # 1) 终点：主界面
+        # 1) 体力合成相关页面：这些是**盖在主界面上的弹窗**。
+        #    左上角「通知」在主界面和弹窗背后都可见，main_ui 会误判成已归位，
+        #    所以必须先于 main_ui 判断并关掉。顺序按「最上层弹窗优先」。
+        done = self._hit(frame, TPL_STAMINA_DONE, ROI_STAMINA_DONE)
+        if done.matched:
+            close = self._hit(frame, TPL_STAMINA_DONE_CLOSE, ROI_STAMINA_DONE_CLOSE)
+            if close.matched:
+                # 模板锚点 [560,572,165,50] 偏按钮下沿，中心 y=599 落在描边上，
+                # 实机点击不生效（2026-12-12 成功弹窗关不掉）。按钮实际中心约
+                # (640,552)，这里用固定点击点，不再用 close.center。
+                return "stamina_done_close", (640, 552)
+            return "unknown", None
+
+        cancel = self._hit(frame, TPL_STAMINA_EXCHANGE_CANCEL, ROI_STAMINA_EXCHANGE_CANCEL)
+        if cancel.matched:
+            return "stamina_exchange_cancel", cancel.center
+
+        recover_close = self._hit(
+            frame, TPL_STAMINA_RECOVER_CLOSE, ROI_STAMINA_RECOVER_CLOSE
+        )
+        if recover_close.matched:
+            # 行动力回复页「关闭」按钮实际中心约 (640,616)，模板中心 y=599
+            # 虽在按钮内，但贴近上沿；固定到中心更稳。
+            return "stamina_recover_close", (640, 616)
+
+        # 2) 终点：主界面
         if self._hit(frame, TPL_MAIN_UI, ROI_MAIN_UI).matched:
             return "done", None
 
-        # 2) 弹窗关闭（公告/回归奖励/补偿/网页活动……内容天天变，× 按钮固定）
+        # 3) 弹窗关闭（公告/回归奖励/补偿/网页活动……内容天天变，× 按钮固定）
         #    两个视觉变体都要试：公告弹窗 / 网页活动弹窗
         for tag, tpl in (("close_popup", TPL_CLOSE), ("close_web_popup", TPL_CLOSE_WEB)):
             close = self._hit(frame, tpl, ROI_CLOSE)

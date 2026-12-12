@@ -2,7 +2,7 @@
 
 基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 的 FGO 自动助手（实验性）。当前已打通一条完整闭环：主界面 → 迦勒底之门 → 每日任务 → 自动选可打难度 → 助战 → 编队识别 → 3T 战斗 → 结算 → 回主界面。桌面客户端（PySide6）已可用，主线章节推进、资源热更尚未完成。
 
-> 当前状态：**M2 战斗闭环 + 桌面客户端（实验性）**，3T 实测 3 回合通关；M2 验收语料仍未达标（verified 11/40、battle 5/25）。任务入口只保留「回主界面」和「刷每日任务（自动选可打难度）」，不再把未实现的能力挂到界面上。2026-12-12 实机链路已能进迦勒底之门、进每日任务列表并自动跳过已完成的难度；当前账号卡在「从者数 1001/1000 超上限」，腾出 1 个从者位后才能继续出击。
+> 当前状态：**M2 战斗闭环 + 桌面客户端（实验性）**，3T 实测 3 回合通关；M2 验收语料仍未达标（verified 11/40、battle 5/25）。任务入口为「回主界面」「刷每日任务（自动选可打难度）」「体力合成」；任务页支持多选、拖动排序和顺序队列执行。2026-12-12 实机链路已能进迦勒底之门、进每日任务列表并自动跳过已完成的难度；当前账号卡在「从者数 1001/1000 超上限」，腾出 1 个从者位后才能继续出击。体力合成已实机跑通完整成功链路：AP 169 时一次兑换 4 个（最大），AP 9 收尾；用户复现的「148 AP 只换 2 个」已定位为点蓝色加号只 +1，现改为把滑条拖到最右端。
 
 ---
 
@@ -25,14 +25,14 @@ M0 历史验收明细（2026-11-08）：
 |---|---|---|
 | M0-2 DLL 加载 | ✅ | 开发态使用 MaaFw 自带 bin |
 | M0-3 资源加载 | ✅ | base → cn 按区服加载（jp 不参与，避免覆盖国服模板） |
-| M0-4 interface 解析 | ✅ | 2 任务 / 0 选项（2026-12-12 清理空选项后） |
+| M0-4 interface 解析 | ✅ | 3 任务 / 0 选项（2026-12-12 新增「体力合成」） |
 | M0-5 schema | ✅ | battle_plan.schema.json |
 | M0-6 设备连接 | ✅ | MuMu 12 实例 2，127.0.0.1:16448（客户端会枚举所有实例并默认选中 ADB 就绪的那个；实例号随启动顺序变化） |
 | M0-7 实时画面 | ✅ | 1280×720 横屏 16:9，**单帧 10 ms**（EmulatorExtras 已启用） |
 | M0-9 headless 无 Qt | ✅ | 源码态 `sys.modules` 无 PySide6；冻结态 GUI 构建由 PyInstaller 的 PySide6 runtime hook 预加载 Qt，自检按“冻结态 GUI 构建”放行 |
-| M0-10 infra 零框架 | ✅ | 全量 unittest 395 条（无 cv2 时自动跳过 5 条） |
+| M0-10 infra 零框架 | ✅ | 全量 unittest 415 条（无 cv2 时自动跳过 5 条） |
 | M0-8 回主界面 | ✅ | 真机往返验证：主界面 → 迦勒底之门 → 每日任务 → 主界面，4 步全 PASS；已在主界面时 0 点击；2026-12-12 补章节地图「管理室」与终章地球地图「管理室」两个变体 |
-| M0-1 打包产物 | ✅ | PyInstaller 6.22.3 onedir；2026-12-12 用 PySide6 客户端重打，`console=False`、583.8 MB，冻结态 `--headless --selftest` 退出码 0 |
+| M0-1 打包产物 | ✅ | PyInstaller 6.22.3 onedir；2026-12-12 用 PySide6 客户端重打，`console=False`、583.9 MB，冻结态 `--headless --selftest` 退出码 0 |
 
 ### 2026-12-12 审查修复
 
@@ -56,6 +56,20 @@ M0 历史验收明细（2026-11-08）：
 - **实机**：`run.py --headless --task 主线调度` 日志确认 `初级 y=132 可打 / 中级 y=320 已完成 / 上级 y=509 已完成`，随后 `已选难度 初级 @ (928,177)`。选择器本身通过。
 - **回主界面补强**：终章入口地图用 `back_zh.png`（0.9999，`back.png` 0.454）；退回 Ordeal Call 地球地图后，`btn_myroom_zh.png` 只有 0.8976，低于 0.92。新增第二个变体 `btn_myroom_oc_zh.png`（地球地图 1.0000，Traum 地图 0.8976）和 `回主界面-管理室-终章` 分支，两个地图各命中一个变体，不靠降阈值迁就背景。
 
+### 2026-12-12 体力合成与任务队列（0.3.0）
+
+- **新任务「体力合成」**：`assets/resource/base/pipeline/50_stamina.json` 13 个节点，链路为 主界面行动力「+」→ 行动力回复页 → 兑换青铜树苗 → 兑换页「拖到最大」→「交换」→ 成功弹窗「关闭」→ 回复页「关闭」→ `ensure_home` 收尾。前置 AP ≥ 40、青铜树苗 ≥ 1；AP 不足 40 时数量只能为 1，「交换」不生效，任务会在「确认完成」明确失败，不会假装成功。一次任务只兑换一次。
+- **最大数量（实机回归）**：蓝色三角加号是 +1，且命中区与滑条右端重叠。用户 148 AP 时点 `(915,309)` 把默认的 3 拖成了 2，只换到 2 个。现在改成 `Swipe` 从滑条内 `(780,285,40,30)` 拖到右端 `(850,300)`，AP 169 实机一次兑换 4 个（169 → 9），成功弹窗正常关闭；模板 `max_plus_zh` 仅保留作页面参考，不再用于点击。
+- **关闭按钮点击点修正**：`close_btn_zh` 模板锚点偏按钮下沿，中心 y=599 落在描边上，实机点击不关闭成功弹窗。`体力合成-关闭完成` 改用 `target [600,535,80,50]`（中心 640,552）；`ensure_home` 对成功弹窗/回复页分别使用固定点 `(640,552)` / `(640,616)`。实机从成功弹窗启动，归位依次关闭成功弹窗、回复页并回主界面。
+- **新模板 10 张**：`assets/resource/cn/image/stamina/`。`plus_zh` 只裁金色菱形加号；`max_plus_zh` 只裁滑条右侧蓝色加号，避开「最大」文字和动态数字；`exchange_tree_btn_zh` 只裁按钮文字行，不含剩余次数；`done_title_zh` 只裁「成功获得」，不含 `x2` 动态数量。`templates.json` 由 43 条增至 53 条。
+- **`ensure_home` 弹窗优先**：行动力回复页、兑换页、成功弹窗都盖在主界面上，但左上角「通知」仍可见。旧顺序先判 `main_ui`，会把弹窗误判成主界面；现在先关这三类弹窗，再判主界面。实机从兑换页启动，归位依次执行 `stamina_exchange_cancel` → `stamina_recover_close` → 已在主界面。
+- **点击链路修复（MuMu rotation=90）**：MaaFW 5.14.3 的 EmulatorExtras 输入会把 1280 空间的点再旋转一次，实测 `(187,705)` 被送到 `(19,234)`，点行动力加号变成点左上角，20s 超时。截图仍走 EmulatorExtras（单帧约 10 ms），输入位标志从 `15` 降为 `7`（ADB/Minitouch/Maatouch）。修复后实机点击点：加号 `(160~177,678~690)`、兑换树苗 `(918~969,597~616)`、交换 `(759~840,583~612)`；最大数量改走滑条拖动，不再点 `(915,309)`。
+- **任务列表多选 + 拖动排序**：`TaskListWidget` 在 `dropEvent` 前记录选中任务名，`super().dropEvent()` 后按任务名恢复多选；`TaskPage` 用 `ExtendedSelection + InternalMove`，`selected_tasks()` 按列表行号排序。Ctrl / Shift 多选，拖动调整顺序，右侧实时显示「已选 N 个」和队列顺序。任务页截图：`docs/ui-mockups/06_tasks_0.3.0.png`。
+- **顺序队列**：`TaskWorker` 接收 `list[(label, entry)]`，`AutomationRunner.prepare()` 只加载一次资源，随后按队列逐个 `runner.run(entry)`；单个任务失败继续下一个，用户停止则立即结束队列；最终汇总一次成功/失败。运行页新增「任务进度：第 N/M 个：标签」。
+- **实机验证**：`run.py --headless --task 体力合成` 已在 AP 169/140 下完整跑通：加号 → 回复页 → 兑换页 → 拖到最大（4 个）→ 交换 → 成功弹窗 → 关闭回复页 → 主界面，退出码 0，AP 169→9。用户反馈的 148 AP 只换 2 个，是因为旧节点点蓝色加号（+1）且命中滑条右端，现已改为拖到最右端。AP 29 时也验证了失败路径：数量只能为 1，交换不生效，任务在「确认完成」失败，不会假成功。
+- **测试**：新增 `tests/test_stamina_pipeline.py` 9 条、`tests/test_window.py` 多选/排序/队列/进度用例、`tests/test_main_chain.py` 弹窗优先回归；全量 415 条通过（0 跳过）。`tools/validate_pipeline.py --strict` 为 0 error / 0 warning。
+- **打包**：0.3.0 已重打 `dist/MAA_AUTO_FGO`，583.9 MB；冻结态 `--headless --selftest` 6 项 OK、退出码 0；GUI 启动检测到 2 个实例并自动选 ADB 就绪的实例 2。
+
 ### 2026-12-12 桌面客户端
 
 - **完整四页客户端**：`app/window.py` 重写为侧边栏四页——连接设备、任务、运行、设置（内置原「战斗配置」）。连接页自动探测并显示 ADB 地址/模拟器/路径/分辨率/单帧耗时；任务页读 `interface.json`，设备未连接时禁用开始；运行页显示实时画面、当前节点、完成节点数、耗时、最近事件、可滚动日志和停止按钮。
@@ -65,7 +79,7 @@ M0 历史验收明细（2026-11-08）：
 - **探测环境隔离**：`agent/device/probe.py::_run()` 启动 MuMuManager 前清掉 `QT_QPA_PLATFORM` / `QT_PLUGIN_PATH` 等变量，避免客户端自己的 Qt 环境让 MuMuManager 弹「no Qt platform plugin」错误框。
 - **高 DPI 自适应**：初始窗口按 `QApplication.primaryScreen().availableGeometry()` 收缩并居中，150% 缩放的 1080p 屏幕（逻辑 1280×720）不会再顶出屏幕底部。
 - **60 FPS 预览**：预览默认 16 ms/帧，设置页提供「流畅 60 / 均衡 30 / 省电 5」三档，运行页显示实际 FPS。任务运行时自动降到 33 ms（约 30 FPS），离开运行页或最小化时降到 200 ms（约 5 FPS），并丢弃主线程尚未消费的旧帧，避免预览和识别抢 controller。实测 1280×720 截图 8.4–9.5 ms/帧，客户端空闲稳定 62 FPS；120 FPS 受 MaaFW 逐帧 job 限制，实测上限约 90 FPS。
-- **打包发布**：`MAA_AUTO_FGO.spec` 保留 PySide6 的 Core/Gui/Widgets，排除 WebEngine/Quick/PDF/Multimedia 等未用模块；`console=False`，双击无黑色控制台。`dist/MAA_AUTO_FGO/MAA_AUTO_FGO.exe` 为 583.8 MB。
+- **打包发布**：`MAA_AUTO_FGO.spec` 保留 PySide6 的 Core/Gui/Widgets，排除 WebEngine/Quick/PDF/Multimedia 等未用模块；`console=False`，双击无黑色控制台。`dist/MAA_AUTO_FGO/MAA_AUTO_FGO.exe` 为 583.9 MB（2026-12-12 0.3.0 重打，冻结态自检 6 项 OK）。
 - **测试**：新增 `tests/test_client.py` 11 条、`tests/test_device_probe.py` 16 条；全量 395 条通过 / 5 条跳过。
 
 ### 已知阻塞（2026-12-12 实机）
@@ -108,8 +122,8 @@ G:\FGO_Auto\MaaFGO\python\python.exe tools\validate_templates.py
 `python run.py` 启动 PySide6 客户端（未安装 PySide6 时仍回退浏览器预览）：
 
 - **连接设备**：枚举 MuMu / 雷电的所有实例，显示实例数量、名称、ADB 地址和就绪状态；默认选中 ADB 就绪实例，可用下拉框切换；连接后显示分辨率与单帧耗时。
-- **任务**：任务列表来自 `interface.json`，显示入口、分组和说明；设备未连接时开始按钮禁用。
-- **运行**：实时画面（独立截图线程，任务运行时继续刷新）、当前节点、完成节点数、耗时、最近事件与可滚动日志；支持停止任务。
+- **任务**：任务列表来自 `interface.json`，显示入口、分组和说明；设备未连接时开始按钮禁用。支持 Ctrl / Shift 多选、拖动排序；开始后按列表从上到下依次执行，右侧显示队列顺序，运行页显示「第 N/M 个」进度。
+- **运行**：实时画面（独立截图线程，任务运行时继续刷新）、当前节点、完成节点数、耗时、最近事件与可滚动日志；多任务时停止按钮为「停止全部任务」，停止会结束整个队列。
 - **设置**：预览刷新间隔、日志/数据目录、从者技能释放顺序。
 
 任务执行复用 `app/client.py` 的 `AutomationRunner`：资源按 base → 区服加载，注册 `agent/custom` 全部动作，`Tasker` 在工作线程中创建；`TaskerEventSink` + `ContextEventSink` 把节点事件转成 Qt 信号。停止按钮调用 `Tasker.post_stop()`，不会阻塞界面。
@@ -148,7 +162,8 @@ python -m unittest discover -s tests -t .
 
 ### 已知环境差异
 
-- **EmulatorExtras 需要显式配置**：MaaFramework 不会自动探测 MuMu 路径，必须在 `AdbController` 的 `config` 里给 `extras.mumu.enable / path / index`。缺这项时上层会回退到普通 ADB，功能正常但截图慢 30 倍以上（实测 328 ms vs 10 ms）。已在 `agent/device/controller.py::build_extras_config` 处理。
+- **EmulatorExtras 需要显式配置**：MaaFramework 不会自动探测 MuMu 路径，必须在 `AdbController` 的 `config` 里给 `extras.mumu.enable / path / index`。缺这项时上层会回退到普通 ADB，截图慢 30 倍以上（实测 328 ms vs 10 ms）。已在 `agent/device/controller.py::build_extras_config` 处理。
+- **EmulatorExtras 输入在 rotation=90 下有坐标 bug**：同一份配置只用于截图，输入位标志固定为 `1|2|4`（ADB/Minitouch/Maatouch）。实测 MaaFW 5.14.3 会把 1280 空间的点击点再旋转一次（`(187,705)` → `(19,234)`），导致点加号变成点左上角；截图不受影响。若以后换模拟器/分辨率，先验证 `Node.Action.Succeeded` 里的 `point` 和实际落点一致，再把 `8` 加回输入位标志。
 - **PySide6 与 Qt 环境**：当前嵌入式 Python 已安装 PySide6 6.12.1，`run.py` 默认启动完整客户端；未安装时退回浏览器预览。探测模拟器时会清掉 `QT_QPA_PLATFORM` 等 Qt 环境变量，避免 MuMuManager 继承 offscreen 配置后弹「no Qt platform plugin」。
 
 ---

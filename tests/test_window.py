@@ -71,5 +71,170 @@ class TestSkillConfigPage(unittest.TestCase):
         self.assertEqual(page._current_order(), (3, 2, 1))
 
 
+@needs_pyside
+class TestTaskPage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from PySide6.QtWidgets import QAbstractItemView
+
+        from app.client import TaskSpec
+        from app.window import TaskPage
+
+        self.TaskSpec = TaskSpec
+        self.QAbstractItemView = QAbstractItemView
+        self.page = TaskPage()
+        self.tasks = [
+            TaskSpec(name="A", label="任务 A", entry="A"),
+            TaskSpec(name="B", label="任务 B", entry="B"),
+            TaskSpec(name="C", label="任务 C", entry="C"),
+        ]
+        self.page.load(self.tasks)
+        self.page.set_device_connected(True)
+
+    def test_selection_mode_and_drag_mode(self):
+        self.assertEqual(
+            self.page.list.selectionMode(),
+            self.QAbstractItemView.SelectionMode.ExtendedSelection,
+        )
+        self.assertEqual(
+            self.page.list.dragDropMode(),
+            self.QAbstractItemView.DragDropMode.InternalMove,
+        )
+
+    def test_multi_select_returns_list_order(self):
+        self.page.list.item(2).setSelected(True)
+        names = [task.name for task in self.page.selected_tasks()]
+        self.assertEqual(names, ["A", "C"])
+        self.assertEqual(self.page.selected_label.text(), "已选 2 个")
+        self.assertIn("按列表顺序", self.page.detail_desc.text())
+
+    def test_start_emits_all_selected_tasks(self):
+        emitted = []
+        self.page.start_requested.connect(lambda tasks, region: emitted.append((tasks, region)))
+        self.page.list.item(1).setSelected(True)
+        self.page._emit_start()
+        self.assertEqual(len(emitted), 1)
+        tasks, region = emitted[0]
+        self.assertEqual([task.name for task in tasks], ["A", "B"])
+        self.assertEqual(region, "cn")
+
+    def test_order_changed_updates_internal_tasks(self):
+        item = self.page.list.takeItem(2)
+        self.page.list.insertItem(0, item)
+        self.page._on_order_changed()
+        self.assertEqual([task.name for task in self.page._tasks], ["C", "A", "B"])
+
+
+@needs_pyside
+class TestTaskWorkerQueue(unittest.TestCase):
+    """队列执行：资源只 prepare 一次、失败继续、停止不启动。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_prepare_once_and_continue_after_failure(self):
+        from unittest.mock import patch
+
+        import app.window as window
+
+        calls = []
+
+        class FakeRunner:
+            def __init__(self, device, region="cn", on_node=None):
+                self.stopping = False
+
+            def prepare(self):
+                calls.append("prepare")
+                return True, "ok"
+
+            def run(self, entry):
+                calls.append(entry)
+                return entry != "B", ("ok" if entry != "B" else "bad")
+
+            def stop(self):
+                pass
+
+        started, finished, final = [], [], []
+        with patch.object(window, "AutomationRunner", FakeRunner):
+            worker = window.TaskWorker(
+                None, [("A", "A"), ("B", "B"), ("C", "C")], "cn"
+            )
+            worker.task_started.connect(
+                lambda index, total, label: started.append((index, total, label))
+            )
+            worker.task_finished.connect(
+                lambda index, ok, msg: finished.append((index, ok, msg))
+            )
+            worker.finished_ok.connect(lambda ok, msg: final.append((ok, msg)))
+            worker.run()
+
+        self.assertEqual(calls, ["prepare", "A", "B", "C"])
+        self.assertEqual(started, [(1, 3, "A"), (2, 3, "B"), (3, 3, "C")])
+        self.assertEqual([item[1] for item in finished], [True, False, True])
+        self.assertFalse(final[0][0])
+        self.assertIn("失败 1 个", final[0][1])
+
+    def test_stop_before_run_does_not_prepare(self):
+        from unittest.mock import patch
+
+        import app.window as window
+
+        class FakeRunner:
+            def __init__(self, device, region="cn", on_node=None):
+                self.stopping = False
+
+            def prepare(self):
+                raise AssertionError("停止后不应加载资源")
+
+            def run(self, entry):
+                raise AssertionError("停止后不应执行任务")
+
+            def stop(self):
+                pass
+
+        final = []
+        with patch.object(window, "AutomationRunner", FakeRunner):
+            worker = window.TaskWorker(None, [("A", "A")], "cn")
+            worker.finished_ok.connect(lambda ok, msg: final.append((ok, msg)))
+            worker.stop()
+            worker.run()
+
+        self.assertEqual(final, [(False, "已停止")])
+
+
+@needs_pyside
+class TestRunPageQueue(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_queue_progress_and_final_state(self):
+        from app.window import RunPage
+
+        page = RunPage()
+        page.begin(["任务 A", "任务 B"], "cn")
+        self.assertEqual(page.progress_label.text(), "0/2")
+        self.assertEqual(page.stop_btn.text(), "停止全部任务")
+        page.task_started(1, 2, "任务 A")
+        self.assertIn("第 1/2 个", page.task_title.text())
+        page.task_finished(1, True, "成功")
+        self.assertEqual(page.progress_label.text(), "1/2")
+        page.task_finished(2, False, "失败")
+        page.finish(False, "完成 2/2 个任务，失败 1 个：任务 B：失败")
+        self.assertEqual(page.progress_label.text(), "2/2")
+        self.assertEqual(page.state.text(), "失败")
+
+
+
 if __name__ == "__main__":
     unittest.main()
