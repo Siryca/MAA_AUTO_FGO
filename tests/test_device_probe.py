@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,8 +12,12 @@ from unittest.mock import patch
 from agent.device.probe import (
     DeviceInfo,
     _adb_ready,
+    list_devices,
+    pick_default_device,
     probe_default_device,
+    probe_ldplayer_all,
     probe_mumu,
+    probe_mumu_all,
 )
 
 
@@ -141,6 +146,99 @@ class TestProbeMumu(unittest.TestCase):
         self.assertEqual(info.instance, 2)
         mocked.assert_called_once()
         self.assertEqual(mocked.call_args.args[1], 2)
+
+
+class TestProbeAllDevices(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.manager = Path(self._tmp.name) / "MuMuManager.exe"
+        self.manager.write_bytes(b"")
+        (Path(self._tmp.name) / "adb.exe").write_bytes(b"")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_mumu_all_keeps_ready_and_unready_instances(self):
+        mapping = {
+            "0": {
+                "index": "0",
+                "adb_port": 16384,
+                "is_process_started": True,
+                "is_android_started": True,
+                "name": "MuMu安卓设备",
+            },
+            "2": {
+                "index": "2",
+                "adb_port": 16448,
+                "is_process_started": True,
+                "is_android_started": True,
+                "name": "MuMu安卓设备-1-1",
+            },
+        }
+
+        def fake_run(args, timeout=10.0):
+            return CompletedProcess(args, 0, json.dumps(mapping), "")
+
+        def fake_ready(adb, address):
+            return address.endswith("16448")
+
+        with patch("agent.device.probe._run", side_effect=fake_run), patch(
+            "agent.device.probe._adb_ready", side_effect=fake_ready
+        ):
+            devices = probe_mumu_all(manager=self.manager)
+
+        self.assertEqual([d.instance for d in devices], [0, 2])
+        self.assertFalse(devices[0].adb_ready)
+        self.assertEqual(devices[0].name, "MuMu安卓设备")
+        self.assertTrue(devices[1].adb_ready)
+        self.assertEqual(devices[1].address, "127.0.0.1:16448")
+        self.assertIn("MuMu安卓设备-1-1", devices[1].label)
+
+    def test_mumu_all_returns_empty_for_missing_manager(self):
+        self.assertEqual(probe_mumu_all(manager=Path("missing.exe")), [])
+
+    def test_ldplayer_all_parses_instances(self):
+        console = Path(self._tmp.name) / "ldconsole.exe"
+        console.write_bytes(b"")
+        (Path(self._tmp.name) / "adb.exe").write_bytes(b"")
+
+        def fake_run(args, timeout=10.0):
+            return CompletedProcess(
+                args,
+                0,
+                "0,雷电模拟器,0,0,1,0,0\n1,雷电模拟器-1,0,0,0,0,0\n",
+                "",
+            )
+
+        with patch("agent.device.probe._run", side_effect=fake_run), patch(
+            "agent.device.probe._adb_ready", return_value=True
+        ):
+            devices = probe_ldplayer_all(console=console)
+
+        self.assertEqual([d.instance for d in devices], [0, 1])
+        self.assertTrue(devices[0].running)
+        self.assertFalse(devices[1].running)
+        self.assertFalse(devices[1].adb_ready)
+        self.assertEqual(devices[1].address, "127.0.0.1:5557")
+
+    def test_list_devices_combines_emulators(self):
+        mumu = _device("mumu", "127.0.0.1:16448", instance=2)
+        ld = _device("ldplayer", "127.0.0.1:5555", instance=0)
+        with patch("agent.device.probe.probe_mumu_all", return_value=[mumu]), patch(
+            "agent.device.probe.probe_ldplayer_all", return_value=[ld]
+        ):
+            devices = list_devices()
+
+        self.assertEqual(devices, [mumu, ld])
+
+    def test_pick_default_prefers_ready_then_running(self):
+        unready = _device("mumu", "127.0.0.1:16384", adb_ready=False, instance=0)
+        ready = _device("mumu", "127.0.0.1:16448", adb_ready=True, instance=2)
+        stopped = _device("mumu", "127.0.0.1:16480", adb_ready=False, running=False, instance=3)
+
+        self.assertIs(pick_default_device([unready, ready, stopped]), ready)
+        self.assertIs(pick_default_device([unready, stopped]), unready)
+        self.assertIsNone(pick_default_device([]))
 
 
 class TestProbeDefaultDevice(unittest.TestCase):

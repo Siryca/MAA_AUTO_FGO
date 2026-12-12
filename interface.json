@@ -2,7 +2,7 @@
   "interface_version": 2,
   "name": "MAA_AUTO_FGO",
   "description": "FGO 自动助手（实验性）：自动刷每日任务（自动选当前可打难度），3T 战斗并回到主界面。要求游戏画面为横屏 16:9，推荐分辨率 1280 x 720。主线章节推进与清日常尚未实现。",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "license": "AGPL-3.0",
   "controller": [
     {

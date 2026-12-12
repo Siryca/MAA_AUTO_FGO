@@ -27,10 +27,10 @@ M0 历史验收明细（2026-11-08）：
 | M0-3 资源加载 | ✅ | base → cn 按区服加载（jp 不参与，避免覆盖国服模板） |
 | M0-4 interface 解析 | ✅ | 2 任务 / 0 选项（2026-12-12 清理空选项后） |
 | M0-5 schema | ✅ | battle_plan.schema.json |
-| M0-6 设备连接 | ✅ | MuMu 12 实例 2，127.0.0.1:16448（探测会跳过 ADB 未就绪的实例，实例号随启动顺序变化） |
+| M0-6 设备连接 | ✅ | MuMu 12 实例 2，127.0.0.1:16448（客户端会枚举所有实例并默认选中 ADB 就绪的那个；实例号随启动顺序变化） |
 | M0-7 实时画面 | ✅ | 1280×720 横屏 16:9，**单帧 10 ms**（EmulatorExtras 已启用） |
 | M0-9 headless 无 Qt | ✅ | 源码态 `sys.modules` 无 PySide6；冻结态 GUI 构建由 PyInstaller 的 PySide6 runtime hook 预加载 Qt，自检按“冻结态 GUI 构建”放行 |
-| M0-10 infra 零框架 | ✅ | 全量 unittest 388 条（无 cv2 时自动跳过 5 条） |
+| M0-10 infra 零框架 | ✅ | 全量 unittest 395 条（无 cv2 时自动跳过 5 条） |
 | M0-8 回主界面 | ✅ | 真机往返验证：主界面 → 迦勒底之门 → 每日任务 → 主界面，4 步全 PASS；已在主界面时 0 点击；2026-12-12 补章节地图「管理室」与终章地球地图「管理室」两个变体 |
 | M0-1 打包产物 | ✅ | PyInstaller 6.22.3 onedir；2026-12-12 用 PySide6 客户端重打，`console=False`、583.8 MB，冻结态 `--headless --selftest` 退出码 0 |
 
@@ -45,7 +45,7 @@ M0 历史验收明细（2026-11-08）：
 
 ### 2026-12-12 设备探测与章节地图归位
 
-- **MuMu 实例选择**：旧 `probe_mumu()` 返回第一个「已启动」实例，实测实例 0 的 16384 端口拒绝连接，任务在 `adb shell` 处失败；新增 `_adb_ready()`（connect + `shell echo ok`）后，现在自动跳过实例 0、选中 ADB 可用的实例 2（16448）。`MaaDevice.connect()` 对 ADB 未就绪给出明确提示；MuMu 全部未就绪时会继续试雷电，优先返回真正可用的设备。补 11 条探测单测。
+- **MuMu 多开实例选择**：旧 `probe_mumu()` 只返回第一个「已启动」实例，实测实例 0 的 16384 端口拒绝连接，任务在 `adb shell` 处失败；新增 `_adb_ready()`（connect + `shell echo ok`）与 `probe_mumu_all()`（`MuMuManager info -v all` 一次枚举全部实例）。客户端现在显示实例数量、名称、ADB 地址与就绪状态，默认选中 ADB 就绪的实例，用户可在下拉框手动切换。实例 0 在跑其他游戏、ADB 未开时不会挡住实例 2。补 6 条探测/会话单测。
 - **回主界面**：Traum 章节地图左上角是「管理室」而不是「返回」，旧版只挂 `back.png`，在此页最高 0.542，空转到 20s 超时失败。新增 `btn_myroom_zh.png`（实测命中 1.000，主界面「通知」最高 0.757）与 `回主界面-管理室` 分支；实机点击后经加载页回主界面，任务 3.3s 成功。补 3 条回归测试和实机测试帧。
 - **MaaFW 日志**：headless 任务失败原来只打印一个 `Status object`，看不到真因。现在把 MaaFW 日志落到 `%LOCALAPPDATA%\MAA_AUTO_FGO\logs\maa\maafw.log`，失败时直接打印路径；本次章节地图超时就是靠它定位到 `Node.NextList.Failed`。
 
@@ -66,7 +66,7 @@ M0 历史验收明细（2026-11-08）：
 - **高 DPI 自适应**：初始窗口按 `QApplication.primaryScreen().availableGeometry()` 收缩并居中，150% 缩放的 1080p 屏幕（逻辑 1280×720）不会再顶出屏幕底部。
 - **60 FPS 预览**：预览默认 16 ms/帧，设置页提供「流畅 60 / 均衡 30 / 省电 5」三档，运行页显示实际 FPS。任务运行时自动降到 33 ms（约 30 FPS），离开运行页或最小化时降到 200 ms（约 5 FPS），并丢弃主线程尚未消费的旧帧，避免预览和识别抢 controller。实测 1280×720 截图 8.4–9.5 ms/帧，客户端空闲稳定 62 FPS；120 FPS 受 MaaFW 逐帧 job 限制，实测上限约 90 FPS。
 - **打包发布**：`MAA_AUTO_FGO.spec` 保留 PySide6 的 Core/Gui/Widgets，排除 WebEngine/Quick/PDF/Multimedia 等未用模块；`console=False`，双击无黑色控制台。`dist/MAA_AUTO_FGO/MAA_AUTO_FGO.exe` 为 583.8 MB。
-- **测试**：新增 `tests/test_client.py` 9 条（interface 解析、资源包顺序、节点事件格式化）；全量 388 条通过 / 5 条跳过。
+- **测试**：新增 `tests/test_client.py` 11 条、`tests/test_device_probe.py` 16 条；全量 395 条通过 / 5 条跳过。
 
 ### 已知阻塞（2026-12-12 实机）
 
@@ -107,7 +107,7 @@ G:\FGO_Auto\MaaFGO\python\python.exe tools\validate_templates.py
 
 `python run.py` 启动 PySide6 客户端（未安装 PySide6 时仍回退浏览器预览）：
 
-- **连接设备**：自动探测 MuMu / 雷电 / ADB，跳过 ADB 未就绪实例；连接后显示分辨率与单帧耗时。
+- **连接设备**：枚举 MuMu / 雷电的所有实例，显示实例数量、名称、ADB 地址和就绪状态；默认选中 ADB 就绪实例，可用下拉框切换；连接后显示分辨率与单帧耗时。
 - **任务**：任务列表来自 `interface.json`，显示入口、分组和说明；设备未连接时开始按钮禁用。
 - **运行**：实时画面（独立截图线程，任务运行时继续刷新）、当前节点、完成节点数、耗时、最近事件与可滚动日志；支持停止任务。
 - **设置**：预览刷新间隔、日志/数据目录、从者技能释放顺序。

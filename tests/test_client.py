@@ -6,8 +6,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from app.client import format_node_event, load_tasks, ordered_resource_packs
+from agent.device.probe import DeviceInfo
+from app.client import DeviceSession, format_node_event, load_tasks, ordered_resource_packs
 
 
 class TestLoadTasks(unittest.TestCase):
@@ -67,6 +69,39 @@ class TestResourcePacks(unittest.TestCase):
             (root / "base").mkdir()
             packs = ordered_resource_packs(root, "base")
         self.assertEqual([p.name for p in packs], ["base"])
+
+
+class TestDeviceSession(unittest.TestCase):
+    @staticmethod
+    def _info(instance: int, ready: bool = True) -> DeviceInfo:
+        return DeviceInfo(
+            emulator="mumu",
+            adb_path=Path("adb.exe"),
+            address=f"127.0.0.1:{16384 + 32 * instance}",
+            instance=instance,
+            adb_ready=ready,
+        )
+
+    def test_probe_all_preserves_manual_selection(self) -> None:
+        selected = self._info(0, ready=False)
+        other = self._info(2)
+        session = DeviceSession()
+        session.info = selected
+        with patch("app.client.list_devices", return_value=[selected, other]), patch(
+            "app.client.pick_default_device", return_value=other
+        ):
+            devices = session.probe_all()
+        self.assertEqual(devices, [selected, other])
+        self.assertIs(session.info, selected)
+
+    def test_probe_all_selects_default_when_nothing_selected(self) -> None:
+        other = self._info(2)
+        session = DeviceSession()
+        with patch("app.client.list_devices", return_value=[other]), patch(
+            "app.client.pick_default_device", return_value=other
+        ):
+            session.probe_all()
+        self.assertIs(session.info, other)
 
 
 class TestFormatNodeEvent(unittest.TestCase):

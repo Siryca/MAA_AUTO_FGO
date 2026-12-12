@@ -61,7 +61,7 @@ log = get_logger("window")
 # 开发环境 chaldea 数据目录。正式版走 M4 数据管线切片（TODO）。
 _DEFAULT_CHALDEA = Path("G:/FGO_Auto/chaldea/userdata/game")
 
-APP_VERSION = "0.2.1"
+APP_VERSION = "0.2.2"
 
 
 def _name_cn_path() -> Path:
@@ -108,8 +108,8 @@ class DeviceWorker(QThread):
     def run(self) -> None:
         try:
             if self._mode == "probe":
-                info = self._session.probe()
-                self.done.emit(info)
+                devices = self._session.probe_all()
+                self.done.emit(devices)
                 return
 
             info = self._session.connect()
@@ -360,6 +360,7 @@ class ConnectionPage(QWidget):
         self._session: DeviceSession | None = None
         self._worker: DeviceWorker | None = None
         self._connected = False
+        self._devices: list[Any] = []
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(28, 24, 28, 24)
@@ -367,7 +368,7 @@ class ConnectionPage(QWidget):
 
         title = QLabel("连接设备")
         title.setObjectName("pageTitle")
-        subtitle = QLabel("自动探测 MuMu / 雷电 / ADB 设备，连接后即可选择任务。")
+        subtitle = QLabel("自动探测 MuMu / 雷电实例；多开时可选择要连接的那一个。")
         subtitle.setObjectName("muted")
         outer.addWidget(title)
         outer.addWidget(subtitle)
@@ -378,11 +379,20 @@ class ConnectionPage(QWidget):
         card_layout.setSpacing(14)
 
         head = QHBoxLayout()
-        head.addWidget(QLabel("当前设备"))
+        head.addWidget(QLabel("检测到的实例"))
+        self.count_label = QLabel("—")
+        self.count_label.setObjectName("muted")
+        head.addWidget(self.count_label)
         head.addStretch(1)
         self.pill = StatusPill("未探测")
         head.addWidget(self.pill)
         card_layout.addLayout(head)
+
+        self.device_combo = QComboBox()
+        self.device_combo.setObjectName("deviceCombo")
+        self.device_combo.setMinimumHeight(36)
+        self.device_combo.currentIndexChanged.connect(self._on_device_changed)
+        card_layout.addWidget(self.device_combo)
 
         self.device_name = QLabel("尚未探测设备")
         self.device_name.setObjectName("deviceName")
@@ -437,7 +447,8 @@ class ConnectionPage(QWidget):
         for text in (
             "模拟器已启动，且在设置里开启了 ADB 调试；",
             "游戏已登录到主界面（或任意可识别页面）；",
-            "多开时只会自动选择 ADB 真正可用的那个实例。",
+            "多开会列出所有实例，优先选中 ADB 就绪的实例；",
+            "可在下拉框里切换到其他实例后再连接。",
         ):
             row = QLabel(f"·  {text}")
             row.setObjectName("muted")
@@ -451,28 +462,79 @@ class ConnectionPage(QWidget):
 
     def set_busy(self, busy: bool, text: str = "") -> None:
         self.refresh_btn.setEnabled(not busy)
-        self.connect_btn.setEnabled(not busy and not self._connected)
+        self.connect_btn.setEnabled(not busy and not self._connected and self._selected_info() is not None)
+        self.device_combo.setEnabled(not busy and not self._connected and bool(self._devices))
         if busy:
             self.pill.set_state("busy", text or "处理中…")
 
-    def show_info(self, info: Any) -> None:
+    def show_devices(self, devices: object) -> None:
         self.set_busy(False)
-        if info is None:
+        self._devices = list(devices) if isinstance(devices, (list, tuple)) else []
+        self.device_combo.blockSignals(True)
+        self.device_combo.clear()
+        for info in self._devices:
+            self.device_combo.addItem(self._combo_text(info), info)
+        self.count_label.setText(f"{len(self._devices)} 个")
+
+        if not self._devices:
+            self.device_combo.blockSignals(False)
+            self.device_combo.setEnabled(False)
             self.device_name.setText("未发现可用设备")
             self.pill.set_state("error", "未发现")
             for label in self._detail_labels.values():
                 label.setText("—")
             self.connect_btn.setEnabled(False)
             return
+
+        selected = 0
+        current = self._session.info if self._session is not None else None
+        if current is not None:
+            for index, info in enumerate(self._devices):
+                if info == current:
+                    selected = index
+                    break
+        else:
+            for index, info in enumerate(self._devices):
+                if info.running and info.adb_ready:
+                    selected = index
+                    break
+        self.device_combo.setCurrentIndex(selected)
+        self.device_combo.blockSignals(False)
+        self._on_device_changed(selected)
+
+    @staticmethod
+    def _combo_text(info: Any) -> str:
+        suffix = " · ADB 就绪" if info.running and info.adb_ready else ""
+        return f"{info.label}    {info.address}{suffix}"
+
+    def _selected_info(self) -> Any:
+        return self.device_combo.currentData()
+
+    def _on_device_changed(self, index: int) -> None:
+        info = self._selected_info()
+        if info is None:
+            return
+        if self._session is not None and not self._connected:
+            self._session.info = info
+        self._show_device(info)
+
+    def _show_device(self, info: Any) -> None:
         self.device_name.setText(info.label)
         self._detail_labels["address"].setText(info.address)
         self._detail_labels["emulator"].setText(info.emulator)
         self._detail_labels["adb"].setText(str(info.adb_path))
-        self.pill.set_state(
-            "ok" if info.running and info.adb_ready else "warn",
-            "ADB 就绪" if info.running and info.adb_ready else "不可用",
+        self._detail_labels["resolution"].setText("—")
+        self._detail_labels["speed"].setText("—")
+        if info.running and info.adb_ready:
+            self.pill.set_state("ok", "ADB 就绪")
+        elif info.running:
+            self.pill.set_state("warn", "ADB 未就绪")
+        else:
+            self.pill.set_state("warn", "未启动")
+        self.connect_btn.setEnabled(
+            not self._connected and info.running and info.adb_ready
         )
-        self.connect_btn.setEnabled(not self._connected and info.running and info.adb_ready)
+        self.disconnect_btn.setEnabled(self._connected)
 
     def set_connected(self, data: dict[str, Any]) -> None:
         self.set_busy(False)
@@ -484,20 +546,25 @@ class ConnectionPage(QWidget):
         self._detail_labels["resolution"].setText(f"{width} × {height}")
         self._detail_labels["speed"].setText(f"{ms:.1f} ms")
         self.pill.set_state("ok", "已连接")
+        self.refresh_btn.setEnabled(False)
+        self.device_combo.setEnabled(False)
         self.connect_btn.setEnabled(False)
         self.disconnect_btn.setEnabled(True)
 
     def set_disconnected(self) -> None:
         self._connected = False
         self.pill.set_state("idle", "未连接")
-        self.connect_btn.setEnabled(True)
+        self.refresh_btn.setEnabled(True)
+        self.device_combo.setEnabled(bool(self._devices))
+        info = self._selected_info()
+        self.connect_btn.setEnabled(bool(info and info.running and info.adb_ready))
         self.disconnect_btn.setEnabled(False)
 
     def show_error(self, message: str) -> None:
         self.set_busy(False)
         self.pill.set_state("error", "失败")
         self.device_name.setText(message)
-        self.connect_btn.setEnabled(True)
+        self.connect_btn.setEnabled(False)
 
     def refresh(self) -> None:
         if self._session is None:
@@ -507,7 +574,7 @@ class ConnectionPage(QWidget):
         self.set_busy(True, "探测中…")
         worker = DeviceWorker(self._session, "probe", self)
         self._worker = worker
-        worker.done.connect(self.show_info)
+        worker.done.connect(self.show_devices)
         worker.failed.connect(self.show_error)
         worker.finished.connect(self._clear_worker)
         worker.finished.connect(worker.deleteLater)

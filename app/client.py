@@ -13,7 +13,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agent.device.controller import MaaDevice
-from agent.device.probe import DeviceInfo, probe_default_device
+from agent.device.probe import (
+    DeviceInfo,
+    list_devices,
+    pick_default_device,
+    probe_default_device,
+)
 from agent.infra.logging import get_logger
 from agent.infra.paths import paths as get_paths
 
@@ -116,6 +121,7 @@ class DeviceSession:
     def __init__(self) -> None:
         self.info: DeviceInfo | None = None
         self.device: MaaDevice | None = None
+        self.available: list[DeviceInfo] = []
 
     @property
     def connected(self) -> bool:
@@ -125,7 +131,21 @@ class DeviceSession:
         self.info = probe_default_device()
         return self.info
 
-    def connect(self, package: str = "") -> DeviceInfo:
+    def probe_all(self) -> list[DeviceInfo]:
+        """枚举所有实例，并尽量保留用户当前选中的那一个。"""
+        self.available = list_devices()
+        if self.info is None or self.info not in self.available:
+            self.info = pick_default_device(self.available)
+        return self.available
+
+    def select(self, info: DeviceInfo | None) -> None:
+        """切换待连接实例；未连接时由连接页调用。"""
+        if info is not None:
+            self.info = info
+
+    def connect(self, package: str = "", info: DeviceInfo | None = None) -> DeviceInfo:
+        if info is not None:
+            self.info = info
         if self.info is None:
             self.probe()
         if self.info is None:
