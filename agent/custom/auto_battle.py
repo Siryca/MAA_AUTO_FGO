@@ -53,6 +53,7 @@ class AutoBattleAction(CustomAction):
             skill_config = context.get_skill_config()
             servant_map = context.get_servant_map()
 
+            from agent.battle.defeat import looks_like_defeat  # noqa: PLC0415
             from agent.battle.hud import read_hud  # noqa: PLC0415
             from agent.battle.runtime import BattleResult, BattleRuntime  # noqa: PLC0415
             from agent.flow.return_home import build_return_home  # noqa: PLC0415
@@ -76,6 +77,9 @@ class AutoBattleAction(CustomAction):
                 # 宝具槽百分比用 OCR 读（模板只认「正好 100%」，
                 # 过充的 105%/130% 会被判成没满，宝具就白跳过了）
                 np_ocr=ocr,
+                # 战败兜底：模板未标定，读中央「战斗不能」标题。
+                # 命中即返回 LOSE，不再等 120 步卡死保护。
+                defeat_probe=lambda frame: looks_like_defeat(ocr, frame),
                 # 把回合推进 / 每步动作 / 选择对象写进日志，方便复盘
                 event_sink=_log_event,
                 # 收尾：战斗结束后把界面送回主界面，让这次运行的起点和终点一致

@@ -62,7 +62,7 @@ log = get_logger("window")
 # 开发环境 chaldea 数据目录。正式版走 M4 数据管线切片（TODO）。
 _DEFAULT_CHALDEA = Path("G:/FGO_Auto/chaldea/userdata/game")
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 
 
 def _name_cn_path() -> Path:

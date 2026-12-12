@@ -139,6 +139,15 @@ class BattleRuntime:
         #: （战败模板未标定），没有这道保护会一直空转到 1200 步（约 10 分钟）。
         #: 正常的宝具/攻击演出通常 10~15s，远低于 60s，不会误杀。
         max_stall_steps: int = 120,
+        #: 战败兜底探测（可选）：接一个 `frame -> bool`，在连续未识别达到
+        #: `defeat_after` 步后每帧调用。命中即返回 LOSE，不再空等到
+        #: max_stall_steps。模板标定前由 `agent.battle.defeat` 的 OCR 实现，
+        #: 不传则保持旧行为。
+        defeat_probe: Callable[[object], bool] | None = None,
+        #: 连续多少步未识别后才开始做战败探测。默认 4 步（约 2 秒），
+        #: 避开宝具/攻击演出刚结束、标题还没淡入的几帧；不要设 1，
+        #: 否则演出中的普通黑屏也可能被 OCR 误读。
+        defeat_after: int = 4,
         #: 读宝具槽百分比用的 OCR（可选）。给了就用 OCR 读数字，
         #: 能识别 100% 以上的过充（模板只能认「正好 100%」）。
         np_ocr: object | None = None,
@@ -161,6 +170,8 @@ class BattleRuntime:
         self._wave_probe = wave_probe
         self._np_ocr = np_ocr
         self._max_stall_steps = max_stall_steps
+        self._defeat_probe = defeat_probe
+        self._defeat_after = max(1, int(defeat_after))
         # 最近一次施放技能的从者槽位：技能弹「请选择对象」时用来点对应立绘。
         self._last_caster: int = 1
         #: 上一步技能**指定的目标槽位**（None = 没指定，回落到施法者自己）。
@@ -256,6 +267,23 @@ class BattleRuntime:
 
             if state.phase == BattlePhase.OTHER:
                 stall_steps += 1
+                # 战败兜底：模板未标定时，战败弹窗只会落到 other。
+                # 连续几步仍未识别后读一次中央标题，命中就按 LOSE 结束，
+                # 让上层能区分「打输了」与「卡死超时」。
+                if self._defeat_probe is not None and stall_steps >= self._defeat_after:
+                    try:
+                        defeated = bool(self._defeat_probe(frame))
+                    except Exception as exc:  # noqa: BLE001 - OCR 失败不该中断战斗循环
+                        defeated = False
+                        self._emit("defeat_probe_error", str(exc), turn)
+                    if defeated:
+                        return self._finish(
+                            BattleOutcome(
+                                BattleResult.LOSE, turn,
+                                f"连续 {stall_steps} 步未识别，检测到战败画面",
+                            ),
+                            started,
+                        )
                 if stall_steps >= self._max_stall_steps:
                     return self._finish(
                         BattleOutcome(

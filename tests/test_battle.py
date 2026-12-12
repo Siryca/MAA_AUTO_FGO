@@ -450,6 +450,82 @@ class TestRuntimeStallGuard(unittest.TestCase):
         self.assertIn("5", outcome.note)
 
 
+class TestDefeatProbe(unittest.TestCase):
+    """战败兜底：模板未标定时用 OCR 把 LOSE 从 OTHER 里分出来。"""
+
+    def test_keywords_hit_and_normal_screen_miss(self):
+        from agent.battle.defeat import DEFEAT_ROI, looks_like_defeat
+        from agent.vision.ocr import StaticOcr
+
+        hit = StaticOcr({DEFEAT_ROI: "战斗不能"})
+        self.assertTrue(looks_like_defeat(hit, None))
+        miss = StaticOcr({DEFEAT_ROI: "攻击"})
+        self.assertFalse(looks_like_defeat(miss, None))
+
+    def test_runtime_returns_lose_without_waiting_stall_guard(self):
+        from unittest import mock
+
+        import numpy as np
+
+        from agent.battle.perception import BattlePhase, BattleState
+        from agent.battle.runtime import BattleRuntime
+        from agent.vision.matcher import TemplateLibrary
+
+        lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        calls = [0]
+
+        def screencap():
+            calls[0] += 1
+            return np.zeros((8, 8, 3), dtype=np.uint8)
+
+        rt = BattleRuntime(
+            screencap,
+            lambda x, y: True,
+            lib,
+            max_turns=40,
+            max_stall_steps=120,
+            defeat_after=3,
+            defeat_probe=lambda frame: True,
+        )
+        with mock.patch(
+            "agent.battle.runtime.perceive",
+            lambda *a, **k: BattleState(phase=BattlePhase.OTHER),
+        ):
+            outcome = rt.run()
+
+        self.assertEqual(outcome.result.value, "lose")
+        self.assertIn("战败", outcome.note)
+        self.assertLessEqual(calls[0], 4, "命中战败后应立即退出，不等 120 步保护")
+
+    def test_runtime_keeps_timeout_when_probe_misses(self):
+        from unittest import mock
+
+        import numpy as np
+
+        from agent.battle.perception import BattlePhase, BattleState
+        from agent.battle.runtime import BattleRuntime
+        from agent.vision.matcher import TemplateLibrary
+
+        lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
+        rt = BattleRuntime(
+            lambda: np.zeros((8, 8, 3), dtype=np.uint8),
+            lambda x, y: True,
+            lib,
+            max_turns=40,
+            max_stall_steps=5,
+            defeat_after=2,
+            defeat_probe=lambda frame: False,
+        )
+        with mock.patch(
+            "agent.battle.runtime.perceive",
+            lambda *a, **k: BattleState(phase=BattlePhase.OTHER),
+        ):
+            outcome = rt.run()
+
+        self.assertEqual(outcome.result.value, "timeout")
+        self.assertIn("未识别", outcome.note)
+
+
 @needs_cv2
 class TestDecideSkills(unittest.TestCase):
     """技能释放：按从者配置顺序 + CD 状态。"""
