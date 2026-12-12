@@ -89,6 +89,39 @@
       "green_mask": false,
       "method": "ccoeff"
     },
+    "btn_myroom_oc_zh.png": {
+      "layer": "cn",
+      "content": "终章 Ordeal Call 地球地图左上角「管理室」按钮（第二个视觉变体）",
+      "role": "click_target",
+      "host": [
+        "main_story_map"
+      ],
+      "anchor": [
+        0,
+        0,
+        208,
+        74
+      ],
+      "roi": [
+        0,
+        0,
+        280,
+        110
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "终章 Ordeal Call 地球地图（2026-12-12 实机抓帧 now.png）",
+        "hit_other_map": 0.8976,
+        "miss": 0.6891,
+        "miss_page": "主界面「通知」按钮"
+      },
+      "threshold": 0.92,
+      "status": "verified",
+      "note": "同一个「管理室」按钮在终章地球地图和 Traum 章节地图上的背景不同：`btn_myroom_zh.png` 在地球地图只有 0.8976（低于 0.92），`btn_myroom_oc_zh.png` 在 Traum 地图只有 0.8976，两者互补——每个地图恰好一个过阈值。这样不用把阈值降到 0.88 去迁就背景差异（主界面「通知」0.689~0.757，间隔也够）。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
+    },
     "chaldea_gate/主界面页签-迦勒底之门.png": {
       "layer": "cn",
       "content": "「迦勒底之门」入口横幅",
@@ -1065,6 +1098,40 @@
       "threshold": 0.85,
       "status": "verified",
       "note": "选关卡时不用识别关卡名（名字长、随活动变、还会被截断），而是用**难度标签**定位——「中级」两字固定在行尾，位置稳定。⚠ 只在每日任务列表页（page_anchor chaldea_gate/scene_daily_title.png）内使用：同一个列表页也有「中级」，这是预期的；其它页面最高 0.690。 ⚠ **ROI 必须覆盖整个列表列**（2026-11-14 实机修正）：条目顺序会变——活动期首行是活动副本，「中级」落到第二行 y=320；旧 ROI `[1000,160,200,60]` 只覆盖首行，在那里只有 0.5305（是「初级」的位置），永远抓不到中级。行尾 x 仍稳定在 ≈1078。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
+    },
+    "chaldea_gate/daily_completed_zh.png": {
+      "layer": "cn",
+      "content": "每日任务列表每行左下角的「-完成-」丝带（浅蓝白底 + 蓝字）",
+      "role": "state_indicator",
+      "sub_state": "daily_quest_completed",
+      "host": [
+        "daily_quest_list"
+      ],
+      "anchor": [
+        652,
+        426,
+        176,
+        40
+      ],
+      "roi": [
+        635,
+        200,
+        245,
+        500
+      ],
+      "measured": {
+        "hit": 1.0,
+        "hit_page": "每日任务列表中级行 y=426（2026-12-12 实机抓帧）",
+        "hit_other_row": 0.9625,
+        "miss": 0.3708,
+        "miss_page": "同一帧未完成的初级行 / 其它页面最高 0.708"
+      },
+      "threshold": 0.85,
+      "status": "verified",
+      "note": "用来判断每日任务某一档是否已经打完。实机 2026-12-12：中级/上级已完成后行尾挂这条丝带，旧节点固定匹配 `difficulty_mid_zh.png` 在灰显行上只有 0.729，20s 超时。本模板在中级行 1.000、上级行 0.9625、未完成的初级行 0.3708、其它页面 ≤0.708，阈值 0.85 有足够间隔。⚠ 不要用固定行号：活动入口/「上次执行」横幅会把四档整体推走，行 y 由 OCR 现读（见 agent/flow/select_daily.py）。",
       "green_ratio": 0.0,
       "green_mask": false,
       "method": "ccoeff"

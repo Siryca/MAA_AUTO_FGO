@@ -9,7 +9,7 @@
    `entry not found`。
 2. 主线链路上有**四处 `next` 是空的**，走到那里链就断了：
    `进入迦勒底之门-已到达` / `日常-每日任务-已进入` /
-   `日常-选中级关卡-点中级`（指回了上一页）/ `助战-选择`。
+   `日常-选择可用难度`（指回了上一页）/ `助战-选择`。
 3. 日常链路的三个子流程（友情十连 / 礼物盒 / 种树）也是 `next: []`，
    而且没有「子任务之间复位回主界面」的环节。
 
@@ -122,7 +122,7 @@ class TestPipelineChains(unittest.TestCase):
         for expected in (
             "主线-确保主界面",
             "进入迦勒底之门",
-            "日常-选中级关卡-点中级",
+            "日常-选择可用难度",
             "助战-选择",
             "战斗-识别出战从者",
             "战斗-点开始任务",
@@ -134,7 +134,7 @@ class TestPipelineChains(unittest.TestCase):
     def test_main_chain_order(self):
         """顺序不能乱：选关卡 → 选助战 → 识别出战 → 开始任务 → 战斗。"""
         order = [
-            "日常-选中级关卡-点中级",
+            "日常-选择可用难度",
             "助战-选择",
             "战斗-识别出战从者",
             "战斗-点开始任务",
@@ -401,6 +401,68 @@ class TestReturnHomeChapterMap(unittest.TestCase):
         node = nodes["回主界面-管理室"]
         self.assertEqual(node["recognition"]["param"]["template"], "btn_myroom_zh.png")
         self.assertGreaterEqual(node["recognition"]["param"]["threshold"], 0.9)
+
+
+class TestReturnHomeOrdealCall(unittest.TestCase):
+    """终章地图用中文「返回」，退回地球地图后用第二个「管理室」变体。
+
+    实机踩坑（2026-12-12）：
+    - 终章入口（南极海上空）左上角是中文「◀ 返回」，back.png 只有 0.454；
+    - 点返回落到 Ordeal Call 地球地图，那里 `btn_myroom_zh.png` 只有 0.8976
+      （低于 0.92），管理室分支不命中，任务仍会失败。
+    两个地图各有一个「管理室」视觉变体，必须都挂上。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from agent.vision.matcher import TemplateLibrary
+
+        cls.lib = TemplateLibrary(
+            ROOT / "assets/resource/base/templates.json", ROOT / "assets/resource"
+        )
+        cls.frames = ROOT / "tests/fixtures/captures/return-home"
+
+    def _frame(self, name):
+        from agent.infra.imaging import load_image
+
+        return load_image(str(self.frames / name))
+
+    def test_ordeal_call_map_uses_chinese_back(self):
+        hit = self.lib.match(
+            self._frame("08_ordeal_call_map.png"), "back_zh.png", roi=(40, 0, 140, 80)
+        )
+        self.assertGreaterEqual(hit.score, 0.99, "终章地图应命中中文返回")
+        jp = self.lib.match(
+            self._frame("08_ordeal_call_map.png"), "back.png", roi=(40, 0, 140, 80)
+        )
+        self.assertLess(jp.score, 0.6, "终章地图不该命中日文戻る")
+
+    def test_earth_map_needs_second_myroom_variant(self):
+        frame = self._frame("09_earth_map.png")
+        old = self.lib.match(frame, "btn_myroom_zh.png", roi=(0, 0, 280, 110))
+        new = self.lib.match(frame, "btn_myroom_oc_zh.png", roi=(0, 0, 280, 110))
+        self.assertLess(old.score, 0.92, "旧模板在地球地图应低于阈值")
+        self.assertGreaterEqual(new.score, 0.99, "地球地图应命中新变体")
+
+    def test_traum_map_still_uses_first_variant(self):
+        frame = self._frame("07_chapter_map.png")
+        old = self.lib.match(frame, "btn_myroom_zh.png", roi=(0, 0, 280, 110))
+        new = self.lib.match(frame, "btn_myroom_oc_zh.png", roi=(0, 0, 280, 110))
+        self.assertGreaterEqual(old.score, 0.99, "Traum 地图应继续命中旧模板")
+        self.assertLess(new.score, 0.92, "新变体在 Traum 地图应低于阈值")
+
+    def test_return_home_has_both_myroom_branches(self):
+        nodes = _load_nodes()
+        self.assertIn("回主界面-管理室-终章", nodes)
+        self.assertIn("回主界面-返回中文", nodes)
+        nxt = _next_of(nodes["回主界面"])
+        self.assertIn("回主界面-返回中文", nxt)
+        self.assertIn("回主界面-管理室", nxt)
+        self.assertIn("回主界面-管理室-终章", nxt)
+        node = nodes["回主界面-管理室-终章"]
+        self.assertEqual(
+            node["recognition"]["param"]["template"], "btn_myroom_oc_zh.png"
+        )
 
 
 if __name__ == "__main__":

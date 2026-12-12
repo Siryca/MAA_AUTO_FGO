@@ -11,12 +11,14 @@ pipeline 里的 custom_action 节点必须与这里的名字一致。
 from agent.custom.auto_battle import AutoBattleAction
 from agent.custom.ensure_home import EnsureHomeAction
 from agent.custom.identify_formation import IdentifyFormationAction
+from agent.custom.select_daily import SelectDailyQuestAction
 from agent.custom.select_support import SelectSupportAction
 
 __all__ = [
     "AutoBattleAction",
     "EnsureHomeAction",
     "IdentifyFormationAction",
+    "SelectDailyQuestAction",
     "SelectSupportAction",
     "register_all",
 ]
@@ -27,4 +29,5 @@ def register_all(resource) -> None:
     resource.register_custom_action("auto_battle", AutoBattleAction())
     resource.register_custom_action("ensure_home", EnsureHomeAction())
     resource.register_custom_action("identify_formation", IdentifyFormationAction())
+    resource.register_custom_action("select_daily_quest", SelectDailyQuestAction())
     resource.register_custom_action("select_support", SelectSupportAction())
