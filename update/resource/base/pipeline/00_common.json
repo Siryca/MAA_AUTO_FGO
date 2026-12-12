@@ -1,0 +1,368 @@
+{
+  "通用-打开菜单": {
+    "doc": "打开右下角菜单。菜单按钮在多页同坐标出现（主界面/迦勒底之门/每日任务），是共享 UI，不是页面锚点。该模板是绿幕抠图（35% 纯绿背景），必须 green_mask=true——漏写会让分值从 0.9987 掉到 0.4189，表现为「永远点不到菜单」。阈值 0.99 是因为它在战斗画面也能蹭到 0.9464。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "菜单.png",
+        "roi": [
+          1080,
+          590,
+          190,
+          100
+        ],
+        "threshold": 0.99,
+        "green_mask": true
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_wait_freezes": 600,
+    "next": []
+  },
+  "回主界面": {
+    "doc": "M0-8 通用兜底：从任意非战斗页面退回主界面。只点击左上角的返回/管理室按钮，不使用 ESC 键——ESC 在战斗内会打开撤退菜单，属于硬停区域。循环上限由各点击分支的 max_hit 控制。",
+    "next": [
+      "回主界面-已到达",
+      "回主界面-返回中文",
+      "回主界面-管理室",
+      "回主界面-管理室-终章",
+      "回主界面-点返回"
+    ],
+    "max_hit": 30
+  },
+  "回主界面-已到达": {
+    "doc": "主界面判定：左上角「通知」标签。实测 home 两种滚动状态均为 0.9931，噪声底 0.7045，阈值 0.95。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "main_ui.png",
+        "roi": [
+          40,
+          0,
+          140,
+          90
+        ],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "DoNothing"
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "已回到主界面"
+    },
+    "next": []
+  },
+  "回主界面-点返回": {
+    "doc": "左上角返回按钮。ROI 限定在左上角是关键安全属性：战斗内的返回按钮位于右下角 (1135,656)，永远落不进这个 ROI，因此本节点不可能误触战斗撤退菜单。点击用识别结果中心，不写死坐标。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "back.png",
+        "roi": [
+          40,
+          0,
+          140,
+          80
+        ],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_delay": 600,
+    "max_hit": 15,
+    "next": [
+      "回主界面"
+    ]
+  },
+  "回主界面-返回中文": {
+    "doc": "中文「◀ 返回」按钮：终章/主线地图、编队页、助战选择页左上角都是它。2026-12-12 实测终章入口（南极海上空区域）上 back_zh.png 命中 0.9999，而 back.png 只有 0.454，旧版「回主界面」在这种情况下同样会空转。ROI 限定左上角，不会碰到战斗右下角的撤退按钮。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "back_zh.png",
+        "roi": [
+          40,
+          0,
+          140,
+          80
+        ],
+        "threshold": 0.9
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_delay": 600,
+    "max_hit": 15,
+    "next": [
+      "回主界面"
+    ]
+  },
+  "回主界面-管理室": {
+    "doc": "剧情章节地图（如 Traum）左上角是「管理室」而不是「返回」：2026-12-12 实测 back.png 在此页最高 0.542、main_ui 0.802，旧版「回主界面」因此空转到 20s 超时。点「管理室」会经加载页回主界面；阈值 0.92 与主界面「通知」按钮（0.757）留足间隔。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "btn_myroom_zh.png",
+        "roi": [
+          0,
+          0,
+          280,
+          110
+        ],
+        "threshold": 0.92
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_delay": 1200,
+    "max_hit": 6,
+    "next": [
+      "回主界面"
+    ]
+  },
+  "回主界面-管理室-终章": {
+    "doc": "终章 Ordeal Call 地球地图上的「管理室」按钮是第二个视觉变体：2026-12-12 实测 `btn_myroom_zh.png` 在这张图上只有 0.8976（低于 0.92），而 `btn_myroom_oc_zh.png` 命中 1.0000。两个变体互补（各自在对方地图上 0.8976），所以保留两个节点，不靠降低阈值迁就背景。点击后经加载页回主界面。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "btn_myroom_oc_zh.png",
+        "roi": [
+          0,
+          0,
+          280,
+          110
+        ],
+        "threshold": 0.92
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_delay": 1200,
+    "max_hit": 6,
+    "next": [
+      "回主界面"
+    ]
+  },
+  "进入迦勒底之门": {
+    "doc": "从主界面进入迦勒底之门。主界面右侧列表可滚动，入口可能已被滑出屏幕（实测同一入口出现过 y=521 与 y=204，也出现过完全不可见的第三种状态）。所以：先尝试识别，未命中则手指向下滑（列表回到更早条目）再试。「迦勒底之门」是列表第一项，滑到顶必然可见。最多 10 次滑动，仍找不到就失败。",
+    "next": [
+      "进入迦勒底之门-点击",
+      "进入迦勒底之门-回顶部"
+    ],
+    "max_hit": 8
+  },
+  "进入迦勒底之门-点击": {
+    "doc": "命中入口则点击。ROI 覆盖列表整个可滚动范围，点击用识别中心——写死坐标会点在空处。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chaldea_gate/主界面页签-迦勒底之门.png",
+        "roi": [
+          690,
+          130,
+          330,
+          490
+        ],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_wait_freezes": 800,
+    "focus": {
+      "Node.Action.Succeeded": "已点击迦勒底之门入口"
+    },
+    "next": [
+      "进入迦勒底之门-已到达"
+    ]
+  },
+  "进入迦勒底之门-回顶部": {
+    "doc": "手指向下滑 = 列表回到更早的条目。起止点选在列表空白处，避开条目中心，减少被识别成点击的可能。",
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [
+          900,
+          560,
+          60,
+          60
+        ],
+        "end": [
+          [
+            900,
+            160,
+            60,
+            60
+          ]
+        ],
+        "duration": 500
+      }
+    },
+    "post_wait_freezes": 600,
+    "max_hit": 10,
+    "next": [
+      "进入迦勒底之门"
+    ]
+  },
+  "进入迦勒底之门-已到达": {
+    "doc": "到达确认：右上角「迦勒底之门」标题。标题固定不随列表滚动（默认态 1.0000 / 滚动态 0.9997），是这一页目前唯一的页面锚点。识别不到说明点击没落地，直接失败而不是继续往下走。⚠ 原来 next 是空的——主线链路到这儿就断了。现在接「日常-进入每日任务」继续往下走。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chaldea_gate/scene_gate_title.png",
+        "roi": [
+          960,
+          0,
+          320,
+          75
+        ],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "DoNothing"
+    },
+    "next": [
+      "日常-进入每日任务"
+    ]
+  },
+  "日常-进入每日任务": {
+    "doc": "前置校验：必须已经站在迦勒底之门页面上。没有这道门，本流程会在任意页面执行滑动——实测发生过一次：在主界面上滑了 8 次，把「迦勒底之门」入口滑出了屏幕，后续所有步骤全部失效。校验失败就整体失败，绝不带病滑动。",
+    "next": [
+      "日常-进入每日任务-就绪"
+    ]
+  },
+  "日常-进入每日任务-就绪": {
+    "doc": "迦勒底之门页面确认。通过后才允许滚动。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chaldea_gate/scene_gate_title.png",
+        "roi": [
+          960,
+          0,
+          320,
+          75
+        ],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "DoNothing"
+    },
+    "next": [
+      "日常-查找每日任务"
+    ]
+  },
+  "日常-查找每日任务": {
+    "doc": "分流节点：命中则点击，未命中则滚动一次。",
+    "next": [
+      "日常-点击每日任务",
+      "日常-向下滚动"
+    ]
+  },
+  "日常-点击每日任务": {
+    "doc": "点迦勒底之门页面上的「每日任务」绿色横幅。模板 chaldea_gate/daily_quest_zh.png（实测 1.000 vs 噪声 ≤0.286）。⚠ **ROI 必须覆盖整列**（x780~1280 / y100~680），不能只取首屏：列表顶部会按活动期插入数量不定的活动关卡入口，「每日任务」会被挤下去（2026-11-14 实测要下滚 4 屏、出现在 y≈562；活动结束后又升回 y≈215）。旧 ROI `[850,150,400,140]` 只覆盖首屏，入口一被挤走就永远抓不到。滚到当前屏可见时再用识别中心点击，不写死坐标。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chaldea_gate/daily_quest_zh.png",
+        "roi": [
+          780,
+          100,
+          500,
+          580
+        ],
+        "threshold": 0.85
+      }
+    },
+    "action": {
+      "type": "Click"
+    },
+    "post_wait_freezes": 800,
+    "reco_timeout": 30000,
+    "focus": {
+      "Node.Action.Succeeded": "已点击每日任务入口"
+    },
+    "next": [
+      "日常-每日任务-已进入"
+    ],
+    "post_delay": 1200
+  },
+  "日常-向下滚动": {
+    "doc": "在右侧列表区向上滑（内容上移）。滑动是唯一没有识别依据的动作，所以滑后必须等画面稳定再识别，否则会拿到中间帧。起点避开列表项中心，减少被当成点击的可能。",
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [
+          1050,
+          480,
+          60,
+          60
+        ],
+        "end": [
+          [
+            1050,
+            260,
+            60,
+            60
+          ]
+        ],
+        "duration": 500
+      }
+    },
+    "post_wait_freezes": 400,
+    "max_hit": 8,
+    "next": [
+      "日常-查找每日任务"
+    ]
+  },
+  "日常-每日任务-已进入": {
+    "doc": "到达确认：右上角「每日任务 / Daily Quest」标题。实测 1.0000，噪声底 0.3436。识别不到说明没进到列表页，直接失败。⚠ 2026-12-12 实机：原来 next 直指「日常-选中级关卡-点中级」，但当天中级/上级已完成、只剩初级，固定匹配中级 20s 失败。现在交给「日常-选择可用难度」：OCR 读每一档的真实 y，再用完成丝带模板跳过已完成的档。",
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chaldea_gate/scene_daily_title.png",
+        "roi": [
+          980,
+          0,
+          300,
+          75
+        ],
+        "threshold": 0.95
+      }
+    },
+    "action": {
+      "type": "DoNothing"
+    },
+    "focus": {
+      "Node.Recognition.Succeeded": "已进入每日任务列表"
+    },
+    "next": [
+      "日常-选择可用难度"
+    ]
+  },
+  "日常-选择可用难度": {
+    "doc": "在每日任务列表里自动选一个**当前可打**的难度（Custom Action select_daily_quest）。判据：OCR 读右侧整列，拿到「初级/中级/上级/超级」每一行的真实 y；再在该行下方匹配 `chaldea_gate/daily_completed_zh.png` 的「-完成-」丝带，跳过已完成的档。偏好顺序默认 中级 → 初级 → 上级 → 超级（中级火种收益高；中级打完则退而求其次打 AP 最低的初级）。⚠ 不固定行号：活动入口/「上次执行」横幅会把四档整体推走，2026-12-12 的旧帧就是中级在 y=321、上级在 y=506。",
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "select_daily_quest"
+      }
+    },
+    "post_delay": 1500,
+    "next": [
+      "助战-选择",
+      "战斗-识别出战从者"
+    ]
+  }
+}

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QComboBox,
+    QCompleter,
     QFrame,
     QFormLayout,
     QGridLayout,
@@ -47,7 +48,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from agent.data.servant_index import ServantIndex, build_index
+from agent.data.servant_index import ServantIndex, build_index, load_index
 from agent.battle.skill_config import SkillConfigStore
 from agent.battle.support_config import (
     CLASS_CHOICES,
@@ -65,6 +66,8 @@ from agent.infra.runtime_settings import (
     FRIEND_REQUEST_REJECT,
     RuntimeSettingsStore,
 )
+from agent.update import ResourceUpdater, manifest_sources
+from agent.version import APP_VERSION
 from app.client import (
     AutomationRunner,
     DeviceSession,
@@ -74,10 +77,8 @@ from app.client import (
 
 log = get_logger("window")
 
-# 开发环境 chaldea 数据目录。正式版走 M4 数据管线切片（TODO）。
+# 服务端/开发环境的 chaldea 原始数据目录。正式版读 data/index/servant_index.json。
 _DEFAULT_CHALDEA = Path("G:/FGO_Auto/chaldea/userdata/game")
-
-APP_VERSION = "0.4.0"
 
 
 def _name_cn_path() -> Path:
@@ -85,7 +86,14 @@ def _name_cn_path() -> Path:
 
 
 def _build_index() -> ServantIndex | None:
-    """构建从者索引。chaldea 数据不可用时返回 None（页面降级为空）。"""
+    """加载从者索引。
+
+    优先读热更/打包的 ``servant_index.json``；开发环境若索引还没生成，
+    才从本地 chaldea 原始数据临时构建。页面在索引缺失时降级为手输。
+    """
+    index = load_index()
+    if index is not None:
+        return index
     if not _DEFAULT_CHALDEA.is_dir():
         return None
     try:
@@ -187,6 +195,21 @@ class PreviewWorker(QThread):
                 continue
             elapsed = (time.perf_counter() - started) * 1000
             self.msleep(max(1, int(self._interval - elapsed)))
+
+
+class ResourceUpdateWorker(QThread):
+    """后台检查并安装资源/数据热更，避免网络阻塞 GUI。"""
+
+    done = Signal(object)
+    failed = Signal(str)
+
+    def run(self) -> None:
+        try:
+            updater = ResourceUpdater()
+            manifest, plan, result = updater.check_and_apply(manifest_sources())
+            self.done.emit((manifest, plan, result))
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
 
 
 class TaskWorker(QThread):
@@ -1120,6 +1143,7 @@ class SettingsPage(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._runtime_store = RuntimeSettingsStore()
+        self._update_worker: ResourceUpdateWorker | None = None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(28, 24, 28, 20)
         outer.setSpacing(12)
@@ -1131,7 +1155,8 @@ class SettingsPage(QWidget):
         tabs = QTabWidget()
         tabs.setObjectName("settingsTabs")
         tabs.addTab(self._general_tab(), "常规")
-        tabs.addTab(SupportConfigPage(self), "助战选择")
+        self._support_page = SupportConfigPage(self)
+        tabs.addTab(self._support_page, "助战选择")
         tabs.addTab(SkillConfigPage(self), "战斗配置")
         outer.addWidget(tabs, 1)
 
@@ -1195,6 +1220,27 @@ class SettingsPage(QWidget):
         friend_layout.addWidget(friend_hint)
         layout.addWidget(friend_card)
 
+        update_card = Card()
+        update_layout = QVBoxLayout(update_card)
+        update_layout.setContentsMargins(18, 16, 18, 16)
+        update_layout.setSpacing(8)
+        update_layout.addWidget(QLabel("资源与数据热更"))
+        self._update_info = QLabel(self._update_state_text())
+        self._update_info.setObjectName("muted")
+        self._update_info.setWordWrap(True)
+        update_layout.addWidget(self._update_info)
+        self._update_btn = QPushButton("检查并安装更新")
+        self._update_btn.clicked.connect(self._check_updates)
+        update_layout.addWidget(self._update_btn)
+        update_hint = QLabel(
+            "更新 resource/ 下的模板与流水线、data/ 下的从者索引；"
+            "任务运行中不会自动检查。安装后新建任务队列即可生效。"
+        )
+        update_hint.setObjectName("muted")
+        update_hint.setWordWrap(True)
+        update_layout.addWidget(update_hint)
+        layout.addWidget(update_card)
+
         path_card = Card()
         path_layout = QVBoxLayout(path_card)
         path_layout.setContentsMargins(18, 16, 18, 16)
@@ -1229,6 +1275,60 @@ class SettingsPage(QWidget):
         layout.addStretch(1)
         return page
 
+    def _update_state_text(self) -> str:
+        try:
+            state = ResourceUpdater().read_state()
+        except Exception:  # noqa: BLE001
+            state = {}
+        if not state:
+            return "尚未安装过热更包；当前使用安装目录内置资源。"
+        return (
+            f"已安装资源版本 {state.get('resource_version', '未知')}"
+            f"（{state.get('applied_at', '')}）；可随时检查新版本。"
+        )
+
+    def _check_updates(self) -> None:
+        if self._update_worker is not None and self._update_worker.isRunning():
+            return
+        self._update_btn.setEnabled(False)
+        self._update_info.setText("正在检查更新…（多源依次尝试，失败会自动换源）")
+        worker = ResourceUpdateWorker(self)
+        self._update_worker = worker
+        worker.done.connect(self._on_update_done)
+        worker.failed.connect(self._on_update_failed)
+        worker.finished.connect(lambda: self._update_btn.setEnabled(True))
+        worker.start()
+
+    def _on_update_done(self, payload: object) -> None:
+        manifest, plan, result = payload  # type: ignore[misc]
+        if not plan.has_update:
+            self._update_info.setText(
+                f"已是最新：资源版本 {manifest.resource_version}，无需下载。"
+            )
+            return
+        self._update_info.setText(
+            f"已更新 {result.updated_files} 个文件"
+            f"（{result.downloaded_bytes / 1024:.0f} KB），"
+            f"资源版本 {result.resource_version}。新建任务队列后生效。"
+        )
+        self._support_page.reload_index()
+        try:
+            from agent.custom.context import reload_after_update  # noqa: PLC0415
+
+            reload_after_update()
+        except Exception:  # noqa: BLE001
+            pass
+        QMessageBox.information(
+            self,
+            "更新完成",
+            "资源与数据已更新。\n"
+            "正在运行的任务不会热替换；请停止当前队列并重新开始任务。",
+        )
+
+    def _on_update_failed(self, message: str) -> None:
+        self._update_info.setText(f"更新失败：{message}")
+        QMessageBox.warning(self, "更新失败", message)
+
     def _on_friend_request(self, index: int) -> None:
         value = self.friend_request.itemData(index)
         if value in (FRIEND_REQUEST_REJECT, FRIEND_REQUEST_APPLY):
@@ -1253,11 +1353,23 @@ class SettingsPage(QWidget):
 
 
 class SupportConfigPage(QWidget):
-    """助战选择偏好：指定从者 / 好友名 / 职阶兜底 / 来源。"""
+    """助战选择偏好：职阶筛选 + 指定从者（可搜索）/ 好友名 / 来源。"""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    _ROLE_ID = int(Qt.ItemDataRole.UserRole)
+    _ROLE_CLASS = int(Qt.ItemDataRole.UserRole) + 1
+    _ROLE_NAME = int(Qt.ItemDataRole.UserRole) + 2
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        servant_index: ServantIndex | None = None,
+    ) -> None:
         super().__init__(parent)
         self._store = SupportConfigStore()
+        self._index = servant_index if servant_index is not None else _build_index()
+        self._entries = self._index.all_entries() if self._index is not None else []
+        self._by_id = {str(e.servant_id): e for e in self._entries}
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
@@ -1267,8 +1379,8 @@ class SupportConfigPage(QWidget):
         layout.addWidget(title)
 
         hint = QLabel(
-            "指定从者名优先；好友名可进一步锁定「某个好友挂的那只」。"
-            "找不到指定从者时，按职阶 → 客将 → 任意一条兜底，不会卡住。"
+            "先选职阶筛选列表，再输入从者名搜索（支持中文名/别名）。"
+            "指定从者优先；找不到时按职阶 → 客将 → 任意一条兜底，不会卡住。"
         )
         hint.setWordWrap(True)
         hint.setObjectName("muted")
@@ -1276,8 +1388,27 @@ class SupportConfigPage(QWidget):
 
         form = QFormLayout()
         form.setSpacing(10)
-        self._servant = QLineEdit()
-        self._servant.setPlaceholderText("留空 = 不指定，按职阶兜底；例：阿尔托莉雅·卡斯特")
+
+        self._class_filter = QComboBox()
+        self._class_filter.addItem("全部职阶", "")
+        present = set(self._index.classes()) if self._index is not None else set()
+        for value, label in CLASS_CHOICES:
+            if value in present or not present:
+                self._class_filter.addItem(label, value)
+        form.addRow("职阶筛选", self._class_filter)
+
+        self._servant = QComboBox()
+        self._servant.setEditable(True)
+        self._servant.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self._servant.setMaxVisibleItems(18)
+        self._servant.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._servant.setMinimumContentsLength(36)
+        self._servant.lineEdit().setPlaceholderText("留空 = 不指定；输入名字搜索，例：阿尔托莉雅·卡斯特")
+        completer = QCompleter(self._servant.model(), self)
+        completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self._servant.setCompleter(completer)
         form.addRow("指定从者", self._servant)
 
         self._player = QLineEdit()
@@ -1295,6 +1426,10 @@ class SupportConfigPage(QWidget):
         form.addRow("来源", self._source)
         layout.addLayout(form)
 
+        self._data_info = QLabel(self._describe_index())
+        self._data_info.setObjectName("muted")
+        layout.addWidget(self._data_info)
+
         self._status = QLabel("")
         self._status.setObjectName("muted")
         layout.addWidget(self._status)
@@ -1304,27 +1439,133 @@ class SupportConfigPage(QWidget):
         layout.addWidget(save)
         layout.addStretch(1)
 
+        self._populate_servants()
         self._load()
+        self._class_filter.currentIndexChanged.connect(self._on_class_filter)
+        self._servant.currentIndexChanged.connect(self._on_servant_changed)
+
+    # ---------------------------------------------------------------- 数据
+    def _describe_index(self) -> str:
+        if self._index is None:
+            return "未找到从者索引：可从 data/index/servant_index.json 热更，或手动输入从者名。"
+        meta = self._index.meta or {}
+        game = meta.get("game") or {}
+        version = meta.get("data_version") or game.get("utc") or "未知版本"
+        return f"从者数据：{len(self._entries)} 名 · {version}（来自版本化索引）"
+
+    def _filtered_entries(self):
+        wanted = str(self._class_filter.currentData() or "")
+        if not wanted:
+            return self._entries
+        return [e for e in self._entries if e.class_name == wanted]
+
+    def _populate_servants(self, preserve_id: str | None = None) -> None:
+        current = preserve_id
+        if current is None and self._servant.currentData() is not None:
+            current = str(self._servant.currentData())
+        self._servant.blockSignals(True)
+        try:
+            self._servant.clear()
+            self._servant.addItem("（不指定，按职阶兜底）", None)
+            for entry in self._filtered_entries():
+                label = f"{entry.display_name} · {entry.class_name} · ★{entry.rarity}"
+                self._servant.addItem(label, entry.servant_id)
+                row = self._servant.count() - 1
+                self._servant.setItemData(row, entry.class_name, self._ROLE_CLASS)
+                self._servant.setItemData(row, entry.display_name, self._ROLE_NAME)
+            if current is not None:
+                found = self._servant.findData(int(current))
+                if found >= 0:
+                    self._servant.setCurrentIndex(found)
+        finally:
+            self._servant.blockSignals(False)
+
+    def reload_index(self) -> None:
+        """数据热更安装后重读索引，不必重启客户端。"""
+        self._index = _build_index()
+        self._entries = self._index.all_entries() if self._index is not None else []
+        self._by_id = {str(e.servant_id): e for e in self._entries}
+        self._data_info.setText(self._describe_index())
+        self._class_filter.blockSignals(True)
+        try:
+            current_filter = str(self._class_filter.currentData() or "")
+            self._class_filter.clear()
+            self._class_filter.addItem("全部职阶", "")
+            present = set(self._index.classes()) if self._index is not None else set()
+            for value, label in CLASS_CHOICES:
+                if value in present or not present:
+                    self._class_filter.addItem(label, value)
+            found = self._class_filter.findData(current_filter)
+            if found >= 0:
+                self._class_filter.setCurrentIndex(found)
+        finally:
+            self._class_filter.blockSignals(False)
+        self._populate_servants()
+        self._load()
+
+    # ---------------------------------------------------------------- 事件
+    def _on_class_filter(self, _index: int) -> None:
+        self._populate_servants()
+
+    def _on_servant_changed(self, index: int) -> None:
+        if index < 0:
+            return
+        class_name = self._servant.itemData(index, self._ROLE_CLASS)
+        if class_name:
+            found = self._class.findData(str(class_name))
+            if found >= 0:
+                self._class.setCurrentIndex(found)
 
     def _load(self) -> None:
         cfg = self._store.load()
-        self._servant.setText(cfg.servant)
         self._player.setText(cfg.player)
-        index = self._class.findData(cfg.class_name)
-        if index >= 0:
-            self._class.setCurrentIndex(index)
-        index = self._source.findData(cfg.source)
-        if index >= 0:
-            self._source.setCurrentIndex(index)
+        found_class = self._class.findData(cfg.class_name)
+        if found_class >= 0:
+            self._class.setCurrentIndex(found_class)
+        found_source = self._source.findData(cfg.source)
+        if found_source >= 0:
+            self._source.setCurrentIndex(found_source)
+
+        if cfg.servant_ids:
+            found = self._servant.findData(int(cfg.servant_ids[0]))
+            if found < 0 and self._class_filter.currentIndex() != 0:
+                # 旧筛选条件可能把保存的从者过滤掉了；回到全部职阶再找。
+                self._class_filter.setCurrentIndex(0)
+                self._populate_servants()
+                found = self._servant.findData(int(cfg.servant_ids[0]))
+            if found >= 0:
+                self._servant.setCurrentIndex(found)
+        if self._servant.currentIndex() <= 0 and cfg.servant:
+            self._servant.setEditText(cfg.servant)
+            # 旧配置没有 ID，但名字唯一时顺手绑定到索引。
+            matches = self._index.search(cfg.servant, limit=3) if self._index else []
+            exact = [e for e in matches if e.display_name == cfg.servant or e.name == cfg.servant]
+            if len(exact) == 1:
+                found = self._servant.findData(exact[0].servant_id)
+                if found >= 0:
+                    self._servant.setCurrentIndex(found)
 
     def _save(self) -> None:
+        index = self._servant.currentIndex()
+        servant = self._servant.currentText().strip()
+        ids: tuple[str, ...] = ()
+        if index == 0:
+            servant = ""
+        elif index > 0:
+            servant = str(self._servant.itemData(index, self._ROLE_NAME) or servant)
+            raw_id = self._servant.itemData(index)
+            if raw_id is not None:
+                ids = (str(raw_id),)
+        elif self._servant.currentText().strip() in ("", "（不指定，按职阶兜底）"):
+            servant = ""
         cfg = SupportConfig(
-            servant=self._servant.text().strip(),
+            servant=servant,
             player=self._player.text().strip(),
             class_name=str(self._class.currentData() or ""),
             source=str(self._source.currentData() or "any"),
+            servant_ids=ids,
         )
-        self._store.set(cfg)
+        cfg = self._store.set(cfg)
         target = cfg.servant or f"职阶 {cfg.class_name}"
         self._status.setText(f"已保存：{target}（来源 {SOURCE_LABELS.get(cfg.source, cfg.source)}）")
         QMessageBox.information(self, "已保存", "助战设置已保存，下次任务生效。")
@@ -1753,6 +1994,12 @@ class MainWindow(QMainWindow):
             task.wait(8000)
         self._task_worker = None
         self._task_active = False
+
+        update = getattr(getattr(self, "_settings_page", None), "_update_worker", None)
+        if update is not None and update.isRunning():
+            update.wait(15000)
+        if getattr(self, "_settings_page", None) is not None:
+            self._settings_page._update_worker = None
 
         self._stop_preview()
         self._session.disconnect()

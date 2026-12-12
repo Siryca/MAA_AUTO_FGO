@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "channel": "stable",
+  "resource_version": 2026121301,
+  "min_app_version": "0.5.0",
+  "released_at": "2026-12-12T15:40:38+00:00",
+  "notes": "M4 数据管线与资源热更首版：chaldea 从者索引、助战职阶/名称数据",
+  "files": {
+    "resource/base/ce_names_cn.json": {
+      "sha256": "43b8b28681527fd753345090c5e3631d827f8e0bc5382ba5da78bf2046d34cdb",
+      "size": 99547
+    },
+    "resource/base/np_types.json": {
+      "sha256": "8a46296c767f239f68afc184bfd8ec7619add02d6c488538891b7333057d01b5",
+      "size": 54598
+    },
+    "resource/base/numeric.json": {
+      "sha256": "ef950dd901b1fa4004ff8987dbe1b4541e5bc29b801352033dd529cbf79b5206",
+      "size": 6240
+    },
+    "resource/base/pipeline/00_common.json": {
+      "sha256": "6fe8ca88c229a9b7f07936ae82266a0a02d4e2d4ed370a8562e15b51b27982f0",
+      "size": 12439
+    },
+    "resource/base/pipeline/05_main.json": {
+      "sha256": "7796e77e98aa7fbd83a2e88809668069cf78aa52234d58b6236061f55349fd7f",
+      "size": 2339
+    },
+    "resource/base/pipeline/10_login.json": {
+      "sha256": "4d880d50ad27b4f07ddadcfd17ab20623d9fd652b8a317048c4193d475fd6515",
+      "size": 4325
+    },
+    "resource/base/pipeline/20_battle.json": {
+      "sha256": "34f8302a6e9ba0171917d0c9528d46c348b9c854b274ff2b8205870b25ed6393",
+      "size": 5052
+    },
+    "resource/base/pipeline/30_daily.json": {
+      "sha256": "265e8fc2f40e6b0d9cbd7eeac6b54bbeba7518eefc5cc26b2442599b9755b2e0",
+      "size": 6198
+    },
+    "resource/base/pipeline/40_return_home.json": {
+      "sha256": "8bb46ebc34797eec276a2de5afa79d1b6b45dd3af0c25e752ea58f69ec65e2cb",
+      "size": 4733
+    },
+    "resource/base/pipeline/50_stamina.json": {
+      "sha256": "cc62a9bce542582b3691fe0abe8738d083da2189e22bc3eabc2802f52f3f2319",
+      "size": 7861
+    },
+    "resource/base/servant_names_cn.json": {
+      "sha256": "9c6a54751ac5cd77ca6efb78e8a80ed567c4218e53b5094c22cb212831902a5f",
+      "size": 14936
+    },
+    "resource/base/templates.json": {
+      "sha256": "fca224d172e87c402bf43a349805c3ac6e8abd0f3551b356cfad6f078f229161",
+      "size": 56966
+    },
+    "resource/base/treasure_names_cn.json": {
+      "sha256": "0a7a96a0b3a305565ac184c2dbce119da6d5a2342793b9c62b68ea710a9f67a2",
+      "size": 38167
+    },
+    "data/index/servant_index.json": {
+      "sha256": "fd87c354513b56ba88202600fc375af7bcb6f88dd1bccbedb35b6e4046f03c09",
+      "size": 175047
+    }
+  }
+}

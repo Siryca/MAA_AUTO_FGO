@@ -71,8 +71,15 @@ def load_tasks(interface_path: Path | str) -> list[TaskSpec]:
     return out
 
 
-def ordered_resource_packs(resource_root: Path | str, region: str = "cn") -> list[Path]:
-    """按 base → 区服 的顺序返回资源包。后加载者覆盖同名文件。"""
+def ordered_resource_packs(
+    resource_root: Path | str,
+    region: str = "cn",
+    overlay_root: Path | str | None = None,
+) -> list[Path]:
+    """按 base → 区服 → 热更 base → 热更区服 的顺序返回资源包。
+
+    后面的包只放改动文件，MaaFW 会以同名节点覆盖前面的包。
+    """
     root = Path(resource_root)
     packs: list[Path] = []
     base = root / "base"
@@ -82,6 +89,15 @@ def ordered_resource_packs(resource_root: Path | str, region: str = "cn") -> lis
         pack = root / region
         if pack.is_dir():
             packs.append(pack)
+    if overlay_root is not None:
+        hot = Path(overlay_root)
+        hot_base = hot / "base"
+        if hot_base.is_dir():
+            packs.append(hot_base)
+        if region != "base":
+            hot_region = hot / region
+            if hot_region.is_dir():
+                packs.append(hot_region)
     return packs
 
 
@@ -253,7 +269,9 @@ class AutomationRunner:
         from maa.tasker import Tasker  # noqa: PLC0415
 
         app = get_paths()
-        packs = ordered_resource_packs(app.resource, self._region)
+        packs = ordered_resource_packs(
+            app.resource, self._region, overlay_root=app.hot_resource
+        )
         if not packs:
             return False, f"没有可加载的资源包: {app.resource}"
 

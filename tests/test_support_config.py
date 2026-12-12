@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from agent.battle.support_config import (
+    CLASS_CHOICES,
     DEFAULT_CLASS,
     SOURCE_ANY,
     SOURCE_GUEST,
@@ -68,6 +69,37 @@ class TestSupportConfigStore(unittest.TestCase):
     def test_candidate_chain_without_servant_starts_with_class(self):
         chain = candidate_dicts(SupportConfig(servant="", class_name="Caster"))
         self.assertEqual(chain[0], {"class_name": "Caster"})
+
+    def test_servant_ids_roundtrip_and_candidate(self):
+        self.store.set(
+            SupportConfig(
+                servant="阿尔托莉雅·卡斯特",
+                class_name="Caster",
+                servant_ids=("504500",),
+            )
+        )
+        cfg = self.store.load()
+        self.assertEqual(cfg.servant_ids, ("504500",))
+        chain = candidate_dicts(cfg)
+        self.assertEqual(chain[0]["servant_ids"], ["504500"])
+
+    def test_legacy_class_alias_is_normalized(self):
+        self.path.write_text(
+            '{"servant":"某从者","class_name":"Alterego","schema_version":1}',
+            encoding="utf-8",
+        )
+        cfg = self.store.load()
+        self.assertEqual(cfg.class_name, "AlterEgo")
+        self.assertIn(("AlterEgo", "AlterEgo / 丑"), CLASS_CHOICES)
+
+    def test_servant_ids_accept_legacy_string(self):
+        self.path.write_text(
+            '{"servant":"某从者","servant_ids":"504500"}',
+            encoding="utf-8",
+        )
+        self.assertEqual(self.store.load().servant_ids, ("504500",))
+        chain = candidate_dicts(self.store.load())
+        self.assertEqual(chain[0]["servant_ids"], ["504500"])
 
 
 if __name__ == "__main__":

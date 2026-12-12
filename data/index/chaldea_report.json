@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-12T15:40:34+00:00",
+  "chaldea_dir": "chaldea/userdata/game",
+  "data_version": "2026-11-22T15:06:54",
+  "servant_count": 475,
+  "class_counts": {
+    "Saber": 59,
+    "Archer": 52,
+    "Lancer": 56,
+    "Rider": 52,
+    "Caster": 53,
+    "Assassin": 48,
+    "Berserker": 49,
+    "Shielder": 1,
+    "Ruler": 18,
+    "Avenger": 22,
+    "AlterEgo": 20,
+    "MoonCancer": 12,
+    "Foreigner": 16,
+    "Pretender": 14,
+    "Beast": 3
+  },
+  "cn_name_count": 474,
+  "added": [],
+  "removed": [],
+  "changed": [],
+  "warnings": []
+}

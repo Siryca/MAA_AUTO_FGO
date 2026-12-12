@@ -685,21 +685,23 @@ def servant_name_point(frame, entry: SupportEntry) -> tuple[int, int] | None:
 # ---------------------------------------------------------------- 词表加载
 
 
-def _resource_base():
+def _resource_file(relative: str):
+    """资源文件：热更覆盖优先，安装目录兜底。"""
     from agent.infra.paths import paths  # noqa: PLC0415
 
-    return paths().resource / "base"
+    return paths().resource_file(relative)
 
 
 def load_servant_vocabulary(path: "str | None" = None) -> NameVocabulary:
     """从者词表（中文名 → servantId 集合）。
 
-    默认读 `assets/resource/base/servant_names_cn.json`（439 条）。
+    默认读 ``base/servant_names_cn.json``（由数据管线从 chaldea 生成）；
+    热更目录有同名文件时优先用热更版本。
     """
     import json  # noqa: PLC0415
     from pathlib import Path  # noqa: PLC0415
 
-    target = Path(path) if path else Path(_resource_base()) / "servant_names_cn.json"
+    target = Path(path) if path else _resource_file("base/servant_names_cn.json")
     data = json.loads(target.read_text(encoding="utf-8"))
     return NameVocabulary({str(k): str(v) for k, v in data.items()})
 
@@ -707,18 +709,12 @@ def load_servant_vocabulary(path: "str | None" = None) -> NameVocabulary:
 def load_treasure_vocabulary(path: "str | None" = None) -> NameVocabulary:
     """宝具名表（中文名 → 宝具标识集合）。
 
-    默认读 `assets/resource/base/treasure_names_cn.json`（694 条），
-    来源是 chaldea `mappingData.*.json` 的 `td_names`（Treasure Device 多语言映射）。
-
-    助战条目「宝具」行显示的就是这些名字——实机 OCR 读到的三个样本
-    （山脉震撼明星之薪 / 承继宿愿希望之剑 / 永世隔绝的理想乡）**全部**在表里。
-
-    ⚠ 宝具**没有稳定的游戏内 ID**，键用 `td:<日文名>`。
+    默认读 ``base/treasure_names_cn.json``（694 条）。
     """
     import json  # noqa: PLC0415
     from pathlib import Path  # noqa: PLC0415
 
-    target = Path(path) if path else Path(_resource_base()) / "treasure_names_cn.json"
+    target = Path(path) if path else _resource_file("base/treasure_names_cn.json")
     data = json.loads(target.read_text(encoding="utf-8"))
     return NameVocabulary({str(k): str(v) for k, v in data.items()})
 
@@ -732,7 +728,7 @@ def load_ce_vocabulary(path: "str | None" = None) -> NameVocabulary:
     import json  # noqa: PLC0415
     from pathlib import Path  # noqa: PLC0415
 
-    target = Path(path) if path else Path(_resource_base()) / "ce_names_cn.json"
+    target = Path(path) if path else _resource_file("base/ce_names_cn.json")
     data = json.loads(target.read_text(encoding="utf-8"))
     return NameVocabulary({str(k): str(v) for k, v in data.items()})
 

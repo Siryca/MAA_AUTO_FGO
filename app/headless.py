@@ -78,8 +78,8 @@ def _diagnose() -> int:
     return 0
 
 
-def _ordered_packs(resource_root: Path, region: str) -> list[Path]:
-    """按 base → 区服 的顺序返回要加载的资源包。
+def _ordered_packs(resource_root: Path, region: str, overlay_root: Path | None = None) -> list[Path]:
+    """按 base → 区服 → 热更 base → 热更区服 的顺序返回要加载的资源包。
 
     顺序即覆盖优先级，后加载者覆盖同名文件。这里必须显式指定区服，
     不能用 sorted() 把 jp 也带上——那会让国服用户加载到日服模板，
@@ -93,6 +93,14 @@ def _ordered_packs(resource_root: Path, region: str) -> list[Path]:
         pack = resource_root / region
         if pack.is_dir():
             packs.append(pack)
+    if overlay_root is not None:
+        hot_base = overlay_root / "base"
+        if hot_base.is_dir():
+            packs.append(hot_base)
+        if region != "base":
+            hot_region = overlay_root / region
+            if hot_region.is_dir():
+                packs.append(hot_region)
     return packs
 
 
@@ -121,7 +129,7 @@ def _run_task(task: str, region: str = "cn") -> int:
         log.warning("配置 MaaFW 日志失败: %s", exc)
 
     resource = Resource()
-    packs = _ordered_packs(app.resource, region)
+    packs = _ordered_packs(app.resource, region, overlay_root=app.hot_resource)
     if not packs:
         print(f"没有可加载的资源包: {app.resource}")
         return 3

@@ -118,13 +118,32 @@ class Hit:
 class TemplateLibrary:
     """按清单加载模板，提供单帧多模板匹配。"""
 
-    def __init__(self, manifest_path: Path | str, image_root: Path | str) -> None:
+    def __init__(
+        self,
+        manifest_path: Path | str,
+        image_root: Path | str,
+        image_roots: Iterable[Path | str] | None = None,
+    ) -> None:
         self.manifest_path = Path(manifest_path)
         self.image_root = Path(image_root)
+        #: 多根查找，后者覆盖前者。热更根放在最后即可覆盖安装目录。
+        roots = [Path(r) for r in (image_roots if image_roots is not None else (image_root,))]
+        self.image_roots = tuple(dict.fromkeys(roots))
         self._specs: dict[str, TemplateSpec] = {}
         self._images: dict[str, Any] = {}
         self._masks: dict[str, Any | None] = {}
         self._load_manifest()
+
+    def _resolve_image(self, layer: str, name: str) -> Path | None:
+        for root in reversed(self.image_roots):
+            candidate = root / layer / "image" / name
+            if candidate.is_file():
+                return candidate
+        for root in reversed(self.image_roots):
+            candidate = root / "base" / "image" / name
+            if candidate.is_file():
+                return candidate
+        return None
 
     def _load_manifest(self) -> None:
         data = json.loads(self.manifest_path.read_text(encoding="utf-8"))
@@ -134,10 +153,8 @@ class TemplateLibrary:
 
         for name, meta in templates.items():
             layer = meta.get("layer", "base")
-            path = self.image_root / layer / "image" / name
-            if not path.is_file():
-                path = self.image_root / "base" / "image" / name
-            if not path.is_file():
+            path = self._resolve_image(str(layer), str(name))
+            if path is None:
                 # 清单里可能有尚未采集的模板，加载时跳过而不是报错。
                 # 真正的"该有却没有"由 validate_templates 判定，这里不重复报。
                 continue

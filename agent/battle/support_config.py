@@ -19,8 +19,10 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+from agent.data.servant_index import normalize_class_name
 
 SOURCE_ANY = "any"
 SOURCE_FRIEND = "friend"
@@ -44,7 +46,7 @@ CLASS_CHOICES: tuple[tuple[str, str], ...] = (
     ("Shielder", "Shielder / 盾"),
     ("Ruler", "Ruler / 裁"),
     ("Avenger", "Avenger / 仇"),
-    ("Alterego", "Alterego / 丑"),
+    ("AlterEgo", "AlterEgo / 丑"),
     ("MoonCancer", "MoonCancer / 月"),
     ("Foreigner", "Foreigner / 降"),
     ("Pretender", "Pretender / 伪"),
@@ -52,7 +54,7 @@ CLASS_CHOICES: tuple[tuple[str, str], ...] = (
 )
 DEFAULT_CLASS = "Caster"
 DEFAULT_SOURCE = SOURCE_ANY
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _default_path() -> Path:
@@ -63,22 +65,36 @@ def _default_path() -> Path:
 
 @dataclass
 class SupportConfig:
-    """助战选择偏好。空字符串表示不限制。"""
+    """助战选择偏好。空字符串表示不限制。
+
+    ``servant_ids`` 是 GUI 从索引里选中从者时附带的精确 ID。助战条目本身
+    只显示名字，但词表能把名字解析回 ID；带 ID 可以区分「同名不同职阶」
+    （如 Castoria 的 Caster/Berserker 两个版本）。
+    """
 
     servant: str = ""
     player: str = ""
     class_name: str = DEFAULT_CLASS
     source: str = DEFAULT_SOURCE
+    servant_ids: tuple[str, ...] = field(default_factory=tuple)
     schema_version: int = SCHEMA_VERSION
 
     def normalized(self) -> "SupportConfig":
         source = self.source if self.source in SOURCE_CHOICES else DEFAULT_SOURCE
-        class_name = self.class_name or DEFAULT_CLASS
+        class_name = normalize_class_name(self.class_name) or DEFAULT_CLASS
+        raw_ids = (self.servant_ids,) if isinstance(self.servant_ids, str) else self.servant_ids
+        ids = tuple(
+            dict.fromkeys(
+                str(x).strip() for x in raw_ids if str(x).strip().isdigit()
+            )
+        )
         return SupportConfig(
             servant=(self.servant or "").strip(),
             player=(self.player or "").strip(),
             class_name=class_name,
             source=source,
+            servant_ids=ids,
+            schema_version=SCHEMA_VERSION,
         )
 
 
@@ -101,11 +117,15 @@ class SupportConfigStore:
             return SupportConfig()
         if not isinstance(raw, dict):
             return SupportConfig()
+        raw_ids = raw.get("servant_ids") or ()
+        if isinstance(raw_ids, str):
+            raw_ids = (raw_ids,)
         return SupportConfig(
             servant=str(raw.get("servant", "") or ""),
             player=str(raw.get("player", "") or ""),
             class_name=str(raw.get("class_name", DEFAULT_CLASS) or DEFAULT_CLASS),
             source=str(raw.get("source", DEFAULT_SOURCE) or DEFAULT_SOURCE),
+            servant_ids=tuple(str(x) for x in raw_ids if str(x).strip()),
         ).normalized()
 
     def save(self, config: SupportConfig) -> None:
@@ -129,8 +149,10 @@ def candidate_dicts(config: SupportConfig) -> list[dict[str, object]]:
     """
     config = config.normalized()
     out: list[dict[str, object]] = []
-    if config.servant:
+    if config.servant or config.servant_ids:
         item: dict[str, object] = {"servant": config.servant, "source": config.source}
+        if config.servant_ids:
+            item["servant_ids"] = list(config.servant_ids)
         if config.player:
             item["player"] = config.player
         out.append(item)

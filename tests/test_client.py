@@ -70,6 +70,18 @@ class TestResourcePacks(unittest.TestCase):
             packs = ordered_resource_packs(root, "base")
         self.assertEqual([p.name for p in packs], ["base"])
 
+    def test_hot_overlay_loads_last(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hot = root / "hot"
+            (root / "base").mkdir()
+            (root / "cn").mkdir()
+            (hot / "base").mkdir(parents=True)
+            (hot / "cn").mkdir(parents=True)
+            packs = ordered_resource_packs(root, "cn", overlay_root=hot)
+        self.assertEqual([p.name for p in packs], ["base", "cn", "base", "cn"])
+        self.assertEqual(packs[-1], hot / "cn")
+
 
 class TestDeviceSession(unittest.TestCase):
     @staticmethod

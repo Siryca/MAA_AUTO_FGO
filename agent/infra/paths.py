@@ -83,9 +83,40 @@ class AppPaths:
     def index(self) -> Path:
         return self.data / "index"
 
+    @property
+    def hot(self) -> Path:
+        """热更根目录。资源 overlay 与更新状态都在这里。"""
+        return self.userdata / "hot"
+
+    @property
+    def hot_resource(self) -> Path:
+        """热更资源包根目录，结构与 ``assets/resource`` 相同。"""
+        return self.hot / "resource"
+
+    def resource_file(self, relative: str | Path) -> Path:
+        """返回资源文件的最佳路径：热更覆盖优先，安装目录兜底。
+
+        ``relative`` 例如 ``base/templates.json`` 或 ``cn/image/foo.png``。
+        """
+        rel = Path(relative)
+        for root in (self.hot_resource, self.resource):
+            candidate = root / rel
+            if candidate.is_file():
+                return candidate
+        return self.resource / rel
+
     def ensure_userdata(self) -> None:
         """创建用户数据目录。安装目录保持只读，不往里写。"""
-        for path in (self.userdata, self.config, self.logs, self.data, self.pack, self.index):
+        for path in (
+            self.userdata,
+            self.config,
+            self.logs,
+            self.data,
+            self.pack,
+            self.index,
+            self.hot,
+            self.hot_resource,
+        ):
             path.mkdir(parents=True, exist_ok=True)
 
     @classmethod

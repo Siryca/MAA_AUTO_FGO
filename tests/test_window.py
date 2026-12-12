@@ -238,3 +238,39 @@ class TestRunPageQueue(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+@needs_pyside
+class TestSupportConfigPage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_class_filter_and_specific_servant_save(self):
+        import tempfile
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QMessageBox
+
+        from agent.battle.support_config import SupportConfigStore
+        from app.window import SupportConfigPage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            page = SupportConfigPage()
+            page._store = SupportConfigStore(Path(tmp) / "support.json")
+            self.assertGreater(page._servant.count(), 100)
+            page._class_filter.setCurrentIndex(page._class_filter.findData("Caster"))
+            target = -1
+            for i in range(page._servant.count()):
+                if "阿尔托莉雅·卡斯特" in page._servant.itemText(i):
+                    target = i
+                    break
+            self.assertGreater(target, 0)
+            page._servant.setCurrentIndex(target)
+            with patch.object(QMessageBox, "information", return_value=None):
+                page._save()
+            cfg = SupportConfigStore(Path(tmp) / "support.json").load()
+            self.assertEqual(cfg.servant, "阿尔托莉雅·卡斯特")
+            self.assertEqual(cfg.servant_ids, ("504500",))
+            self.assertEqual(cfg.class_name, "Caster")

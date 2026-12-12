@@ -33,9 +33,19 @@ _servant_map: dict[int, str] = {}
 _support_hint: dict[int, tuple[str | None, tuple[str, ...]]] = {}
 
 
-def _chaldea_dir() -> Path:
-    """chaldea 数据目录。开发环境硬编码，M4 数据管线就绪后切换。"""
-    return Path("G:/FGO_Auto/chaldea/userdata/game")
+def _chaldea_dir() -> Path | None:
+    """开发环境的 chaldea 原始数据目录（仅作为索引缺失时的兜底）。
+
+    正式运行读 ``data/index/servant_index.json``（可热更），不再依赖这个目录。
+    """
+    import os  # noqa: PLC0415
+
+    explicit = os.environ.get("MAA_FGO_CHALDEA_DIR")
+    if explicit:
+        candidate = Path(explicit)
+        return candidate if candidate.is_dir() else None
+    fallback = Path("G:/FGO_Auto/chaldea/userdata/game")
+    return fallback if fallback.is_dir() else None
 
 
 def get_templates():
@@ -49,7 +59,9 @@ def get_templates():
 
         app = _get_paths()
         _templates = TemplateLibrary(
-            app.resource / "base" / "templates.json", app.resource
+            app.resource_file("base/templates.json"),
+            app.resource,
+            image_roots=(app.resource, app.hot_resource),
         )
     return _templates
 
@@ -70,14 +82,38 @@ def get_library():
 
 
 def get_index():
-    """ServantIndex 单例。"""
+    """ServantIndex 单例。
+
+    优先读版本化索引（用户数据热更 → 打包内置）；两者都没有时，
+    开发环境才从 ``MAA_FGO_CHALDEA_DIR``/本地 chaldea 原始数据临时构建。
+    """
     global _index
     if _index is None:
-        from agent.data.servant_index import build_index  # noqa: PLC0415
+        from agent.data.servant_index import build_index, load_index  # noqa: PLC0415
 
         app = _get_paths()
-        _index = build_index(_chaldea_dir(), app.resource / "base" / "servant_names_cn.json")
+        _index = load_index()
+        if _index is None:
+            raw_dir = _chaldea_dir()
+            if raw_dir is not None:
+                try:
+                    _index = build_index(
+                        raw_dir, app.resource / "base" / "servant_names_cn.json"
+                    )
+                except Exception:  # noqa: BLE001 - 数据坏了不能阻断识别
+                    _index = None
     return _index
+
+
+def reload_after_update() -> None:
+    """资源/数据热更安装后清空缓存，让下一次任务读新文件。
+
+    注意：已加载进 MaaFW Tasker 的 Resource 不能热替换，所以仍需新建任务队列。
+    """
+    global _templates, _index, _library
+    _templates = None
+    _index = None
+    _library = None
 
 
 def get_skill_config():

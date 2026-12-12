@@ -208,6 +208,20 @@ def main(argv: list[str] | None = None) -> int:
         shutil.copy2(interface, DIST / "interface.json")
         print("  interface.json -> dist 根目录")
 
+    # 数据索引随包发布，保证首次运行/断网也能打开助战选择页。
+    data_index = ROOT / "data" / "index" / "servant_index.json"
+    if data_index.is_file():
+        target = DIST / "data" / "index" / "servant_index.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(data_index, target)
+        print("  data/index/servant_index.json -> dist/data/index")
+
+    # 离线热更基线：没有网络时“检查更新”至少能识别本地包，不会报无清单。
+    update_dir = ROOT / "update"
+    if update_dir.is_dir():
+        shutil.copytree(update_dir, DIST / "update", dirs_exist_ok=True)
+        print("  update/ -> dist/update")
+
     internal = DIST / "_internal"
     if internal.is_dir():
         _sync_vc_runtime(internal)

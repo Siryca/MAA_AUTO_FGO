@@ -363,6 +363,7 @@ def _merge_candidates(preferred: list[dict], existing: list["SupportCandidate"])
         cand = _candidate_from_dict(item)
         key = (
             cand.servant,
+            cand.servant_ids,
             cand.treasure,
             cand.player,
             cand.class_name,
@@ -376,6 +377,7 @@ def _merge_candidates(preferred: list[dict], existing: list["SupportCandidate"])
     for cand in existing:
         key = (
             cand.servant,
+            cand.servant_ids,
             cand.treasure,
             cand.player,
             cand.class_name,
