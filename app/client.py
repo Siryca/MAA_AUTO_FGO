@@ -202,6 +202,9 @@ class AutomationRunner:
         self._sink: Any = None
         self._prepared = False
         self._maa_log = get_paths().logs / "maa"
+        #: 最近一次任务的安全停止信息（None 表示没有停）。GUI 用它决定是否
+        #: 给「继续」：软停可继续，硬停只能人工处理（ADR-003）。
+        self._last_stop: dict[str, Any] | None = None
 
     @property
     def stopping(self) -> bool:
@@ -210,6 +213,11 @@ class AutomationRunner:
     @property
     def prepared(self) -> bool:
         return self._prepared
+
+    @property
+    def last_stop(self) -> dict[str, Any] | None:
+        """最近一次任务的安全停止（`{"kind": "soft"|"hard", "reason", "screenshot"}`）。"""
+        return dict(self._last_stop) if self._last_stop is not None else None
 
     def stop(self) -> None:
         self._stop.set()
@@ -360,11 +368,16 @@ class AutomationRunner:
 
         # 每场任务清一次从者映射，避免上一场的编队状态串到下一场。
         battle_ctx.clear_servant_map()
+        # 上一次的停止信息不能留到下一场，否则「继续」按钮会误判。
+        battle_ctx.clear_stop_info()
+        self._last_stop = None
 
         safe, reason = self.preflight()
         if not safe:
             log.error("任务未启动：%s", reason)
             self._emit(reason)
+            # 开跑前就硬停：也要让 GUI 显示「已硬停」，而不是只当普通失败。
+            self._last_stop = {"kind": "hard", "reason": reason, "screenshot": None}
             return False, reason
 
         try:
@@ -375,6 +388,9 @@ class AutomationRunner:
         self._job = job
         job.wait()
         ok = bool(getattr(job.status, "succeeded", False))
+        # Custom Action 跑在 MaaFW 自己的线程里，只能把停止信息写进进程级
+        # 单例；任务结束后由这里读走，再交给 GUI。
+        self._last_stop = battle_ctx.get_stop_info()
         if self._stop.is_set():
             return False, "已停止"
         return ok, ("成功" if ok else f"失败（MaaFW 日志: {self._maa_log}）")

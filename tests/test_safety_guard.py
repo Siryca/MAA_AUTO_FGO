@@ -268,7 +268,36 @@ class TestEnsureHomeGuard(unittest.TestCase):
         result = nav.run()
         self.assertFalse(result.ok)
         self.assertIn("硬停", result.reason)
+        self.assertEqual(result.stop_kind, "hard")
         self.assertEqual(clicks, [], "硬停时不能点任何东西")
+
+    def test_soft_stop_carries_kind_and_screenshot(self):
+        from agent.flow.ensure_home import EnsureHome
+        from agent.safety.guard import SafetyGuard
+        import numpy as np
+
+        library = _StubLibrary({})
+        guard = SafetyGuard(
+            library,
+            whitelist={},
+            thresholds={},
+            forbidden=[],
+            unknown_timeout_s=0.0,
+            clock=lambda: 1.0,
+        )
+        clicks: list[tuple[int, int]] = []
+        nav = EnsureHome(
+            screencap=lambda: np.zeros((8, 8, 3), dtype="uint8"),
+            click=lambda x, y: clicks.append((x, y)) or True,
+            library=library,
+            max_steps=3,
+            guard=guard,
+        )
+        result = nav.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(result.stop_kind, "soft")
+        self.assertIn("软停", result.reason)
+        self.assertEqual(clicks, [])
 
     def test_guard_sees_page_but_navigator_has_no_action(self):
         """守卫认得页面、导航没动作：要记成「导航缺口」，而不是「认不出」。"""
@@ -311,6 +340,23 @@ class TestPreflight(unittest.TestCase):
 
         clean = hard_stop_check(frame, _StubLibrary({"main_ui.png": 1.0}))
         self.assertIs(clean.verdict, Verdict.OK)
+
+
+class TestStopInfo(unittest.TestCase):
+    """Custom Action 只能返回 True/False，两档信息必须走进程级单例带出去。"""
+
+    def test_set_get_clear(self):
+        from agent.custom import context
+
+        context.clear_stop_info()
+        self.assertIsNone(context.get_stop_info())
+        context.set_stop_info("soft", "画面未识别", "logs/safety/x.png")
+        info = context.get_stop_info()
+        self.assertEqual(info["kind"], "soft")
+        self.assertEqual(info["reason"], "画面未识别")
+        self.assertEqual(info["screenshot"], "logs/safety/x.png")
+        context.clear_stop_info()
+        self.assertIsNone(context.get_stop_info())
 
 
 class TestTemplateOverlay(unittest.TestCase):

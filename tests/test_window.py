@@ -193,6 +193,61 @@ class TestTaskWorkerQueue(unittest.TestCase):
         self.assertFalse(final[0][0])
         self.assertIn("失败 1 个", final[0][1])
 
+    def test_soft_stop_pauses_queue_and_emits_info(self):
+        """软停要停掉整条队列，并把「继续」需要的信息发出去。"""
+        from unittest.mock import patch
+
+        import app.window as window
+
+        calls = []
+
+        class FakeRunner:
+            def __init__(self, device, region="cn", on_node=None):
+                self.stopping = False
+                self.last_stop = None
+                self.region = region
+
+            def prepare(self):
+                calls.append("prepare")
+                return True, "ok"
+
+            def run(self, entry):
+                calls.append(entry)
+                if entry == "A":
+                    self.last_stop = {
+                        "kind": "soft",
+                        "reason": "画面连续 41s 未识别",
+                        "screenshot": "logs/safety/x.png",
+                    }
+                    return False, "失败"
+                return True, "成功"
+
+            def stop(self):
+                pass
+
+        stops, final = [], []
+        with patch.object(window, "AutomationRunner", FakeRunner):
+            worker = window.TaskWorker(
+                None, [("任务A", "A"), ("任务B", "B"), ("任务C", "C")], "cn"
+            )
+            worker.safety_stop.connect(
+                lambda kind, index, label, entry, reason, shot: stops.append(
+                    (kind, index, label, entry, reason, shot)
+                )
+            )
+            worker.finished_ok.connect(lambda ok, msg: final.append((ok, msg)))
+            worker.run()
+
+        self.assertEqual(calls, ["prepare", "A"], "软停后不能继续跑后面的任务")
+        self.assertEqual(
+            stops,
+            [("soft", 1, "任务A", "A", "画面连续 41s 未识别", "logs/safety/x.png")],
+        )
+        self.assertFalse(final[0][0])
+        self.assertIn("软停", final[0][1])
+        self.assertIn("继续", final[0][1])
+        self.assertEqual(worker.remaining_after(1), [("任务B", "B"), ("任务C", "C")])
+
     def test_stop_before_run_does_not_prepare(self):
         from unittest.mock import patch
 
@@ -244,6 +299,38 @@ class TestRunPageQueue(unittest.TestCase):
         page.finish(False, "完成 2/2 个任务，失败 1 个：任务 B：失败")
         self.assertEqual(page.progress_label.text(), "2/2")
         self.assertEqual(page.state.text(), "失败")
+
+    def test_soft_stop_shows_resume_and_state_is_paused(self):
+        from app.window import RunPage
+
+        page = RunPage()
+        page.begin(["任务 A", "任务 B"], "cn")
+        self.assertTrue(page.resume_btn.isHidden())
+
+        page.show_safety_stop("soft", "画面未识别", "logs/safety/x.png")
+        self.assertFalse(page.safety_banner.isHidden())
+        self.assertFalse(page.resume_btn.isHidden())
+        self.assertTrue(page.resume_btn.isEnabled())
+        self.assertIn("继续", page.safety_banner.text())
+
+        page.finish(False, "软停：画面未识别（已暂停队列，处理后点「继续」）")
+        self.assertEqual(page.state.text(), "已暂停")
+
+        triggered = []
+        page.resume_requested.connect(lambda: triggered.append(True))
+        page.resume_btn.click()
+        self.assertEqual(triggered, [True])
+
+    def test_hard_stop_has_no_resume_button(self):
+        from app.window import RunPage
+
+        page = RunPage()
+        page.begin(["任务 A"], "cn")
+        page.show_safety_stop("hard", "检测到购买圣晶石", "logs/safety/h.png")
+        self.assertFalse(page.safety_banner.isHidden())
+        self.assertTrue(page.resume_btn.isHidden())
+        page.finish(False, "硬停：检测到购买圣晶石")
+        self.assertEqual(page.state.text(), "已硬停")
 
 
 

@@ -141,5 +141,85 @@ class TestFormatNodeEvent(unittest.TestCase):
         self.assertIsNone(format_node_event("Resource.Loading.Succeeded", {}))
 
 
+class TestRunnerStopInfo(unittest.TestCase):
+    """Runner 要把 Custom Action 写下的两档停止读出来交给 GUI。"""
+
+    def test_run_reads_soft_stop_from_context(self) -> None:
+        from agent.custom import context
+        from app.client import AutomationRunner
+
+        class _Job:
+            class _Status:
+                succeeded = False
+
+            status = _Status()
+
+            def wait(self) -> None:
+                # 模拟 Custom Action 在 MaaFW 线程里写了停止信息
+                context.set_stop_info("soft", "画面连续 41s 未识别", "logs/safety/x.png")
+
+        class _Tasker:
+            def post_task(self, entry: str) -> _Job:
+                return _Job()
+
+        runner = AutomationRunner(object())  # noqa: DTZ - 设备只在 preflight 用
+        runner._prepared = True  # noqa: SLF001 - 跳过 4~5 秒的 bundle 加载
+        runner._tasker = _Tasker()  # noqa: SLF001
+        try:
+            with patch.object(runner, "preflight", return_value=(True, "")):
+                ok, message = runner.run("刷每日任务")
+            self.assertFalse(ok)
+            self.assertIn("失败", message)
+            info = runner.last_stop
+            self.assertIsNotNone(info)
+            self.assertEqual(info["kind"], "soft")
+            self.assertEqual(info["screenshot"], "logs/safety/x.png")
+        finally:
+            context.clear_stop_info()
+
+    def test_preflight_hard_stop_sets_stop_info(self) -> None:
+        from app.client import AutomationRunner
+
+        runner = AutomationRunner(object())  # noqa: DTZ
+        runner._prepared = True  # noqa: SLF001
+        runner._tasker = object()  # noqa: SLF001
+        with patch.object(
+            runner, "preflight", return_value=(False, "硬停：检测到「购买圣晶石」")
+        ):
+            ok, message = runner.run("任务")
+        self.assertFalse(ok)
+        self.assertIn("硬停", message)
+        self.assertEqual(runner.last_stop["kind"], "hard")
+
+    def test_run_clears_stale_stop_info(self) -> None:
+        from agent.custom import context
+        from app.client import AutomationRunner
+
+        class _Job:
+            class _Status:
+                succeeded = True
+
+            status = _Status()
+
+            def wait(self) -> None:
+                pass
+
+        class _Tasker:
+            def post_task(self, entry: str) -> _Job:
+                return _Job()
+
+        context.set_stop_info("hard", "上一次的残留", None)
+        runner = AutomationRunner(object())  # noqa: DTZ
+        runner._prepared = True  # noqa: SLF001
+        runner._tasker = _Tasker()  # noqa: SLF001
+        try:
+            with patch.object(runner, "preflight", return_value=(True, "")):
+                ok, _ = runner.run("任务")
+            self.assertTrue(ok)
+            self.assertIsNone(runner.last_stop, "上一场的停止信息不能带进下一场")
+        finally:
+            context.clear_stop_info()
+
+
 if __name__ == "__main__":
     unittest.main()

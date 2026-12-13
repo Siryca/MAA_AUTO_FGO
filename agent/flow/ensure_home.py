@@ -97,12 +97,19 @@ class Screencap(Protocol):
 
 @dataclass
 class EnsureHomeResult:
-    """归位结果。"""
+    """归位结果。
+
+    `stop_kind` 为空表示「没停」（成功或单纯超步），为 `hard`/`soft` 时是
+    安全停止。为什么把它从 reason 字符串里拆出来：GUI 要靠它决定是否给
+    「继续」按钮——硬停不能继续，只能人工处理后重启任务（ADR-003）。
+    """
 
     ok: bool
     steps: int
     reason: str = ""
     trace: list[str] = field(default_factory=list)
+    stop_kind: str = ""
+    screenshot: str = ""
 
 
 class EnsureHome:
@@ -233,11 +240,20 @@ class EnsureHome:
                     decision = self._guard.observe(frame)
                 except SafetyStop as exc:
                     trace.append(f"[{step}] 硬停：{exc.reason}" + (f" [{exc.template}]" if exc.template else ""))
-                    return EnsureHomeResult(False, step, f"硬停：{exc.reason}", trace)
+                    return EnsureHomeResult(
+                        False, step, f"硬停：{exc.reason}", trace, stop_kind="hard"
+                    )
                 except SoftStop as exc:
                     where = f"，截图 {exc.screenshot}" if exc.screenshot else ""
                     trace.append(f"[{step}] 软停：{exc.reason}{where}")
-                    return EnsureHomeResult(False, step, f"软停：{exc.reason}", trace)
+                    return EnsureHomeResult(
+                        False,
+                        step,
+                        f"软停：{exc.reason}",
+                        trace,
+                        stop_kind="soft",
+                        screenshot=exc.screenshot or "",
+                    )
                 if decision.page:
                     last_page = decision.page
 

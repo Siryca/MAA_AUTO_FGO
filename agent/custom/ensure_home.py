@@ -57,6 +57,12 @@ class EnsureHomeAction(CustomAction):
             if result.ok:
                 log.info("已在主界面，可以进副本")
                 return True
+            if result.stop_kind:
+                # 把「哪一档停、截图在哪」交给 Runner → GUI，让界面能给出
+                # 「继续」（软停）或「请手动处理后重新开始」（硬停）。
+                context.set_stop_info(
+                    result.stop_kind, result.reason, result.screenshot or None
+                )
             log.error("归位失败：%s", result.reason)
             return False
         except Exception:  # noqa: BLE001

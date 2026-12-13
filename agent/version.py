@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-APP_VERSION = "0.6.6"
+APP_VERSION = "0.6.7"
 
 _VERSION_RE = re.compile(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+].*)?$")
 

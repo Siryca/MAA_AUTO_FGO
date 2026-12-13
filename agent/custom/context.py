@@ -34,6 +34,11 @@ _servant_map: dict[int, str] = {}
 #: 读错（2026-12-12 选 Castoria 后徽章仍显示 Berserker），用它给编队识别做纠正。
 _support_hint: dict[int, tuple[str | None, tuple[str, ...]]] = {}
 
+#: 最近一次安全停止（ADR-003）。Custom Action 只能返回 True/False，抛异常穿透
+#: 会让 GUI 只看到「任务失败」；这里用进程级单例把「硬停还是软停、截图在哪」
+#: 带出去，Runner 读完交给 GUI 决定是否给「继续」按钮。
+_stop_info: dict[str, object] | None = None
+
 
 def _chaldea_dir() -> Path | None:
     """开发环境的 chaldea 原始数据目录（仅作为索引缺失时的兜底）。
@@ -194,6 +199,29 @@ def get_support_hint() -> dict[int, tuple[str | None, tuple[str, ...]]]:
 def clear_support_hint() -> None:
     global _support_hint
     _support_hint = {}
+
+
+def set_stop_info(
+    kind: str,
+    reason: str = "",
+    screenshot: str | None = None,
+) -> None:
+    """记录最近一次安全停止。`kind` 取 `hard` / `soft`（ADR-003 两档）。"""
+    global _stop_info
+    _stop_info = {
+        "kind": str(kind),
+        "reason": str(reason),
+        "screenshot": str(screenshot) if screenshot else None,
+    }
+
+
+def get_stop_info() -> dict[str, object] | None:
+    return dict(_stop_info) if _stop_info is not None else None
+
+
+def clear_stop_info() -> None:
+    global _stop_info
+    _stop_info = None
 
 
 def controller_adapters(context):

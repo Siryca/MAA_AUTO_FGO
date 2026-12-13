@@ -233,6 +233,8 @@ class TaskWorker(QThread):
     node = Signal(str)
     task_started = Signal(int, int, str)  # index(1-based), total, label
     task_finished = Signal(int, bool, str)  # index, ok, message
+    #: (kind, index, label, entry, reason, screenshot)。kind 为 soft/hard。
+    safety_stop = Signal(str, int, str, str, str, str)
     finished_ok = Signal(bool, str)
 
     def __init__(
@@ -253,6 +255,14 @@ class TaskWorker(QThread):
         self._stop_requested = True
         if self._runner is not None:
             self._runner.stop()
+
+    @property
+    def region(self) -> str:
+        return self._region
+
+    def remaining_after(self, index: int) -> list[tuple[str, str]]:
+        """`index`（1-based）之后的任务。软停时用它拼「继续」的队列。"""
+        return list(self._tasks[int(index) :])
 
     def _emit_node(self, line: str) -> None:
         # MaaFW 的 stop 回调可能在 QThread 已经结束、对象被 deleteLater 之后
@@ -295,6 +305,23 @@ class TaskWorker(QThread):
                 completed += 1
                 self.task_finished.emit(index, ok, message)
                 if not ok:
+                    # 安全停止要暂停整条队列：画面还停在未知/危险页，
+                    # 让下一个任务接着跑只会把情况弄得更糟（ADR-003）。
+                    stop = getattr(runner, "last_stop", None) or {}
+                    kind = str(stop.get("kind") or "")
+                    if kind in ("soft", "hard"):
+                        reason = str(stop.get("reason") or message)
+                        shot = str(stop.get("screenshot") or "")
+                        self.safety_stop.emit(kind, index, label, entry, reason, shot)
+                        if kind == "soft":
+                            self.finished_ok.emit(
+                                False, f"软停：{reason}（已暂停队列，处理后点「继续」）"
+                            )
+                        else:
+                            self.finished_ok.emit(
+                                False, f"硬停：{reason}（需手动处理后重新开始任务）"
+                            )
+                        return
                     if "已停止" in message:
                         self.finished_ok.emit(
                             False, f"已停止（完成 {completed}/{total} 个任务）"
@@ -1355,6 +1382,7 @@ class AtlasPage(QWidget):
 
 class RunPage(QWidget):
     stop_requested = Signal()
+    resume_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1362,6 +1390,7 @@ class RunPage(QWidget):
         self._node_count = 0
         self._total = 0
         self._completed = 0
+        self._safety_kind = ""
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(28, 24, 28, 20)
@@ -1385,6 +1414,24 @@ class RunPage(QWidget):
         self.stop_btn.clicked.connect(self._stop)
         head.addWidget(self.stop_btn)
         outer.addLayout(head)
+
+        safety_row = QHBoxLayout()
+        safety_row.setSpacing(10)
+        self.safety_banner = QLabel("")
+        self.safety_banner.setWordWrap(True)
+        self.safety_banner.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.safety_banner.setStyleSheet(
+            "background: #3a2f1f; color: #ffd782; border: 1px solid #7a5a20;"
+            " border-radius: 6px; padding: 8px 10px;"
+        )
+        self.safety_banner.setVisible(False)
+        safety_row.addWidget(self.safety_banner, 1)
+        self.resume_btn = QPushButton("继续")
+        self.resume_btn.setVisible(False)
+        self.resume_btn.setToolTip("重新感知当前画面，从停止的任务继续跑剩余队列")
+        self.resume_btn.clicked.connect(self.resume_requested.emit)
+        safety_row.addWidget(self.resume_btn)
+        outer.addLayout(safety_row)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
@@ -1498,6 +1545,10 @@ class RunPage(QWidget):
         self.state.set_state("running", "运行中")
         self.stop_btn.setEnabled(True)
         self.stop_btn.setText("停止全部任务" if self._total > 1 else "停止任务")
+        self._safety_kind = ""
+        self.safety_banner.setVisible(False)
+        self.resume_btn.setVisible(False)
+        self.resume_btn.setEnabled(False)
         self.append_log(
             f"开始任务队列（{self._total} 个，区服 {region}）："
             + " → ".join(labels)
@@ -1517,11 +1568,33 @@ class RunPage(QWidget):
         if not ok:
             self.recent.appendPlainText(f"✗ 第 {index} 个任务失败：{message}")
 
+    def show_safety_stop(self, kind: str, reason: str, screenshot: str = "") -> None:
+        """展示两档停止。软停给「继续」，硬停不给（ADR-003）。"""
+        soft = kind == "soft"
+        self._safety_kind = "soft" if soft else "hard"
+        lines = [("已软停：" if soft else "已硬停：") + reason]
+        if screenshot:
+            lines.append(f"截图：{screenshot}")
+        if soft:
+            lines.append("处理后点「继续」：会重新感知当前画面，并重跑剩余队列。")
+        else:
+            lines.append("硬停不可继续：请手动处理后重新开始任务。")
+        self.safety_banner.setText("\n".join(lines))
+        self.safety_banner.setVisible(True)
+        self.resume_btn.setVisible(soft)
+        self.resume_btn.setEnabled(soft)
+        if soft:
+            self.stop_btn.setEnabled(False)
+
     def finish(self, ok: bool, message: str) -> None:
         self._started_at = None
         stopped = "已停止" in message
         if stopped:
             self.state.set_state("idle", "已停止")
+        elif self._safety_kind == "soft":
+            self.state.set_state("busy", "已暂停")
+        elif self._safety_kind == "hard":
+            self.state.set_state("error", "已硬停")
         else:
             self.state.set_state("ok" if ok else "error", "完成" if ok else "失败")
         self.stop_btn.setEnabled(False)
@@ -2230,6 +2303,9 @@ class MainWindow(QMainWindow):
         self._preview: PreviewWorker | None = None
         self._preview_ms = 16
         self._task_active = False
+        #: 软停后点「继续」要重跑的队列（从停止的那个任务算起，含后续任务）。
+        self._resume_queue: list[tuple[str, str]] | None = None
+        self._resume_region = "cn"
 
         self._log_bridge = LogBridge()
         self._log_handler = QtLogHandler(self._log_bridge)
@@ -2247,6 +2323,7 @@ class MainWindow(QMainWindow):
 
         self._log_bridge.message.connect(self._run_page.append_log)
         self._run_page.stop_requested.connect(self._stop_task)
+        self._run_page.resume_requested.connect(self._resume_after_soft_stop)
         self._task_page.start_requested.connect(self._start_task)
         self._connection_page.connect_requested.connect(self._connect_device)
         self._connection_page.disconnect_requested.connect(self._disconnect_device)
@@ -2479,21 +2556,69 @@ class MainWindow(QMainWindow):
         if not selected:
             return
 
+        queue = [(task.label, task.entry) for task in selected]
+        self._resume_queue = None
+        self._start_queue(queue, region)
+
+    def _start_queue(self, queue: list[tuple[str, str]], region: str) -> None:
+        """启动一条任务队列。用户点运行和软停后点「继续」都走这里。"""
+        if not queue:
+            return
+        if not self._session.connected:
+            QMessageBox.warning(self, "设备未连接", "请先在“连接设备”页连接模拟器。")
+            self._switch_page(0)
+            return
+        if self._task_worker is not None and self._task_worker.isRunning():
+            return
+
         self._switch_page(2)
-        self._run_page.begin([task.label for task in selected], region)
+        self._run_page.begin([label for label, _ in queue], region)
         self._task_page.set_running(True)
         self._task_active = True
         if self._preview is not None:
             self._preview.set_interval(self._effective_preview_interval())
 
-        queue = [(task.label, task.entry) for task in selected]
         self._task_worker = TaskWorker(self._session.device, queue, region, self)
         self._task_worker.node.connect(self._run_page.set_node)
         self._task_worker.task_started.connect(self._run_page.task_started)
         self._task_worker.task_finished.connect(self._run_page.task_finished)
+        self._task_worker.safety_stop.connect(self._on_safety_stop)
         self._task_worker.finished_ok.connect(self._on_queue_finished)
         self._task_worker.finished.connect(self._task_worker.deleteLater)
         self._task_worker.start()
+
+    def _on_safety_stop(
+        self,
+        kind: str,
+        index: int,
+        label: str,
+        entry: str,
+        reason: str,
+        screenshot: str,
+    ) -> None:
+        """接收两档停止：软停存下剩余队列等「继续」，硬停什么都不留。"""
+        self._run_page.show_safety_stop(kind, reason, screenshot)
+        if kind == "soft":
+            # index 是 1-based；从停下的那个任务开始重跑，它后面的任务也一起带回。
+            self._resume_queue = [(label, entry)]
+            worker = self._task_worker
+            if worker is not None:
+                self._resume_queue.extend(worker.remaining_after(index))
+            self._resume_region = worker.region if worker is not None else "cn"
+            log.warning("软停：%s；剩余 %d 个任务等待继续", reason, len(self._resume_queue))
+        else:
+            self._resume_queue = None
+            log.error("硬停：%s；不提供继续", reason)
+
+    def _resume_after_soft_stop(self) -> None:
+        if self._resume_queue is None:
+            return
+        if self._task_worker is not None and self._task_worker.isRunning():
+            return
+        queue = self._resume_queue
+        self._resume_queue = None
+        log.info("软停后继续：重跑 %d 个任务", len(queue))
+        self._start_queue(queue, self._resume_region)
 
     def _stop_task(self) -> None:
         if self._task_worker is not None:
