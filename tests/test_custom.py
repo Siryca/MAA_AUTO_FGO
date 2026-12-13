@@ -106,10 +106,13 @@ class TestLibraryAccessors(unittest.TestCase):
                 f"{name} 不该用 get_library()（那是立绘库，没有 match）",
             )
 
-    def test_identify_formation_uses_servant_library(self):
-        """反例：编队识别要的是**立绘**库，不能改成模板库。"""
+    def test_identify_formation_uses_face_library(self):
+        """编队识别要的是**卡面头像**库，不是模板库，也不是详情页立绘库。"""
         src = (ROOT / "agent" / "custom" / "identify_formation.py").read_text(encoding="utf-8")
-        self.assertIn("context.get_library()", src)
+        self.assertIn("context.get_face_library()", src)
+        self.assertIn("context.get_ce_library()", src)
+        self.assertNotIn("context.get_library()", src)
+        self.assertNotIn("context.get_templates()", src)
 
 
 class TestCustomParamParsing(unittest.TestCase):
@@ -117,7 +120,7 @@ class TestCustomParamParsing(unittest.TestCase):
 
     写成 JSON 字符串时框架会再编码一次 → Python 侧 `json.loads` 拿到字符串，
     于是 auto_battle 崩 `'str' object has no attribute 'get'`、
-    select_support 静默退回「任意一条」、identify_formation 退回默认 3 格。
+    select_support 静默退回「任意一条」、identify_formation 退回默认 6 格。
     """
 
     def test_none_and_empty(self):
@@ -163,5 +166,5 @@ class TestCustomParamParsing(unittest.TestCase):
         self.assertEqual(_parse_max_turns(None), 40)  # 默认
         self.assertEqual(_parse_slots({"slots": [1, 2, 3, 4, 5, 6]}), (1, 2, 3, 4, 5, 6))
         self.assertEqual(_parse_slots('{"slots": [4,5]}'), (4, 5))
-        self.assertEqual(_parse_slots(None), (1, 2, 3))  # 默认
+        self.assertEqual(_parse_slots(None), (1, 2, 3, 4, 5, 6))  # 默认全部 6 格
         self.assertEqual(_parse_slots({"slots": [0, 7, 2]}), (2,))  # 越界忽略

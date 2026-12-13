@@ -1,4 +1,4 @@
-"""编队→servant_id 自动识别测试（mock 设备，状态机模拟点击跳转）。"""
+"""编队六槽位 / 头像匹配 / 礼装识别回归测试。"""
 
 from __future__ import annotations
 
@@ -10,11 +10,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-FORMATION = ROOT / "captures" / "20261108-161000" / "formation.png"
-DETAIL = ROOT / ".probe" / "detail_1280.png"
+FIXTURES = ROOT / "tests" / "fixtures" / "captures" / "formation"
+USER_TEAM = FIXTURES / "06_user_team.png"
+SUPPORT_SLOT5 = FIXTURES / "07_support_slot5.png"
+EMPTY_SUPPORT = FIXTURES / "08_empty_support.png"
 IMAGE_ROOT = ROOT / "assets" / "resource" / "base" / "image"
 CHALDEA = Path("G:/FGO_Auto/chaldea/userdata/game")
-NAME_CN = ROOT / "assets" / "resource" / "base" / "servant_names_cn.json"
+CE_INDEX = ROOT / "data" / "index" / "ce_face_index.npz"
 
 
 def _has_cv2() -> bool:
@@ -27,86 +29,112 @@ def _has_cv2() -> bool:
 
 
 needs_cv2 = unittest.skipUnless(_has_cv2(), "需要 cv2/numpy")
-needs_data = unittest.skipUnless(CHALDEA.is_dir() and DETAIL.exists(), "需要 chaldea + 详情页截图")
+needs_data = unittest.skipUnless(
+    CHALDEA.is_dir() and USER_TEAM.is_file() and CE_INDEX.is_file(),
+    "需要 chaldea、编队截图和 ce_face_index.npz",
+)
 
 
-def _make_stateful_mock():
-    """状态机 mock：点格子进详情页，点关闭回编队页。"""
-    from agent.infra.imaging import load_image
+def _frame(path: Path):
+    import cv2  # noqa: PLC0415
 
-    from agent.battle.formation_identify import DETAIL_CLOSE
-
-    formation = load_image(str(FORMATION))
-    detail = load_image(str(DETAIL))
-    state: dict[str, object] = {"on_detail": False, "clicks": []}
-
-    def screencap():
-        return detail if state["on_detail"] else formation
-
-    def click(x, y):
-        state["clicks"].append((x, y))  # type: ignore[union-attr]
-        state["on_detail"] = (x, y) != DETAIL_CLOSE
-
-    return screencap, click, state
-
-
-def _build_lib_index():
-    from agent.vision.servant import ServantLibrary
-    from agent.data.servant_index import build_index
-
-    library = ServantLibrary(IMAGE_ROOT, cache_dir=ROOT / "data" / "index")
-    index = build_index(CHALDEA, NAME_CN)
-    return library, index
+    image = cv2.imread(str(path))
+    if image is None:
+        raise AssertionError(f"读不到截图: {path}")
+    if image.shape[1] != 1280 or image.shape[0] != 720:
+        image = cv2.resize(image, (1280, 720), interpolation=cv2.INTER_AREA)
+    return image
 
 
 @needs_cv2
 @needs_data
-class TestIdentifyFormation(unittest.TestCase):
+class TestFormationIdentify(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.library, cls.index = _build_lib_index()
+        from agent.data.servant_index import build_index
+        from agent.vision.ce_face import CraftEssenceLibrary
+        from agent.vision.servant_face import ServantFaceLibrary
 
-    def test_identify_single_slot(self):
+        cls.index = build_index(CHALDEA, ROOT / "assets" / "resource" / "base" / "servant_names_cn.json")
+        cls.faces = ServantFaceLibrary(IMAGE_ROOT)
+        cls.ces = CraftEssenceLibrary()
+
+    def test_six_fixed_slots_and_support_marker(self):
+        from agent.vision.formation import read_slots
+
+        slots = read_slots(_frame(USER_TEAM), IMAGE_ROOT)
+        self.assertEqual(len(slots), 6)
+        self.assertEqual([s.slot for s in slots], [1, 2, 3, 4, 5, 6])
+        self.assertTrue(slots[2].is_support, "槽 3 应识别为助战位")
+        self.assertEqual(slots[2].class_name, "UnBeast")
+        self.assertEqual(
+            [s.class_name for s in slots],
+            ["Berserker", "Beast", "UnBeast", "Shielder", "Caster", "Rider"],
+        )
+
+    def test_identify_all_six_servants_and_ce(self):
         from agent.battle.formation_identify import identify_formation
 
-        screencap, click, state = _make_stateful_mock()
         result = identify_formation(
-            screencap, click, self.library, self.index, IMAGE_ROOT,
-            slots_to_identify=(1,),
+            lambda: _frame(USER_TEAM),
+            None,
+            None,
+            self.index,
+            IMAGE_ROOT,
+            face_library=self.faces,
+            ce_library=self.ces,
         )
-        # slot1 = Beast 5星，detail_1280.png = 4000100（奥尔加玛丽）
-        self.assertEqual(result.servants.get(1), "4000100")
-        # 点击了格子 + 关闭按钮
-        self.assertIn((73, 301), state["clicks"])  # 格子中心
-        self.assertIn((15, 36), state["clicks"])  # 关闭按钮
+        self.assertEqual(
+            result.servants,
+            {
+                1: "704300",
+                2: "3300200",
+                3: "4000100",
+                4: "800100",
+                5: "504400",
+                6: "404300",
+            },
+        )
+        self.assertEqual(
+            result.craft_essences,
+            {1: "9402090", 2: "9402830", 3: "9407480"},
+        )
 
-    def test_identify_three_slots_returns_mapping(self):
+    def test_support_moved_to_slot_five(self):
+        from agent.vision.formation import read_slots
         from agent.battle.formation_identify import identify_formation
 
-        screencap, click, state = _make_stateful_mock()
+        frame = _frame(SUPPORT_SLOT5)
+        slots = read_slots(frame, IMAGE_ROOT)
+        self.assertTrue(slots[4].is_support, "拖动后槽 5 应识别为助战位")
+        self.assertFalse(slots[2].is_support)
         result = identify_formation(
-            screencap, click, self.library, self.index, IMAGE_ROOT,
-            slots_to_identify=(1, 2, 3),
+            lambda: frame,
+            None,
+            None,
+            self.index,
+            IMAGE_ROOT,
+            face_library=self.faces,
+            ce_library=self.ces,
         )
-        # mock 详情帧固定为 4000100（Beast 5星）：
-        # slot1（Beast）候选匹配 → 识别成功；slot2/3（Berserker）候选不匹配 → fail-closed。
-        self.assertEqual(result.servants[1], "4000100")
-        self.assertNotIn(2, result.servants, "slot2 候选 Berserker 不含 Beast，应 fail-closed")
-        self.assertNotIn(3, result.servants, "slot3 同理")
-        # 但三个格子都走完了「进详情 + 关闭」流程
-        self.assertEqual(state["clicks"].count((15, 36)), 3)
+        self.assertEqual(result.servants.get(5), "4000100")
+        self.assertEqual(result.servants.get(3), "504400")
+        self.assertEqual(result.craft_essences.get(5), "9405510")
 
-    def test_missing_slot_returns_none(self):
-        from agent.battle.formation_identify import identify_formation
+    def test_empty_support_slot_keeps_placeholder(self):
+        from agent.vision.formation import read_slots
 
-        screencap, click, _ = _make_stateful_mock()
-        # 只识别 1 个格子，slot2/3 不在结果里
-        result = identify_formation(
-            screencap, click, self.library, self.index, IMAGE_ROOT,
-            slots_to_identify=(1,),
-        )
-        self.assertNotIn(2, result.servants)
-        self.assertNotIn(3, result.servants)
+        slots = read_slots(_frame(EMPTY_SUPPORT), IMAGE_ROOT)
+        self.assertEqual(len(slots), 6)
+        self.assertTrue(slots[2].is_empty)
+        self.assertTrue(slots[2].is_support, "空助战位应通过淡蓝卡背识别为支援位")
+        self.assertEqual(slots[2].class_name, "")
+
+    def test_missing_ce_index_is_fail_closed(self):
+        from agent.vision.ce_face import CraftEssenceLibrary
+
+        with self.assertRaises(FileNotFoundError):
+            CraftEssenceLibrary(ROOT / "data" / "index" / "missing.npz")
 
 
 if __name__ == "__main__":

@@ -27,6 +27,8 @@ _library = None
 _templates = None
 _index = None
 _skill_config = None
+_face_library = None
+_ce_library = None
 _servant_map: dict[int, str] = {}
 #: 本场助战信息：slot → (职阶, 候选从者 ID)。编队页的助战位徽章会滞后/
 #: 读错（2026-12-12 选 Castoria 后徽章仍显示 Berserker），用它给编队识别做纠正。
@@ -105,15 +107,41 @@ def get_index():
     return _index
 
 
+def get_face_library():
+    """编队卡面 ORB 库单例（NarrowFigures，构建约 4s，必须缓存）。"""
+    global _face_library
+    if _face_library is None:
+        from agent.vision.servant_face import ServantFaceLibrary  # noqa: PLC0415
+
+        app = _get_paths()
+        _face_library = ServantFaceLibrary(app.resource / "base" / "image")
+    return _face_library
+
+
+def get_ce_library():
+    """概念礼装卡面向量库单例（缺失索引时返回 None）。"""
+    global _ce_library
+    if _ce_library is None:
+        try:
+            from agent.vision.ce_face import CraftEssenceLibrary  # noqa: PLC0415
+
+            _ce_library = CraftEssenceLibrary()
+        except Exception:  # noqa: BLE001 - 未构建索引时退化为不识别礼装
+            _ce_library = False
+    return _ce_library or None
+
+
 def reload_after_update() -> None:
     """资源/数据热更安装后清空缓存，让下一次任务读新文件。
 
     注意：已加载进 MaaFW Tasker 的 Resource 不能热替换，所以仍需新建任务队列。
     """
-    global _templates, _index, _library
+    global _templates, _index, _library, _face_library, _ce_library
     _templates = None
     _index = None
     _library = None
+    _face_library = None
+    _ce_library = None
 
 
 def get_skill_config():

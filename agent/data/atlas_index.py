@@ -477,7 +477,19 @@ def build_atlas(chaldea_dir: Path | str) -> AtlasIndex:
 
     maps = _load_mapping(
         root,
-        ("svt_names", "ce_names", "cc_names", "item_names", "mc_names", "quest_names", "war_names", "spot_names", "td_names", "skill_names"),
+        (
+            "svt_names",
+            "ce_names",
+            "cc_names",
+            "item_names",
+            "mc_names",
+            "quest_names",
+            "war_names",
+            "spot_names",
+            "td_names",
+            "skill_names",
+            "skill_detail",
+        ),
     )
     source_files: dict[str, str] = {}
 
@@ -627,6 +639,39 @@ def build_atlas(chaldea_dir: Path | str) -> AtlasIndex:
             )
 
     # ---- 概念礼装 ----
+    def ce_skill_effects(row: dict[str, Any]) -> tuple[str, str]:
+        """返回 (普通效果, 最大解放效果)。
+
+        chaldea 的 ``craftEssences.*.json`` 用 ``skills`` 引用 ``baseSkills``；
+        效果原文在 ``unmodifiedDetail``，中文翻译在 ``mappingData.*`` 的
+        ``skill_detail``。``strengthStatus == 99`` / ``condLimitCount > 0``
+        是最大解放版本。
+        """
+        normal: list[str] = []
+        maximum: list[str] = []
+        for skill in row.get("skills") or ():
+            if not isinstance(skill, dict):
+                continue
+            info = base_skills.get(int(skill.get("id") or 0))
+            if not info:
+                continue
+            detail = str(
+                info.get("unmodifiedDetail") or info.get("detail") or ""
+            ).strip()
+            if not detail:
+                continue
+            translated = _translated(maps["skill_detail"], detail) or detail
+            translated = translated.replace("[最大解放]", "").strip()
+            is_max = (
+                int(skill.get("strengthStatus") or 0) == 99
+                or int(skill.get("condLimitCount") or 0) > 0
+                or "[最大解放]" in detail
+            )
+            bucket = maximum if is_max else normal
+            if translated and translated not in bucket:
+                bucket.append(translated)
+        return "；".join(normal), "；".join(maximum)
+
     for path in _iter_json(root, "craftEssences.*.json"):
         data = read(path.name)
         if not isinstance(data, list):
@@ -646,6 +691,7 @@ def build_atlas(chaldea_dir: Path | str) -> AtlasIndex:
                 or _asset_group(row.get("extraAssets"), "faces", "equip")
                 or _asset_group(row.get("extraAssets"), "charaGraph", "equip")
             )
+            effect, effect_max = ce_skill_effects(row)
             by_kind["craft_essence"].append(
                 AtlasEntry(
                     kind="craft_essence",
@@ -663,6 +709,8 @@ def build_atlas(chaldea_dir: Path | str) -> AtlasIndex:
                         ("Cost", row.get("cost")),
                         ("ATK", _fmt_int(row.get("atkMax"))),
                         ("HP", _fmt_int(row.get("hpMax"))),
+                        ("技能效果", effect),
+                        ("最大解放", effect_max),
                         ("画师", profile.get("illustrator")),
                     ),
                     image=image,

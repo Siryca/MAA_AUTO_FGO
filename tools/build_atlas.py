@@ -104,7 +104,7 @@ def _diff(old: dict | None, new: dict) -> dict:
         changed = []
         for key in sorted(old_map.keys() & new_map.keys()):
             before, after = old_map[key], new_map[key]
-            keys = ("name", "name_cn", "subtitle", "description", "rarity")
+            keys = ("name", "name_cn", "subtitle", "description", "rarity", "fields", "tags", "image")
             diff = {name: {"old": before.get(name), "new": after.get(name)} for name in keys if before.get(name) != after.get(name)}
             if diff:
                 changed.append({"id": key, "name": after.get("name_cn") or after.get("name"), "diff": diff})

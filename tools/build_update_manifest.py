@@ -15,6 +15,7 @@
     update/resource/base/templates.json
     update/data/index/servant_index.json
     update/data/index/atlas_index.json
+    update/data/index/ce_face_index.npz
     ...
 
 发布时把整个 ``update/`` 目录放到静态站点/仓库 main 分支即可；客户端默认
@@ -73,6 +74,9 @@ def _selected_files(
     atlas = data / "index" / "atlas_index.json"
     if atlas.is_file():
         out.append(("data/index/atlas_index.json", atlas))
+    ce_faces = data / "index" / "ce_face_index.npz"
+    if ce_faces.is_file():
+        out.append(("data/index/ce_face_index.npz", ce_faces))
     return out
 
 

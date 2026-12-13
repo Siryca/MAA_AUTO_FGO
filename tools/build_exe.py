@@ -228,6 +228,9 @@ def main(argv: list[str] | None = None) -> int:
         for source in sorted(data_index_dir.glob("*_index.json")):
             shutil.copy2(source, target_dir / source.name)
             print(f"  data/index/{source.name} -> dist/data/index")
+        for source in sorted(data_index_dir.glob("*.npz")):
+            shutil.copy2(source, target_dir / source.name)
+            print(f"  data/index/{source.name} -> dist/data/index")
 
     # 离线热更基线：没有网络时“检查更新”至少能识别本地包，不会报无清单。
     update_dir = ROOT / "update"

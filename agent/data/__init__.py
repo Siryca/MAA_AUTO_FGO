@@ -10,6 +10,7 @@ from agent.data.atlas_index import (
     load_atlas,
     save_atlas,
 )
+from agent.data.ce_face_index import load_ce_face_index
 from agent.data.servant_index import (
     CLASS_ALIASES,
     CLASS_ID_TO_NAME,
@@ -40,6 +41,7 @@ __all__ = [
     "build_index",
     "default_index_paths",
     "load_atlas",
+    "load_ce_face_index",
     "load_index",
     "normalize_class_name",
     "save_atlas",

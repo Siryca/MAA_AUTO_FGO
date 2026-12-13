@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-APP_VERSION = "0.6.2"
+APP_VERSION = "0.6.3"
 
 _VERSION_RE = re.compile(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+].*)?$")
 
@@ -26,3 +26,4 @@ def version_at_least(current: str, required: str) -> bool:
 
 
 __all__ = ["APP_VERSION", "version_at_least", "version_tuple"]
+

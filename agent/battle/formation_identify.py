@@ -1,36 +1,32 @@
-"""编队页从者自动识别：把编队格子映射到 servant_id（出战从者）。
+"""编队页从者/礼装识别：把固定 6 格映射到 servant_id / craft_essence_id。
 
-这是「编队 → servant_id」自动接上的关键一环，供战斗引擎的 servant_map 使用。
+旧方案
+======
+点格子进详情页、匹配 ``ServantStatus`` 立绘，只识前 3 格；单格 1.3~2s，
+且依赖「开始任务」按钮判页面，队伍编制/配置变更页（按钮是「决定」）会判错。
 
-流程（docs/05 §3 采纳的「详情页匹配」）：
-    1. 截编队页 → read_slots 定位 6 格 + 读职阶 + 星数；
-    2. 对前 3 格（出战位），点格子中心进详情页；
-    3. 截详情页 → identify_detail_panel（+ 职阶/星数候选约束）→ servant_id；
-    4. 点左上角「关闭」返回编队页；
-    5. 重复，返回 slot(1..3) → servant_id 映射。
+新方案（2026-12-13 实机验证）
+=============================
+1. ``read_slots`` 固定读出 6 格、职阶、助战标记、空位；
+2. ``ServantIndex.candidates(class_name)`` 只按职阶缩候选（**不用星级**：
+   羁绊礼装图标会污染星数）；
+3. ``ServantFaceLibrary`` 用 NarrowFigures 窄立绘做 ORB 匹配，6 格一次截屏
+   直接识别，不需要点进详情页，也不依赖「开始任务」按钮；
+4. ``CraftEssenceLibrary`` 对卡片 ``ce_box`` 做礼装卡面向量匹配，空位用
+   饱和度门槛过滤。
 
-为什么走详情页而不是直接匹配编队页胸像：编队页格子里是胸像，直接匹配只有
-0.5683；详情页是与 ServantStatus 同源的立绘，实测 0.92，加上候选约束 margin
-从 0.47 拉到 0.64。
-
-纪律：本模块负责「点格子 + 识别 + 返回」的完整流程，识别结果 fail-closed
-（识别不到该格记 None，不硬猜）。所有坐标集中在文件顶部，便于实测校准。
+识别结果全部 fail-closed：分数/margin/有效匹配数不过线就不写该格。
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Callable
+from dataclasses import dataclass, field
+from typing import Any, Callable, Iterable
 
-# 格子点击点 = 职阶图标 box 中心 + 向下偏移（点到胸像，避开职阶图标/星数/礼装）。
-SLOT_CLICK_DY = 120
-# 详情页左上角「关闭」按钮（白色标签 ◀关闭），返回编队页。
+#: 兼容旧调用方：详情页左上角关闭按钮（新流程不再点击）。
 DETAIL_CLOSE = (15, 36)
-# 点击后的页面切换等待（秒）。
-_WAIT_ENTER_DETAIL = 0.8
-_WAIT_BACK_FORMATION = 0.5
-# 详情页识别失败后的重试次数。
-MAX_RETRY = 2
+#: 旧流程点击偏移（保留常量，tools/旧测试可能引用）。
+SLOT_CLICK_DY = 120
 
 Screencap = Callable[[], Any]
 Click = Callable[[int, int], bool]
@@ -46,124 +42,131 @@ class FormationServants:
     """编队识别结果。"""
 
     slots: list[Any]  # 完整 6 格 SlotInfo
-    servants: dict[int, str]  # 出战位 slot(1..3) → servant_id；识别不到则不在此表
+    servants: dict[int, str] = field(default_factory=dict)
+    craft_essences: dict[int, str] = field(default_factory=dict)
 
     def describe(self) -> str:
-        parts = []
-        # 识别了几格就报几格（默认 1..3；传了 6 格时全都报出来）
-        for slot in sorted(self.servants) or [1, 2, 3]:
-            sid = self.servants.get(slot)
-            parts.append(f"slot{slot}={sid or '?'}")
-        unidentified = [
-            i + 1 for i, _ in enumerate(self.slots) if (i + 1) not in self.servants
-        ]
-        text = " ".join(parts)
-        if unidentified:
-            text += f"（第 {'/'.join(str(i) for i in unidentified)} 格未识别）"
-        return text
+        parts: list[str] = []
+        for slot in sorted(self.servants):
+            parts.append(f"slot{slot}={self.servants[slot]}")
+        for slot in sorted(self.craft_essences):
+            parts.append(f"slot{slot}CE={self.craft_essences[slot]}")
+        if not parts:
+            parts.append("未识别到从者/礼装")
+        return " ".join(parts)
+
+
+def _as_candidate_ids(raw: Iterable[Any]) -> list[str]:
+    out: list[str] = []
+    for item in raw:
+        text = str(item).strip()
+        if text and text not in out:
+            out.append(text)
+    return out
 
 
 def identify_formation(
     screencap: Screencap,
-    click: Click,
+    click: Click | None,
     library: Any,
     index: Any,
     image_root: Any,
     *,
     sleep: Sleeper = _noop_sleep,
-    slots_to_identify: tuple[int, ...] = (1, 2, 3),
+    slots_to_identify: tuple[int, ...] | None = None,
     templates: Any = None,
+    face_library: Any = None,
+    ce_library: Any = None,
+    class_overrides: dict[int, str | None] | None = None,
+    identify_ce: bool = True,
 ) -> FormationServants:
-    """识别编队页，返回出战从者映射。
+    """识别编队页。
 
-    - library：ServantLibrary（详情页立绘匹配）
-    - index：ServantIndex（职阶/星数候选约束）
-    - image_root：图片资源根（read_slots 用）
-    - slots_to_identify：要识别的出战位（默认 1..3）
-    - templates：**TemplateLibrary**，用来判「现在还在不在编队页」。
-      不传就从 image_root 推一个（`<resource>/base/templates.json`）。
-      这个判据是安全属性：详情页没打开时绝不能点左上角（会退回或弹取消编队框）。
+    参数
+    ----
+    screencap:
+        返回 BGR ndarray 的截图函数；只调用一次。
+    click / sleep / templates:
+        旧流程兼容参数，新流程不使用（保留签名避免破坏调用方）。
+    library:
+        ``ServantFaceLibrary``；若为 None 则用 ``face_library`` 或自建。
+    index:
+        ``ServantIndex``，用于按职阶取候选。
+    image_root:
+        图片资源根，``read_slots`` 用。
+    slots_to_identify:
+        要识别的槽位；默认 1..6。传 `()` 表示不识别从者。
+    class_overrides:
+        slot → 职阶覆盖（助战选择刚写入的职阶比编队徽章可信）。
     """
     from agent.vision.formation import read_slots  # noqa: PLC0415
 
-    if templates is None:
-        from pathlib import Path as _Path  # noqa: PLC0415
-
-        resource = _Path(image_root).parent.parent
-        from agent.vision.matcher import TemplateLibrary  # noqa: PLC0415
-
-        templates = TemplateLibrary(resource / "base" / "templates.json", resource)
-
     frame = screencap()
+    if frame is None:
+        raise RuntimeError("编队页截图失败")
     slots = read_slots(frame, image_root)
+    if not slots:
+        return FormationServants(slots=[], servants={}, craft_essences={})
+
+    if face_library is None:
+        face_library = library
+    if face_library is None:
+        from agent.vision.servant_face import ServantFaceLibrary  # noqa: PLC0415
+
+        face_library = ServantFaceLibrary(image_root)
+
+    if identify_ce and ce_library is None:
+        try:
+            from agent.vision.ce_face import CraftEssenceLibrary  # noqa: PLC0415
+
+            ce_library = CraftEssenceLibrary()
+        except Exception:  # noqa: BLE001 - 礼装库缺失不应阻断从者识别
+            ce_library = None
+
+    wanted = (
+        tuple(range(1, 7))
+        if slots_to_identify is None
+        else tuple(sorted({int(s) for s in slots_to_identify if 1 <= int(s) <= 6}))
+    )
+    overrides = {int(k): v for k, v in (class_overrides or {}).items()}
+
     servants: dict[int, str] = {}
-
-    for slot in slots_to_identify:
-        if slot - 1 >= len(slots):
-            break  # 编队格子不足
-        info = slots[slot - 1]
-        candidates = [str(x) for x in index.candidates(info.class_name, info.rarity)]
-        sid = _identify_slot(
-            info, candidates, screencap, click, library, sleep, templates
-        )
-        if sid is not None:
-            servants[slot] = sid
-
-    return FormationServants(slots=slots, servants=servants)
-
-
-def _identify_slot(
-    info: Any,
-    candidates: list[str],
-    screencap: Screencap,
-    click: Click,
-    library: Any,
-    sleep: Sleeper,
-    templates: Any,
-) -> str | None:
-    """识别单个格子：点进详情页 → 立绘匹配 → 返回。失败返回 None。
-
-    ⚠ **必须校验「详情页到底打开了没有」**（2026-11-10 实机踩到，很危险）：
-
-    编队页左上角 (15,36) 是「◀ 返回/关闭」——
-    - 在**队伍确认页**点它 = 退回助战选择页（页面点飞）；
-    - 在**队伍编制页**点它 = 弹「取消队伍编制，恢复成变更前的状态？」（再点决定就废队伍）。
-
-    原来这里是盲点的：点格子 → 假设进了详情页 → 点 (15,36) 返回。
-    一旦详情页没打开，那一击就把页面点飞或弹出危险确认框。
-
-    现在：点格子后先判**是否还在编队页**（右下角「开始任务」还在 = 没进详情页）。
-    还在 → **不点任何东西**，该格记 None，直接跳过。
-    """
-    from agent.vision.support_slot import is_formation_page  # noqa: PLC0415
-
-    x, y, w, h = info.box
-    click_point = (x + w // 2, y + h // 2 + SLOT_CLICK_DY)
-
-    for _ in range(MAX_RETRY + 1):
-        click(*click_point)
-        sleep(_WAIT_ENTER_DETAIL)
-        frame = screencap()
-        if frame is None:
+    craft_essences: dict[int, str] = {}
+    for slot_no in wanted:
+        info = slots[slot_no - 1]
+        if getattr(info, "is_empty", False):
             continue
 
-        if is_formation_page(frame, templates):
-            # 还在编队页 → 详情页没打开。**绝不能点左上角**，那会退回/弹确认框。
-            click(*click_point)  # 再试一次同一个格子
-            sleep(_WAIT_ENTER_DETAIL)
-            frame = screencap()
-            if frame is None or is_formation_page(frame, templates):
-                return None
+        if identify_ce and ce_library is not None:
+            ce_hit = ce_library.identify_card(frame, info.ce_box)
+            if ce_hit is not None and ce_hit.accepted:
+                craft_essences[slot_no] = str(ce_hit.ce_id)
 
-        hit = library.identify_detail_panel(frame, candidate_ids=candidates)
+        class_name = getattr(info, "class_name", "")
+        # 助战提示只用于助战位；普通位保留编队页自己的职阶，避免旧提示串位。
+        if class_name and getattr(info, "is_support", False):
+            class_name = overrides.get(slot_no) or class_name
+        elif not class_name and getattr(info, "is_support", False):
+            class_name = overrides.get(slot_no) or ""
+        if not class_name:
+            continue
+        candidates = _as_candidate_ids(index.candidates(class_name))
+        if not candidates:
+            continue
+        hit = face_library.identify_card(
+            frame, info.card_box, candidate_ids=candidates
+        )
         if hit is not None and hit.accepted:
-            click(*DETAIL_CLOSE)
-            sleep(_WAIT_BACK_FORMATION)
-            return hit.servant_id
+            servants[slot_no] = str(hit.servant_id)
 
-    # 识别失败：只在**确实不在编队页**时才点关闭返回（否则会把页面点飞）
-    frame = screencap()
-    if frame is not None and not is_formation_page(frame, templates):
-        click(*DETAIL_CLOSE)
-        sleep(_WAIT_BACK_FORMATION)
-    return None
+    return FormationServants(
+        slots=slots, servants=servants, craft_essences=craft_essences
+    )
+
+
+__all__ = [
+    "DETAIL_CLOSE",
+    "FormationServants",
+    "SLOT_CLICK_DY",
+    "identify_formation",
+]

@@ -78,6 +78,8 @@ CLASS_ALIASES: dict[str, str] = {
     "alter_ego": "AlterEgo",
     "mooncancer": "MoonCancer",
     "moon_cancer": "MoonCancer",
+    # 编队页的「U-兽」徽章对应图鉴里的 Beast 条目；助战位偶尔会读到。
+    "unbeast": "Beast",
 }
 
 #: chaldea 的 cards 是 1/2/3 编码。

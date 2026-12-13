@@ -44,6 +44,10 @@ class TestAtlasIndex(unittest.TestCase):
                 "spot_names": {"未確認座標Ｘ－Ａ": {"CN": "未确认坐标X-A"}},
                 "td_names": {"約束された勝利の剣": {"CN": "誓约胜利之剑"}},
                 "skill_names": {"魔力放出": {"CN": "魔力放出"}},
+                "skill_detail": {
+                    "自身のNPを30%チャージした状態でバトルを開始する": {"CN": "自身以NP已达30%的状态开始战斗"},
+                    "自身のNPを50%チャージした状態でバトルを開始する[最大解放]": {"CN": "自身以NP已达50%的状态开始战斗[最大解放]"},
+                },
             },
         )
         _write(
@@ -78,7 +82,19 @@ class TestAtlasIndex(unittest.TestCase):
         _write(
             root,
             "baseSkills.json",
-            [{"id": 1001, "name": "魔力放出"}],
+            [
+                {"id": 1001, "name": "魔力放出"},
+                {
+                    "id": 990001,
+                    "name": "頑強",
+                    "unmodifiedDetail": "自身のNPを30%チャージした状態でバトルを開始する",
+                },
+                {
+                    "id": 990002,
+                    "name": "頑強",
+                    "unmodifiedDetail": "自身のNPを50%チャージした状態でバトルを開始する[最大解放]",
+                },
+            ],
         )
         _write(
             root,
@@ -98,6 +114,10 @@ class TestAtlasIndex(unittest.TestCase):
                     "atkMax": 2000,
                     "hpMax": 0,
                     "profile": {"illustrator": "画师A"},
+                    "skills": [
+                        {"id": 990001, "strengthStatus": 1},
+                        {"id": 990002, "strengthStatus": 99, "condLimitCount": 4},
+                    ],
                     "extraAssets": {
                         "equipFace": {"equip": {"9400010": "https://example.test/f_94000100.png"}}
                     },
@@ -210,6 +230,11 @@ class TestAtlasIndex(unittest.TestCase):
         self.assertIn("魔力放出", dict(servant.fields)["技能"])
         self.assertIn("誓约胜利之剑", dict(servant.fields)["宝具"])
         self.assertTrue(servant.image.startswith("https://"))
+
+        ce = atlas.entries("craft_essence")[0]
+        self.assertEqual(ce.display_name, "顽强")
+        self.assertEqual(dict(ce.fields)["技能效果"], "自身以NP已达30%的状态开始战斗")
+        self.assertEqual(dict(ce.fields)["最大解放"], "自身以NP已达50%的状态开始战斗")
 
         item = atlas.entries("item")[0]
         self.assertEqual(item.display_name, "圣晶石（补丁）")

@@ -14,6 +14,8 @@ from agent.vision.classify import (
     wait_until_page,
 )
 from agent.vision.formation import SlotInfo, candidates_for, read_slots
+from agent.vision.ce_face import CEHit, CraftEssenceLibrary
+from agent.vision.servant_face import FaceHit, ServantFaceLibrary
 from agent.vision.matcher import (
     GREEN_MIN_RATIO,
     GREEN_TOLERANCE,
@@ -29,8 +31,11 @@ from agent.vision.watcher import WatchResult, wait_freeze, watch
 
 __all__ = [
     "CLASS_LABELS",
+    "CEHit",
     "ClassHit",
     "ClassIconLibrary",
+    "CraftEssenceLibrary",
+    "FaceHit",
     "GREEN_MIN_RATIO",
     "GREEN_TOLERANCE",
     "Hit",
@@ -41,6 +46,7 @@ __all__ = [
     "UNIDENTIFIED",
     "ServantHit",
     "ServantLibrary",
+    "ServantFaceLibrary",
     "SlotInfo",
     "Snapshot",
     "TemplateLibrary",

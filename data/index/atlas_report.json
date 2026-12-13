@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-13T00:13:03+00:00",
+  "generated_at": "2026-12-13T05:20:47+00:00",
   "chaldea_dir": "chaldea/userdata/game",
   "data_version": "2026-11-22T15:06:54",
   "counts": {
@@ -31,78 +31,7 @@
     "servant": [],
     "craft_essence": [],
     "command_code": [],
-    "item": [
-      {
-        "id": 1,
-        "name": "QP",
-        "diff": {
-          "subtitle": {
-            "old": "道具 · qp",
-            "new": "道具 · QP"
-          }
-        }
-      },
-      {
-        "id": 4,
-        "name": "友情点",
-        "diff": {
-          "subtitle": {
-            "old": "道具 · friendPoint",
-            "new": "道具 · 友情点"
-          }
-        }
-      },
-      {
-        "id": 5,
-        "name": "任务通关奖励量子",
-        "diff": {
-          "subtitle": {
-            "old": "道具 · questRewardQp",
-            "new": "道具 · 关卡奖励 QP"
-          }
-        }
-      },
-      {
-        "id": 49,
-        "name": "风暴罐",
-        "diff": {
-          "subtitle": {
-            "old": "道具 · stormpod",
-            "new": "道具 · 风暴之荚"
-          }
-        }
-      },
-      {
-        "id": 103,
-        "name": "青铜树苗",
-        "diff": {
-          "subtitle": {
-            "old": "道具 · tradeAp",
-            "new": "道具 · AP 兑换"
-          }
-        }
-      },
-      {
-        "id": 94056105,
-        "name": "神之弹匣",
-        "diff": {
-          "subtitle": {
-            "old": "道具 · euqipSkillUseItem",
-            "new": "道具 · 礼装技能道具"
-          }
-        }
-      },
-      {
-        "id": 94136610,
-        "name": "辅助工具",
-        "diff": {
-          "subtitle": {
-            "old": "道具 · reduceTradeTime",
-            "new": "道具 · 缩短交易时间"
-          }
-        }
-      }
-    ],
+    "item": [],
     "mystic_code": [],
     "quest": []
   },

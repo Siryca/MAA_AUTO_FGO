@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "channel": "stable",
-  "resource_version": 2026121302,
-  "min_app_version": "0.6.0",
-  "released_at": "2026-12-13T00:17:25+00:00",
-  "notes": "新增数据资源图鉴索引；从者/礼装/纹章/道具/魔术礼装/关卡",
+  "resource_version": 2026121303,
+  "min_app_version": "0.6.3",
+  "released_at": "2026-12-13T05:23:50+00:00",
+  "notes": "编队 6 格头像匹配、礼装卡面索引与礼装技能效果",
   "files": {
     "resource/base/ce_names_cn.json": {
       "sha256": "43b8b28681527fd753345090c5e3631d827f8e0bc5382ba5da78bf2046d34cdb",
@@ -31,8 +31,8 @@
       "size": 4325
     },
     "resource/base/pipeline/20_battle.json": {
-      "sha256": "34f8302a6e9ba0171917d0c9528d46c348b9c854b274ff2b8205870b25ed6393",
-      "size": 5052
+      "sha256": "d2f25d945c0582601a0a436738b0f8670e49aa7e6b8f0a32e73cc04957ee59b0",
+      "size": 6398
     },
     "resource/base/pipeline/30_daily.json": {
       "sha256": "265e8fc2f40e6b0d9cbd7eeac6b54bbeba7518eefc5cc26b2442599b9755b2e0",
@@ -63,8 +63,12 @@
       "size": 175047
     },
     "data/index/atlas_index.json": {
-      "sha256": "2648918c7cf9be369b3694327a8d3f01f5b4f1f71eeb3aa94bf9bb2b8a055904",
-      "size": 5837347
+      "sha256": "97d1d5f546fc18d08b97ea65bde438e1fafa9c1dcd194908d83fee0e12052b44",
+      "size": 6482990
+    },
+    "data/index/ce_face_index.npz": {
+      "sha256": "f7161488bd7df50bd8aaf81f8b8ffcb30e61f19c1ca6ac33a9803b8ca056919b",
+      "size": 7847542
     }
   }
 }

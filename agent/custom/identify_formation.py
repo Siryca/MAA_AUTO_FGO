@@ -1,19 +1,13 @@
-"""Custom Action：识别出战从者（编队确认页触发）。
+"""Custom Action：识别编队页从者/礼装。
 
-在编队确认页识别出战位从者，把 slot→servant_id 写入进程级单例，
-供后续 auto_battle 读取。识别不到的格子记 None（fail-closed），不影响战斗，
-只是该位回退默认技能顺序。
+默认走 **头像匹配**：一次截图、固定 6 格、职阶候选 + 窄立绘 ORB，
+不需要点进详情页，因此队伍确认页（按钮「开始任务」）和队伍编制/配置变更页
+（按钮「决定」）都能用。
 
-**识别几格由参数决定**：
+识别结果写入进程级 ``servant_map``，供后续 auto_battle 读取；识别不到的
+格子记 None（fail-closed），不影响战斗。
 
-- 战斗引擎只关心**前 3 位**（在场从者），默认 `[1,2,3]`；
-- 但「确认编队里到底是谁」需要**全部 6 格**（前排 3 + 后排 3），
-  用 `{"slots": [1,2,3,4,5,6]}` 要求全识。
-
-⚠ 识别一格 = 点进详情页 + 立绘匹配 + 返回，单格约 1.3~2s。全识 6 格要 10s 左右，
-所以只在需要「看到全队」时才传 6 格。
-
-pipeline 用法（节点 recognition 识别编队确认页，action 触发本动作）：
+pipeline 用法（节点 recognition 识别编队页，action 触发本动作）：
     "action": {
       "type": "Custom",
       "param": {
@@ -21,6 +15,8 @@ pipeline 用法（节点 recognition 识别编队确认页，action 触发本动
         "custom_action_param": "{\\"slots\\": [1,2,3,4,5,6]}"
       }
     }
+
+`method` 默认 ``avatar``；``longpress`` 保留旧的 OCR 长按方案作兜底。
 """
 
 from __future__ import annotations
@@ -33,12 +29,12 @@ from agent.infra.logging import get_logger
 
 log = get_logger("identify_formation")
 
-#: 默认识别前 3 位（战斗引擎的在场从者）
-_DEFAULT_SLOTS = (1, 2, 3)
+#: 默认识别全部 6 格（头像匹配一次截图即可，不再按格子点击）
+_DEFAULT_SLOTS = (1, 2, 3, 4, 5, 6)
 
 
 def _parse_slots(param) -> tuple[int, ...]:
-    """从 custom_action_param 解析要识别的槽位，缺省/非法时退回 1..3。"""
+    """从 custom_action_param 解析要识别的槽位，缺省/非法时退回 1..6。"""
     from agent.custom.params import parse_param  # noqa: PLC0415
 
     raw = parse_param(param).get("slots")
@@ -137,6 +133,32 @@ def _report_3t_team(servants: dict) -> None:
         log.warning("这队打不了 3T：%s", "；".join(problems))
 
 
+def _describe_with_names(
+    result, index, atlas
+) -> str:
+    """把 slot→id 的 trace 补成“ID 名称”，方便实机日志核对。"""
+    parts: list[str] = []
+    for slot, sid in sorted(result.servants.items()):
+        name = ""
+        try:
+            entry = index.get(int(sid)) if index is not None else None
+            name = entry.display_name if entry is not None else ""
+        except Exception:  # noqa: BLE001
+            name = ""
+        parts.append(f"slot{slot}={sid}{f'({name})' if name else ''}")
+    for slot, ce_id in sorted(result.craft_essences.items()):
+        name = ""
+        try:
+            entry = atlas.get("craft_essence", int(ce_id)) if atlas is not None else None
+            name = entry.display_name if entry is not None else ""
+        except Exception:  # noqa: BLE001
+            name = ""
+        parts.append(f"slot{slot}CE={ce_id}{f'({name})' if name else ''}")
+    if not parts:
+        return "未识别到从者/礼装"
+    return " ".join(parts)
+
+
 class IdentifyFormationAction(CustomAction):
     def run(self, context_: Context, argv: CustomAction.RunArg):
         import time  # noqa: PLC0415
@@ -149,24 +171,34 @@ class IdentifyFormationAction(CustomAction):
             from agent.custom.params import parse_param  # noqa: PLC0415
 
             slots = _parse_slots(argv.custom_action_param)
-            method = str(parse_param(argv.custom_action_param).get("method") or "longpress")
+            method = str(parse_param(argv.custom_action_param).get("method") or "avatar")
 
-            if method == "portrait":
-                # 旧方案（立绘匹配）。实测 top1 0.466 / margin 0.017 不可用，保留待改进。
-                from agent.battle.formation_identify import identify_formation  # noqa: PLC0415
-
-                result = identify_formation(
-                    screencap, click, context.get_library(), index, image_root,
-                    sleep=time.sleep,
-                    slots_to_identify=slots,
-                    templates=context.get_templates(),
-                )
-                servants = result.servants
-                describe = result.describe()
-            else:
+            if method == "longpress":
                 servants, describe = _identify_by_name(
                     context_, screencap, click, index, image_root, slots, time.sleep
                 )
+            else:
+                from agent.battle.formation_identify import identify_formation  # noqa: PLC0415
+                from agent.data.atlas_index import load_atlas  # noqa: PLC0415
+
+                class_overrides = {
+                    int(slot): class_name
+                    for slot, (class_name, _ids) in context.get_support_hint().items()
+                }
+                result = identify_formation(
+                    screencap,
+                    click,
+                    None,
+                    index,
+                    image_root,
+                    sleep=time.sleep,
+                    slots_to_identify=slots,
+                    face_library=context.get_face_library(),
+                    ce_library=context.get_ce_library(),
+                    class_overrides=class_overrides,
+                )
+                servants = result.servants
+                describe = _describe_with_names(result, index, load_atlas())
 
             context.set_servant_map(servants)
             log.info("出战从者识别完成（识别 %s）: %s", list(slots), describe)
