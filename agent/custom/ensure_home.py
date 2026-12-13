@@ -38,15 +38,26 @@ class EnsureHomeAction(CustomAction):
             library = context.get_templates()
 
             from agent.flow.ensure_home import build_ensure_home  # noqa: PLC0415
+            from agent.safety.guard import (  # noqa: PLC0415
+                ENSURE_HOME_UNKNOWN_TIMEOUT_S,
+                build_guard,
+            )
 
-            nav = build_ensure_home(screencap, click, library, sleep=time.sleep)
+            # 归位的软停阈值单独放宽：冷启动的白加载页实测 20~25s 都落在
+            # 「未识别」里，用默认 25s 会在冷启动中途误停。
+            guard = build_guard(
+                library,
+                unknown_timeout_s=ENSURE_HOME_UNKNOWN_TIMEOUT_S,
+                label="ensure_home",
+            )
+            nav = build_ensure_home(screencap, click, library, sleep=time.sleep, guard=guard)
             result = nav.run()
             for line in result.trace:
                 log.info("归位 %s", line)
             if result.ok:
                 log.info("已在主界面，可以进副本")
                 return True
-            log.warning("归位失败：%s", result.reason)
+            log.error("归位失败：%s", result.reason)
             return False
         except Exception:  # noqa: BLE001
             log.exception("归位异常")

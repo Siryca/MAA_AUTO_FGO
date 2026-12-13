@@ -61,9 +61,10 @@ def get_templates():
 
         app = _get_paths()
         _templates = TemplateLibrary(
-            app.resource_file("base/templates.json"),
+            app.resource / "base" / "templates.json",
             app.resource,
             image_roots=(app.resource, app.hot_resource),
+            overlay_manifest=app.hot_resource / "base" / "templates.json",
         )
     return _templates
 

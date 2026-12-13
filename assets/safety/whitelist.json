@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "description": "白名单页面：这些页面上允许正常执行流程。templates.json 里 role=page_anchor / page_indicator / phase_indicator 的模板会按 host 自动并入，本文件只补「只有点击目标、没有页面级锚点」的页面。禁止与 templates.json 各写一份同名模板；静态校验会核对每个模板都存在。",
+  "updated_at": "2026-12-13",
+  "pages": [
+    {
+      "page": "battle_loot",
+      "templates": ["battle/btn_next_zh.png"],
+      "note": "「获得的战利品」结算页：右下「下一步」与战斗结算页同一套按钮，实测 1.000。"
+    },
+    {
+      "page": "formation",
+      "templates": ["battle/开始任务.png", "support/btn_add_support.png"],
+      "note": "编队/队伍确认页：有「开始任务」或「+助战」提示。队伍编制页（可拖动支援位那一页）由 formation/title_team_zh.png 锚点自动覆盖。"
+    },
+    {
+      "page": "daily_quest_list",
+      "templates": ["chaldea_gate/difficulty_mid_zh.png", "chaldea_gate/daily_close_zh.png"],
+      "note": "每日任务难度列表：有难度行或左上「关闭」。"
+    },
+    {
+      "page": "chaldea_gate",
+      "templates": ["chaldea_gate/daily_quest_zh.png"],
+      "note": "迦勒底之门页签（每日任务横幅）。"
+    },
+    {
+      "page": "main_story_map",
+      "templates": ["btn_myroom_zh.png", "btn_myroom_oc_zh.png"],
+      "note": "章节地图 / 终章地球地图：左上「管理室」。"
+    },
+    {
+      "page": "login_splash",
+      "templates": ["login/请点击游戏界面.png"],
+      "note": "冷启动从者信息页。"
+    },
+    {
+      "page": "login_title",
+      "templates": ["login/点击屏幕.png", "login/清除缓存.png"],
+      "note": "FGO 标题页：底部「点击屏幕」或左下「清除缓存」。"
+    },
+    {
+      "page": "login_announcement",
+      "templates": ["login/公告关闭.png"],
+      "note": "公告弹窗（只认稳定的关闭按钮）。"
+    },
+    {
+      "page": "web_popup",
+      "templates": ["login/弹窗关闭_网页.png"],
+      "note": "网页活动弹窗的另一个「×」视觉变体。"
+    },
+    {
+      "page": "summon",
+      "templates": ["每日1石.png"],
+      "note": "召唤页（每日一抽入口）。"
+    },
+    {
+      "page": "friend_pool",
+      "templates": ["daily/召唤十连.png"],
+      "note": "友情点召唤池（十连按钮）。"
+    },
+    {
+      "page": "gift_box",
+      "templates": ["daily/全部领取.png"],
+      "note": "礼物盒页（全部领取）。"
+    },
+    {
+      "page": "apple_tree",
+      "templates": ["daily/交换.png"],
+      "note": "苹果兑换（种树）弹窗。"
+    }
+  ]
+}

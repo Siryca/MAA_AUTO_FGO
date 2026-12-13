@@ -311,6 +311,36 @@ class AutomationRunner:
         self._prepared = True
         return True, "资源已加载"
 
+    def preflight(self) -> tuple[bool, str]:
+        """任务开跑前的一帧硬停检查（ADR-003 第 1 步）。
+
+        为什么放在这里：这是所有任务唯一的共同入口。放到各 pipeline 里就等于
+        每个任务各写一份，早晚会漏。只拦「命中危险模板」，不判软停——开跑前
+        没有「停留了多久」可言。
+
+        自检本身失败（截图失败、模板库加载失败）时**放过**：安全机制不能因为
+        自身异常把用户彻底挡在门外；真正的兜底仍是 ClickInterceptor。
+        """
+        try:
+            from agent.custom import context as battle_ctx  # noqa: PLC0415
+            from agent.safety.guard import preflight  # noqa: PLC0415
+
+            library = battle_ctx.get_templates()
+            frame = self._device.screencap()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("开跑前安全检查跳过：%s", exc)
+            return True, "安全检查跳过"
+        if frame is None:
+            return True, "安全检查跳过（截图失败）"
+
+        decision = preflight(frame, library)
+        if decision.hard_stop:
+            return False, (
+                f"硬停：检测到「{decision.reason}」（{decision.template} "
+                f"{decision.score:.2f}），已拒绝启动任务。请手动处理后重试。"
+            )
+        return True, ""
+
     def run(self, task_entry: str) -> tuple[bool, str]:
         """执行一个 pipeline 任务；同一个 runner 可连续调用多次。
 
@@ -330,6 +360,12 @@ class AutomationRunner:
 
         # 每场任务清一次从者映射，避免上一场的编队状态串到下一场。
         battle_ctx.clear_servant_map()
+
+        safe, reason = self.preflight()
+        if not safe:
+            log.error("任务未启动：%s", reason)
+            self._emit(reason)
+            return False, reason
 
         try:
             job = tasker.post_task(task_entry)

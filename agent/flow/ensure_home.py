@@ -25,7 +25,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Protocol
+from typing import Any, Callable, Protocol
 
 from agent.vision.matcher import TemplateLibrary
 
@@ -119,6 +119,7 @@ class EnsureHome:
         sleep: Callable[[float], None] | None = None,
         max_steps: int = 45,
         step_wait_s: float = 1.5,
+        guard: Any | None = None,
     ) -> None:
         self._screencap = screencap
         self._click = click
@@ -126,6 +127,9 @@ class EnsureHome:
         self._sleep = sleep or (lambda _s: None)
         self._max_steps = max_steps
         self._step_wait_s = step_wait_s
+        #: 可选的安全守卫（ADR-003）。它只负责「停不停」，导航仍由 _decide 决定：
+        #: 守卫命中危险模板 → 硬停；连续认不出超时 → 软停并落截图。
+        self._guard = guard
 
     # ---- 判别 ----
 
@@ -208,7 +212,11 @@ class EnsureHome:
 
     def run(self) -> EnsureHomeResult:
         """执行归位，直到回到主界面。"""
+        from agent.infra.errors import SafetyStop, SoftStop  # noqa: PLC0415
+
         trace: list[str] = []
+        last_page: str | None = None
+        unknown_in_a_row = 0
         # 45 步 × 1.5s ≈ 67s：冷启动的白加载页就要 ≈20~25s（实测抓帧），
         # 加上「蓝色从者信息页 → 标题页 → 公告」三次点击的等待，30 步只剩几秒余量，太紧。
         for step in range(1, self._max_steps + 1):
@@ -216,21 +224,49 @@ class EnsureHome:
             if frame is None:
                 return EnsureHomeResult(False, step, "截图失败（设备可能断开）", trace)
 
+            # 安全守卫先过一遍：它可能抛两档停止，这里**收敛成结果**而不是让
+            # 异常穿透——MaaFW 的 Custom Action 只认 True/False，穿透会让用户
+            # 只看到「任务失败」，看不到停在哪个画面、截图在哪。
+            decision = None
+            if self._guard is not None:
+                try:
+                    decision = self._guard.observe(frame)
+                except SafetyStop as exc:
+                    trace.append(f"[{step}] 硬停：{exc.reason}" + (f" [{exc.template}]" if exc.template else ""))
+                    return EnsureHomeResult(False, step, f"硬停：{exc.reason}", trace)
+                except SoftStop as exc:
+                    where = f"，截图 {exc.screenshot}" if exc.screenshot else ""
+                    trace.append(f"[{step}] 软停：{exc.reason}{where}")
+                    return EnsureHomeResult(False, step, f"软停：{exc.reason}", trace)
+                if decision.page:
+                    last_page = decision.page
+
             action, point = self._decide(frame)
             if action == "done":
                 trace.append(f"[{step}] 已在主界面")
                 return EnsureHomeResult(True, step, "已在主界面", trace)
             if action == "unknown":
-                trace.append(f"[{step}] 画面未识别，不点击")
+                unknown_in_a_row += 1
+                note = ""
+                if decision is not None and decision.ok:
+                    # 守卫认得这一页，但导航没有对应动作——这是「导航缺口」，
+                    # 不是「认不出」。分开记，才知道该补哪一段流程。
+                    note = f"（守卫识别为 {decision.page}，但没有对应导航）"
+                trace.append(f"[{step}] 画面未识别，不点击{note}")
                 self._sleep(self._step_wait_s)
                 continue
 
+            unknown_in_a_row = 0
             assert point is not None
             self._click(*point)
             trace.append(f"[{step}] {action} @ {point}")
             self._sleep(self._step_wait_s)
 
-        return EnsureHomeResult(False, self._max_steps, f"{self._max_steps} 步内未回到主界面", trace)
+        reason = f"{self._max_steps} 步内未回到主界面"
+        if unknown_in_a_row:
+            reason += f"（末段连续 {unknown_in_a_row} 步未识别"
+            reason += f"，最后已知页面 {last_page}）" if last_page else "）"
+        return EnsureHomeResult(False, self._max_steps, reason, trace)
 
 
 def build_ensure_home(
@@ -238,9 +274,10 @@ def build_ensure_home(
     click: Callable[[int, int], bool],
     library: TemplateLibrary,
     sleep: Callable[[float], None] | None = None,
+    guard: Any | None = None,
 ) -> EnsureHome:
     """构造归位器。生产与工具共用同一套逻辑。"""
-    return EnsureHome(screencap, click, library, sleep=sleep)
+    return EnsureHome(screencap, click, library, sleep=sleep, guard=guard)
 
 
 __all__ = [

@@ -1641,6 +1641,56 @@
       "green_mask": false,
       "method": "ccoeff",
       "note": "归位状态机用它从兑换弹窗退回行动力回复页；不与「关闭」按钮混用。"
+    },
+    "formation/title_team_zh.png": {
+      "layer": "base",
+      "content": "「队伍编制」页标题",
+      "role": "page_anchor",
+      "host": [
+        "formation_edit"
+      ],
+      "roi": [
+        1000,
+        0,
+        280,
+        90
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.643,
+        "noise_page": "队伍确认页 formation/06_user_team.png（同布局、标题不同页）"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "从实机帧 formation/08_empty_support.png 右上角裁出（1280x720，2026-12-13）。队伍编制页此前无任何锚点：安全守卫会把正常编队操作判成「未识别」而软停。实测正 1.000 / 反 0.643（队伍确认页），阈值 0.90。⚠ 只认 1280x720 原尺寸帧；1320x743 的缩放截图匹配不上。"
+    },
+    "map/title_ordeal_call.png": {
+      "layer": "base",
+      "content": "「Ordeal Call」地图页标题",
+      "role": "page_anchor",
+      "host": [
+        "main_story_map"
+      ],
+      "roi": [
+        1050,
+        0,
+        230,
+        90
+      ],
+      "measured": {
+        "hit": 1.0,
+        "noise_floor": 0.521,
+        "noise_page": "队伍确认/每日列表/主线地图（最大分）"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff",
+      "note": "从实机帧 return-home/08_ordeal_call_map.png 右上角裁出（2026-12-13）。终章 Ordeal Call 地图没有「管理室」按钮，btn_myroom_zh.png 只有 0.46，安全守卫会判未识别；地球地图（09_earth_map）也命中 0.959，同属主线地图。"
     }
   },
   "battle_anchors_missing": {

@@ -123,6 +123,7 @@ class TemplateLibrary:
         manifest_path: Path | str,
         image_root: Path | str,
         image_roots: Iterable[Path | str] | None = None,
+        overlay_manifest: Path | str | None = None,
     ) -> None:
         self.manifest_path = Path(manifest_path)
         self.image_root = Path(image_root)
@@ -133,6 +134,14 @@ class TemplateLibrary:
         self._images: dict[str, Any] = {}
         self._masks: dict[str, Any | None] = {}
         self._load_manifest()
+
+        # 热更清单是**叠加**层，不是替换层：整体替换会让新版本随包新增的
+        # 模板对老用户永久不可见（用户数据里的旧 templates.json 会一直覆
+        # 盖安装目录里的新清单）。2026-12-13 加队伍编制锚点时踩到这一点。
+        if overlay_manifest is not None:
+            overlay = Path(overlay_manifest)
+            if overlay.is_file() and overlay.resolve() != self.manifest_path.resolve():
+                self._load_manifest(overlay)
 
     def _resolve_image(self, layer: str, name: str) -> Path | None:
         for root in reversed(self.image_roots):
@@ -145,11 +154,12 @@ class TemplateLibrary:
                 return candidate
         return None
 
-    def _load_manifest(self) -> None:
-        data = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+    def _load_manifest(self, manifest_path: Path | None = None) -> None:
+        manifest_path = manifest_path or self.manifest_path
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
         templates = data.get("templates", {})
         if not isinstance(templates, dict):
-            raise ValueError(f"{self.manifest_path}: templates 必须是对象")
+            raise ValueError(f"{manifest_path}: templates 必须是对象")
 
         for name, meta in templates.items():
             layer = meta.get("layer", "base")
