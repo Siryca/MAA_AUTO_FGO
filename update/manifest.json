@@ -1,76 +1,76 @@
 {
   "schema_version": 1,
   "channel": "stable",
-  "resource_version": 202612131700,
+  "resource_version": 202612130945,
   "min_app_version": "0.6.4",
-  "released_at": "2026-12-13T09:26:51+00:00",
+  "released_at": "2026-12-13T09:47:46+00:00",
   "rollout": 100,
   "rollout_salt": "maa-fgo",
-  "notes": "0.6.4 本地兜底",
+  "notes": "本地离线基线（0.6.4）",
   "files": {
     "resource/base/ce_names_cn.json": {
-      "sha256": "43b8b28681527fd753345090c5e3631d827f8e0bc5382ba5da78bf2046d34cdb",
-      "size": 99547
+      "sha256": "9f87fbb63cafa8ba9a557d75d4e274ece7f4d5941c0dbe3a73a18b5684887664",
+      "size": 96836
     },
     "resource/base/np_types.json": {
-      "sha256": "8a46296c767f239f68afc184bfd8ec7619add02d6c488538891b7333057d01b5",
-      "size": 54598
+      "sha256": "2ab7952d4281adb3a62788e37865e3fb9745313e4eb7fdff8523265e9e50e453",
+      "size": 51785
     },
     "resource/base/numeric.json": {
-      "sha256": "ef950dd901b1fa4004ff8987dbe1b4541e5bc29b801352033dd529cbf79b5206",
-      "size": 6240
+      "sha256": "9f1fcad3aa0335d17d99f4af692907f994e8c6352447b603294db18177d5f700",
+      "size": 6049
     },
     "resource/base/pipeline/00_common.json": {
-      "sha256": "6fe8ca88c229a9b7f07936ae82266a0a02d4e2d4ed370a8562e15b51b27982f0",
-      "size": 12439
+      "sha256": "158c1cf4d3323bfb59aa2983234852b2533ea0c55e90a64a8fb526ebbbf7beec",
+      "size": 12071
     },
     "resource/base/pipeline/05_main.json": {
-      "sha256": "7796e77e98aa7fbd83a2e88809668069cf78aa52234d58b6236061f55349fd7f",
-      "size": 2339
+      "sha256": "161be26d52060e7419971fd8c6119963b8a34a647adf7c7837eb8ea90d374dcd",
+      "size": 2314
     },
     "resource/base/pipeline/10_login.json": {
-      "sha256": "4d880d50ad27b4f07ddadcfd17ab20623d9fd652b8a317048c4193d475fd6515",
-      "size": 4325
+      "sha256": "543d197187de1367542c1a02be92df7e221ddf82873c1f76cebc48b9d7d6d075",
+      "size": 4189
     },
     "resource/base/pipeline/20_battle.json": {
-      "sha256": "d2f25d945c0582601a0a436738b0f8670e49aa7e6b8f0a32e73cc04957ee59b0",
-      "size": 6398
+      "sha256": "d79e6f5e5ef5d5b04ea345a32f48abcc13e6ed5f20eabb0e4278d4cbb7f189d7",
+      "size": 6188
     },
     "resource/base/pipeline/30_daily.json": {
-      "sha256": "265e8fc2f40e6b0d9cbd7eeac6b54bbeba7518eefc5cc26b2442599b9755b2e0",
-      "size": 6198
+      "sha256": "14ba92816439c0d599bc60670056427e516ece38af9fdd88785793061eaf9289",
+      "size": 6043
     },
     "resource/base/pipeline/40_return_home.json": {
-      "sha256": "8bb46ebc34797eec276a2de5afa79d1b6b45dd3af0c25e752ea58f69ec65e2cb",
-      "size": 4733
+      "sha256": "c79665bcb9560a30e8b681401e8a7ae1048b5ed697b10b64396d2d917cc8c5cb",
+      "size": 4591
     },
     "resource/base/pipeline/50_stamina.json": {
       "sha256": "cc62a9bce542582b3691fe0abe8738d083da2189e22bc3eabc2802f52f3f2319",
       "size": 7861
     },
     "resource/base/servant_names_cn.json": {
-      "sha256": "9c6a54751ac5cd77ca6efb78e8a80ed567c4218e53b5094c22cb212831902a5f",
-      "size": 14936
+      "sha256": "30e5505410a82029e575e7eed2b380f7e2d069af9c3c7d89adc708a3e73a6488",
+      "size": 14937
     },
     "resource/base/templates.json": {
-      "sha256": "fca224d172e87c402bf43a349805c3ac6e8abd0f3551b356cfad6f078f229161",
-      "size": 56966
+      "sha256": "97f52f6b16c25c03c89784aef059003b34ea796fbcaa88808213a58e0c8c7e60",
+      "size": 55273
     },
     "resource/base/treasure_names_cn.json": {
-      "sha256": "0a7a96a0b3a305565ac184c2dbce119da6d5a2342793b9c62b68ea710a9f67a2",
-      "size": 38167
+      "sha256": "1878192ea4f22d4e14458226e2db11a649e4e51d71dc2eec7917f547865b772c",
+      "size": 37471
     },
     "data/index/servant_index.json": {
-      "sha256": "fd87c354513b56ba88202600fc375af7bcb6f88dd1bccbedb35b6e4046f03c09",
-      "size": 175047
+      "sha256": "f9a7712ac0779c29fb67d077b0f3ec6e1051fcfdadc14593e822f72fbe6a3932",
+      "size": 175022
     },
     "data/index/atlas_index.json": {
-      "sha256": "97d1d5f546fc18d08b97ea65bde438e1fafa9c1dcd194908d83fee0e12052b44",
-      "size": 6482990
+      "sha256": "c7069a35ec6acf1685815a2c2158c2477f1bf49ca167d580e5f8a6ad5d035aaf",
+      "size": 6490051
     },
     "data/index/ce_face_index.npz": {
-      "sha256": "f7161488bd7df50bd8aaf81f8b8ffcb30e61f19c1ca6ac33a9803b8ca056919b",
-      "size": 7847542
+      "sha256": "2a22380c86aa7fdf1dc464306733da5eafbdde354b48701cf31c3f187e4c6eb1",
+      "size": 7858447
     }
   }
 }

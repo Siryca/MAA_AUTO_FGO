@@ -325,6 +325,38 @@ class TestBuildManifest(unittest.TestCase):
             )
             self.assertEqual(code, 2)
 
+    def test_json_is_normalized_to_lf(self) -> None:
+        from tools.build_update_manifest import main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assets = root / "assets" / "resource"
+            data = root / "data"
+            _write(assets / "base" / "templates.json", b'{\r\n  "a": 1\r\n}\r\n')
+            out = root / "publish" / "stable"
+            with redirect_stdout(StringIO()):
+                code = main(
+                    [
+                        "--assets",
+                        str(assets),
+                        "--data",
+                        str(data),
+                        "--out",
+                        str(out),
+                        "--version",
+                        "2026121399",
+                    ]
+                )
+            self.assertEqual(code, 0)
+            payload = (out / "resource/base/templates.json").read_bytes()
+            self.assertEqual(payload, b'{\n  "a": 1\n}\n')
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["files"]["resource/base/templates.json"]["size"], len(payload))
+            self.assertEqual(
+                manifest["files"]["resource/base/templates.json"]["sha256"],
+                _sha(payload),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

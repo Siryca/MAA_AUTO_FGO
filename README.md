@@ -30,19 +30,20 @@ M0 历史验收明细（2026-11-08）：
 | M0-6 设备连接 | ✅ | MuMu 12 实例 2，127.0.0.1:16448（客户端会枚举所有实例并默认选中 ADB 就绪的那个；实例号随启动顺序变化） |
 | M0-7 实时画面 | ✅ | 1280×720 横屏 16:9，**单帧 10 ms**（EmulatorExtras 已启用） |
 | M0-9 headless 无 Qt | ✅ | 源码态 `sys.modules` 无 PySide6；冻结态 GUI 构建由 PyInstaller 的 PySide6 runtime hook 预加载 Qt，自检按“冻结态 GUI 构建”放行 |
-| M0-10 infra 零框架 | ✅ | 全量 unittest 484 条通过（0 跳过） |
+| M0-10 infra 零框架 | ✅ | 全量 unittest 485 条通过（0 跳过） |
 | M0-8 回主界面 | ✅ | 真机往返验证：主界面 → 迦勒底之门 → 每日任务 → 主界面，4 步全 PASS；已在主界面时 0 点击；2026-12-12 补章节地图「管理室」与终章地球地图「管理室」两个变体 |
-| M0-1 打包产物 | ✅ | PyInstaller 6.22.3 onedir；2026-12-13 0.6.4 重打，`console=False`、639.8 MB，冻结态 `--headless --selftest` 6 项 OK、退出码 0 |
+| M0-1 打包产物 | ✅ | PyInstaller 6.22.3 onedir；2026-12-13 0.6.4 重打，`console=False`、640.4 MB，冻结态 `--headless --selftest` 6 项 OK、退出码 0 |
 
 ### 2026-12-13 热更自动发布与数据管线自动化（0.6.4）
 
 - **自动发布**：新增 `.github/workflows/publish-update.yml`，每天 04:17 UTC（北京时间 12:17）从 `chaldea-center/chaldea-data` 拉取最新 `dist`，重建从者索引、图鉴索引和礼装卡面索引，生成 `stable` / `canary` 两份 manifest，推到 `update` 分支；客户端从 `raw.githubusercontent.com/Siryca/MAA_AUTO_FGO/update/...` 和 jsDelivr 读取。`workflow_dispatch` 可手动指定 stable 灰度比例与发布说明。
-- **灰度通道**：manifest 新增 `rollout` / `rollout_salt`。`canary` 固定 100%，供主动尝鲜；`stable` 默认 10%（可调 0~100）。客户端用本机 `hot/install_id` 的 SHA256 做稳定分桶，同一台机器始终落在同一桶，不会因版本号变化反复抽签。
+- **灰度通道**：manifest 新增 `rollout` / `rollout_salt`。`canary` 固定 100%，供主动尝鲜；`stable` 默认 20%（可调 0~100）。客户端用本机 `hot/install_id` 的 SHA256 做稳定分桶，同一台机器始终落在同一桶，不会因版本号变化反复抽签。
 - **客户端通道选择**：设置 → 常规新增「更新通道：稳定版 / 灰度版」。稳定版未命中灰度时明确提示「资源版本 X 正在灰度放量（N%），本机桶 M% 暂未覆盖」，不会下载一半或误报已是最新。
 - **修复检查更新失效**：`manifest_sources()` 改为远端优先、本地清单兜底。旧实现把安装目录里的 `update/manifest.json` 排在远端前面，打包后永远只读到与安装包同版本的本地清单。
 - **数据管线自动化**：`build_index.py` 新增 `--allow-field-changes`，自动发布允许从者名字/职阶字段变化，但数量异常、移除、未登记职阶仍会 fail-closed；`build_ce_face_index.py --skip-if-unchanged` 在礼装 ID 集合未变时跳过 2700+ 张图下载；`build_update_manifest.py` 支持 `--channel`、`--rollout`、`--rollout-salt`，双通道各自生成完整目录，避免 stable/canary 文件互相覆盖。
-- **发布校验**：workflow 内跑 `test_update / test_atlas / test_servant_index`，并断言两份 manifest 的通道、rollout、文件列表；数据索引有变化时自动提交回 `main`，保证下次打包带最新数据。
-- **测试**：新增灰度分桶/通道 URL/rollout 解析/运行设置等用例；全量 **484 条通过（0 跳过）**，`validate_pipeline.py --strict` 0 error / 0 warning。版本升至 0.6.4。
+- **发布校验**：workflow 内跑 `test_update / test_atlas / test_servant_index`，并断言两份 manifest 的通道、rollout、文件列表；数据索引有变化时自动提交回 `main`，保证下次打包带最新数据。首次 `workflow_dispatch` 已实跑通过：Actions 重建了 `update` 分支（stable 20% / canary 100%），并把 202612130945 数据索引提交回 `main`。
+- **跨平台哈希**：发布 JSON 统一转 LF 再算 SHA256，避免 Windows 构建的 CRLF 与 Linux Actions 的 LF 造成“同内容不同哈希”、客户端反复全量下载。
+- **测试**：新增灰度分桶/通道 URL/rollout 解析/运行设置/发布 JSON 换行归一化等用例；全量 **485 条通过（0 跳过）**，`validate_pipeline.py --strict` 0 error / 0 warning。版本升至 0.6.4。
 
 ### 2026-12-13 编队六格与礼装识别（0.6.3）
 
@@ -179,7 +180,7 @@ python tools/build_exe.py --with-device    # 额外验证设备与截图
 python tools/build_exe.py --trim-servant-art  # 裁掉从者素材（失去编队身份识别）
 ```
 
-产物在 `dist/MAA_AUTO_FGO/`，0.6.4 约 639.8 MB（含从者卡面/立绘 156 MB 与礼装卡面索引 7.8 MB，编队身份/礼装识别必需；PySide6 6.12.1 运行时另占约 100 MB）。默认构建 `console=False` 的窗口化 exe，GUI 与 `--headless` 子命令共用同一入口。旧客户端占用 `dist` 时，`--dist` 可先输出到备用目录。
+产物在 `dist/MAA_AUTO_FGO/`，0.6.4 约 640.4 MB（含从者卡面/立绘 156 MB 与礼装卡面索引 7.8 MB，编队身份/礼装识别必需；PySide6 6.12.1 运行时另占约 100 MB）。默认构建 `console=False` 的窗口化 exe，GUI 与 `--headless` 子命令共用同一入口。旧客户端占用 `dist` 时，`--dist` 可先输出到备用目录。
 
 三个只在打包产物上才会暴露的坑，已修在构建脚本里：
 
@@ -312,7 +313,7 @@ python -m unittest discover -s tests -t .
 | 清日常 | 🔴 只有骨架 | 登录/归位可用；每日一抽、友情十连、种树、礼物盒的导航尚未标定，暂不挂任务入口 |
 | 战斗自动化 | 🟡 启发式可用 | 优先执行方案（Chaldea / 本地编辑器），无方案时走启发式；战败 OCR 早停已加（模板待标定），换人、御主技能尚未完成 |
 | 模拟器直连 | ✅ 可用 | MuMu 12 已验证；雷电 / 夜神 / 真机尚未实测 |
-| 单 exe 分发 | ✅ 可用 | PyInstaller 6.22.3 onedir，2026-12-13 重打 639.8 MB（0.6.4），冻结态自检通过 |
+| 单 exe 分发 | ✅ 可用 | PyInstaller 6.22.3 onedir，2026-12-13 重打 640.4 MB（0.6.4），冻结态自检通过 |
 | 资源热更 | 🟡 客户端可用 | 设置页「检查并安装更新」；manifest 多源、sha256、staging、回滚已实现；CI/CDN/灰度待接 |
 
 ---

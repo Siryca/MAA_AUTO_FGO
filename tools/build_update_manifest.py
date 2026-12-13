@@ -54,6 +54,14 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _copy_payload(src: Path, dest: Path) -> None:
+    """复制发布文件；JSON 统一成 LF，保证 Windows/Linux 产出的哈希一致。"""
+    if src.suffix.lower() == ".json":
+        dest.write_bytes(src.read_bytes().replace(b"\r\n", b"\n"))
+    else:
+        shutil.copy2(src, dest)
+
+
 def _selected_files(
     assets: Path,
     data: Path,
@@ -123,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     for key, src in selected:
         dest = out / key
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dest)
+        _copy_payload(src, dest)
         size = dest.stat().st_size
         files[key] = {"sha256": _sha256(dest), "size": size}
         total += size
