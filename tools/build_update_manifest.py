@@ -1,7 +1,7 @@
 """构建资源/数据热更清单（manifest.json + 可下载文件副本）。
 
 默认只收 **JSON 配置与数据索引**（几 MB），适合热更 pipeline、模板清单、
-从者名表与索引；图片/模型体积大，用 ``--include-all`` 一并收。
+从者名表、从者索引与数据资源图鉴；图片/模型体积大，用 ``--include-all`` 一并收。
 
 用法：
 
@@ -14,6 +14,7 @@
     update/manifest.json
     update/resource/base/templates.json
     update/data/index/servant_index.json
+    update/data/index/atlas_index.json
     ...
 
 发布时把整个 ``update/`` 目录放到静态站点/仓库 main 分支即可；客户端默认
@@ -69,6 +70,9 @@ def _selected_files(
     index = data / "index" / "servant_index.json"
     if index.is_file():
         out.append(("data/index/servant_index.json", index))
+    atlas = data / "index" / "atlas_index.json"
+    if atlas.is_file():
+        out.append(("data/index/atlas_index.json", atlas))
     return out
 
 

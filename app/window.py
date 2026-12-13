@@ -15,11 +15,13 @@ import subprocess
 import sys
 import threading
 import time
+import hashlib
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QFont, QImage, QPixmap
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -43,11 +45,13 @@ from PySide6.QtWidgets import (
     QSlider,
     QSplitter,
     QStackedWidget,
+    QTabBar,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from agent.data.atlas_index import ATLAS_KIND_LABELS, ATLAS_KINDS, AtlasEntry, load_atlas
 from agent.data.servant_index import ServantIndex, build_index, load_index
 from agent.battle.skill_config import SkillConfigStore
 from agent.battle.support_config import (
@@ -912,6 +916,407 @@ class TaskPage(QWidget):
 
 
 # ---------------------------------------------------------------------------
+# 数据资源图鉴
+# ---------------------------------------------------------------------------
+
+
+class AtlasImageLoader(QObject):
+    """图鉴图片懒加载：先读本地缓存，再按需下载。"""
+
+    ready = Signal(str, object)
+    failed = Signal(str)
+
+    def __init__(self, cache_dir: Path, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._cache_dir = cache_dir
+        self._cache_dir.mkdir(parents=True, exist_ok=True)
+        self._manager = QNetworkAccessManager(self)
+        self._pending: dict[str, QNetworkReply] = {}
+
+    def load(self, url: str) -> None:
+        if not url.startswith(("http://", "https://")):
+            self.failed.emit(url)
+            return
+        digest = hashlib.sha1(url.encode("utf-8")).hexdigest()
+        cached = self._cache_dir / f"{digest}.img"
+        if cached.is_file():
+            pixmap = QPixmap(str(cached))
+            if not pixmap.isNull():
+                self.ready.emit(url, pixmap)
+                return
+        if url in self._pending:
+            return
+        request = QNetworkRequest(QUrl(url))
+        request.setRawHeader(b"User-Agent", b"MAA_AUTO_FGO/atlas")
+        reply = self._manager.get(request)
+        self._pending[url] = reply
+        reply.finished.connect(lambda r=reply, u=url, c=cached: self._finish(r, u, c))
+
+    def _finish(self, reply: QNetworkReply, url: str, cached: Path) -> None:
+        try:
+            self._pending.pop(url, None)
+            if reply.error() != QNetworkReply.NetworkError.NoError:
+                self.failed.emit(url)
+                return
+            data = bytes(reply.readAll())
+            pixmap = QPixmap()
+            if not data or not pixmap.loadFromData(data):
+                self.failed.emit(url)
+                return
+            try:
+                cached.write_bytes(data)
+            except OSError:
+                pass
+            self.ready.emit(url, pixmap)
+        finally:
+            reply.deleteLater()
+
+
+class AtlasPage(QWidget):
+    """浏览 chaldea 导出的从者、礼装、道具与关卡数据。"""
+
+    def __init__(self, parent: QWidget | None = None, *, image_enabled: bool = True) -> None:
+        super().__init__(parent)
+        self._atlas: Any = None
+        self._kind = "servant"
+        self._current: AtlasEntry | None = None
+        self._image_enabled = image_enabled
+        self._image_loader = (
+            AtlasImageLoader(get_paths().userdata / "cache" / "atlas", self) if image_enabled else None
+        )
+        if self._image_loader is not None:
+            self._image_loader.ready.connect(self._on_image_ready)
+            self._image_loader.failed.connect(self._on_image_failed)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(28, 24, 28, 24)
+        outer.setSpacing(12)
+
+        head = QHBoxLayout()
+        title = QLabel("数据资源图鉴")
+        title.setObjectName("pageTitle")
+        head.addWidget(title)
+        head.addStretch(1)
+        self._meta = QLabel("等待加载")
+        self._meta.setObjectName("muted")
+        head.addWidget(self._meta)
+        outer.addLayout(head)
+
+        subtitle = QLabel("基于 chaldea 本地数据库构建的只读图鉴；支持中文名、日文名、ID 和字段搜索。")
+        subtitle.setObjectName("muted")
+        subtitle.setWordWrap(True)
+        outer.addWidget(subtitle)
+
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(8)
+        self._search = QLineEdit()
+        self._search.setPlaceholderText("搜索从者名 / 礼装名 / 道具 / 关卡 / ID…")
+        self._search.setClearButtonEnabled(True)
+        self._search.setMinimumWidth(300)
+        self._search.textChanged.connect(self._on_search_changed)
+        toolbar.addWidget(self._search, 1)
+
+        self._facet = QComboBox()
+        self._facet.setMinimumWidth(128)
+        self._facet.currentIndexChanged.connect(self._apply_filters)
+        toolbar.addWidget(self._facet)
+
+        self._rarity = QComboBox()
+        self._rarity.setMinimumWidth(104)
+        self._rarity.currentIndexChanged.connect(self._apply_filters)
+        toolbar.addWidget(self._rarity)
+
+        self._count = QLabel("—")
+        self._count.setObjectName("muted")
+        self._count.setMinimumWidth(100)
+        toolbar.addWidget(self._count)
+        outer.addLayout(toolbar)
+
+        self._tabs = QTabBar()
+        self._tabs.setExpanding(False)
+        self._tabs.setDrawBase(False)
+        for kind in ATLAS_KINDS:
+            self._tabs.addTab(ATLAS_KIND_LABELS[kind])
+        self._tabs.currentChanged.connect(self._on_tab_changed)
+        outer.addWidget(self._tabs)
+
+        split = QSplitter(Qt.Orientation.Horizontal)
+        split.setChildrenCollapsible(False)
+
+        left = Card()
+        left.setMinimumWidth(330)
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(14, 14, 14, 14)
+        left_layout.setSpacing(8)
+        left_head = QHBoxLayout()
+        left_title = QLabel("条目")
+        left_title.setObjectName("cardTitle")
+        left_head.addWidget(left_title)
+        left_head.addStretch(1)
+        self._list_hint = QLabel("")
+        self._list_hint.setObjectName("muted")
+        left_head.addWidget(self._list_hint)
+        left_layout.addLayout(left_head)
+        self._list = QListWidget()
+        self._list.setObjectName("atlasList")
+        self._list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._list.setUniformItemSizes(True)
+        self._list.currentItemChanged.connect(self._on_current_item_changed)
+        left_layout.addWidget(self._list, 1)
+        split.addWidget(left)
+
+        right = Card()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(18, 16, 18, 14)
+        right_layout.setSpacing(10)
+        self._detail_scroll = QScrollArea()
+        self._detail_scroll.setWidgetResizable(True)
+        self._detail_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._detail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._detail_body = QWidget()
+        self._detail_layout = QVBoxLayout(self._detail_body)
+        self._detail_layout.setContentsMargins(0, 0, 4, 0)
+        self._detail_layout.setSpacing(8)
+
+        detail_head = QHBoxLayout()
+        detail_head.setSpacing(16)
+        self._image = QLabel("暂无图片")
+        self._image.setObjectName("atlasImage")
+        self._image.setFixedSize(184, 184)
+        self._image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._image.setWordWrap(True)
+        detail_head.addWidget(self._image, 0, Qt.AlignmentFlag.AlignTop)
+
+        info = QVBoxLayout()
+        info.setSpacing(5)
+        self._detail_title = QLabel("请选择条目")
+        self._detail_title.setObjectName("atlasTitle")
+        self._detail_title.setWordWrap(True)
+        self._detail_subtitle = QLabel("")
+        self._detail_subtitle.setObjectName("muted")
+        self._detail_subtitle.setWordWrap(True)
+        self._detail_tags = QLabel("")
+        self._detail_tags.setObjectName("atlasTags")
+        self._detail_tags.setWordWrap(True)
+        info.addWidget(self._detail_title)
+        info.addWidget(self._detail_subtitle)
+        info.addWidget(self._detail_tags)
+        info.addStretch(1)
+        detail_head.addLayout(info, 1)
+        self._detail_layout.addLayout(detail_head)
+
+        self._detail_desc = QLabel("")
+        self._detail_desc.setObjectName("atlasDesc")
+        self._detail_desc.setWordWrap(True)
+        self._detail_desc.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._detail_desc.hide()
+        self._detail_layout.addWidget(self._detail_desc)
+
+        self._field_grid = QGridLayout()
+        self._field_grid.setHorizontalSpacing(16)
+        self._field_grid.setVerticalSpacing(6)
+        self._field_grid.setColumnStretch(1, 1)
+        self._detail_layout.addLayout(self._field_grid)
+        self._detail_layout.addStretch(1)
+
+        self._detail_scroll.setWidget(self._detail_body)
+        right_layout.addWidget(self._detail_scroll, 1)
+        split.addWidget(right)
+        split.setStretchFactor(0, 0)
+        split.setStretchFactor(1, 1)
+        split.setSizes([390, 620])
+        outer.addWidget(split, 1)
+
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(120)
+        self._search_timer.timeout.connect(self._apply_filters)
+
+    # ---- 数据 ----
+
+    def ensure_loaded(self) -> None:
+        if self._atlas is not None:
+            return
+        self._meta.setText("加载图鉴…")
+        atlas = load_atlas()
+        if atlas is None:
+            self._meta.setText("未找到图鉴索引")
+            self._detail_title.setText("未找到图鉴数据")
+            self._detail_subtitle.setText("请运行 tools/build_atlas.py 生成 data/index/atlas_index.json")
+            self._list.addItem("未找到图鉴数据")
+            return
+        self.set_atlas(atlas)
+
+    def reload(self) -> None:
+        """热更安装完成后重读图鉴索引。"""
+        self._atlas = None
+        self._current = None
+        self._list.clear()
+        self._show_detail(None)
+        self.ensure_loaded()
+
+    def set_atlas(self, atlas: Any) -> None:
+        self._atlas = atlas
+        counts = atlas.counts() if hasattr(atlas, "counts") else {}
+        meta = getattr(atlas, "meta", {}) or {}
+        version = str(meta.get("data_version") or "未知版本")
+        self._meta.setText(f"chaldea {version} · {len(atlas)} 条")
+        for index, kind in enumerate(ATLAS_KINDS):
+            self._tabs.setTabText(index, f"{ATLAS_KIND_LABELS[kind]} {counts.get(kind, 0)}")
+        if self._tabs.currentIndex() != 0:
+            self._tabs.setCurrentIndex(0)
+        else:
+            self._on_tab_changed(0)
+
+    def entries_for_current(self) -> list[AtlasEntry]:
+        if self._atlas is None:
+            return []
+        facet = self._facet.currentData()
+        rarity = self._rarity.currentData()
+        return self._atlas.filter(
+            self._kind,
+            self._search.text(),
+            str(facet or ""),
+            int(rarity or 0),
+        )
+
+    # ---- 交互 ----
+
+    def _on_tab_changed(self, index: int) -> None:
+        if index < 0 or index >= len(ATLAS_KINDS) or self._atlas is None:
+            return
+        self._kind = ATLAS_KINDS[index]
+        self._search.blockSignals(True)
+        self._search.clear()
+        self._search.blockSignals(False)
+        self._populate_filters()
+        self._apply_filters()
+
+    def _populate_filters(self) -> None:
+        if self._atlas is None:
+            return
+        self._facet.blockSignals(True)
+        self._rarity.blockSignals(True)
+        self._facet.clear()
+        first = "全部职阶" if self._kind == "servant" else "全部分类"
+        self._facet.addItem(first, "")
+        for value in self._atlas.facets(self._kind):
+            self._facet.addItem(value, value)
+        self._rarity.clear()
+        self._rarity.addItem("全部星级", "")
+        rarities = self._atlas.rarities(self._kind)
+        for rarity in rarities:
+            self._rarity.addItem(f"★{rarity}", rarity)
+        self._rarity.setVisible(bool(rarities))
+        self._facet.blockSignals(False)
+        self._rarity.blockSignals(False)
+
+    def _on_search_changed(self, _text: str) -> None:
+        self._search_timer.start()
+
+    def _apply_filters(self) -> None:
+        if self._atlas is None:
+            return
+        entries = self.entries_for_current()
+        total = self._atlas.counts().get(self._kind, 0)
+        self._list.blockSignals(True)
+        self._list.clear()
+        for entry in entries:
+            item = QListWidgetItem(f"{entry.display_name}\n{entry.subtitle}")
+            item.setData(Qt.ItemDataRole.UserRole, entry.entry_id)
+            item.setToolTip(f"{entry.name}\n{entry.subtitle}")
+            item.setSizeHint(QSize(0, 56))
+            self._list.addItem(item)
+        self._list.blockSignals(False)
+        self._count.setText(f"{len(entries)} / {total} 条")
+        self._list_hint.setText(f"{total} 条")
+        if entries:
+            self._list.setCurrentRow(0)
+        else:
+            self._show_detail(None)
+
+    def _on_current_item_changed(self, current: QListWidgetItem | None, _previous: QListWidgetItem | None) -> None:
+        if self._atlas is None or current is None:
+            self._show_detail(None)
+            return
+        entry_id = current.data(Qt.ItemDataRole.UserRole)
+        if entry_id is None:
+            self._show_detail(None)
+            return
+        self._show_detail(self._atlas.get(self._kind, int(entry_id)))
+
+    # ---- 详情 ----
+
+    def _clear_fields(self) -> None:
+        while self._field_grid.count():
+            item = self._field_grid.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+    def _show_detail(self, entry: AtlasEntry | None) -> None:
+        self._current = entry
+        self._clear_fields()
+        if entry is None:
+            self._detail_title.setText("请选择条目")
+            self._detail_subtitle.setText("左侧列表会随搜索和筛选更新。")
+            self._detail_tags.setText("")
+            self._detail_desc.setText("")
+            self._detail_desc.hide()
+            self._image.setPixmap(QPixmap())
+            self._image.setText("暂无图片")
+            return
+
+        title = entry.display_name
+        self._detail_title.setText(title)
+        self._detail_subtitle.setText(entry.subtitle)
+        self._detail_tags.setText("  ·  ".join(entry.tags))
+        if entry.description:
+            self._detail_desc.setText(entry.description)
+            self._detail_desc.show()
+        else:
+            self._detail_desc.setText("")
+            self._detail_desc.hide()
+
+        for row, (label, value) in enumerate(entry.fields):
+            name = QLabel(label)
+            name.setObjectName("muted")
+            name.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+            text = QLabel(value)
+            text.setWordWrap(True)
+            text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self._field_grid.addWidget(name, row, 0)
+            self._field_grid.addWidget(text, row, 1)
+
+        self._image.setPixmap(QPixmap())
+        if self._image_loader is not None and entry.image:
+            self._image.setText("加载图片…")
+            self._image_loader.load(entry.image)
+        elif entry.image:
+            self._image.setText("图片加载未启用")
+        else:
+            self._image.setText("暂无图片")
+
+    def _on_image_ready(self, url: str, pixmap: Any) -> None:
+        if self._current is None or self._current.image != url:
+            return
+        if pixmap is None or pixmap.isNull():
+            self._image.setText("图片加载失败")
+            return
+        self._image.setPixmap(
+            pixmap.scaled(
+                self._image.size() - QSize(12, 12),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+
+    def _on_image_failed(self, url: str) -> None:
+        if self._current is not None and self._current.image == url:
+            self._image.setText("图片加载失败")
+
+
+# ---------------------------------------------------------------------------
 # 运行页
 # ---------------------------------------------------------------------------
 
@@ -1139,6 +1544,7 @@ class RunPage(QWidget):
 class SettingsPage(QWidget):
     preview_interval_changed = Signal(int)
     region_changed = Signal(str)
+    data_updated = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1312,6 +1718,7 @@ class SettingsPage(QWidget):
             f"资源版本 {result.resource_version}。新建任务队列后生效。"
         )
         self._support_page.reload_index()
+        self.data_updated.emit()
         try:
             from agent.custom.context import reload_after_update  # noqa: PLC0415
 
@@ -1751,6 +2158,7 @@ class MainWindow(QMainWindow):
         self._connection_page.connect_requested.connect(self._connect_device)
         self._connection_page.disconnect_requested.connect(self._disconnect_device)
         self._settings_page.preview_interval_changed.connect(self._set_preview_interval)
+        self._settings_page.data_updated.connect(self._atlas_page.reload)
 
         self._load_tasks()
         QTimer.singleShot(300, self._connection_page.refresh)
@@ -1804,7 +2212,7 @@ class MainWindow(QMainWindow):
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
         self._nav_buttons: list[QPushButton] = []
-        for index, text in enumerate(("连接设备", "任务", "运行", "设置")):
+        for index, text in enumerate(("连接设备", "任务", "运行", "数据资源图鉴", "设置")):
             btn = QPushButton(text)
             btn.setObjectName("nav")
             btn.setCheckable(True)
@@ -1828,8 +2236,15 @@ class MainWindow(QMainWindow):
         self._connection_page = ConnectionPage()
         self._task_page = TaskPage()
         self._run_page = RunPage()
+        self._atlas_page = AtlasPage()
         self._settings_page = SettingsPage()
-        for page in (self._connection_page, self._task_page, self._run_page, self._settings_page):
+        for page in (
+            self._connection_page,
+            self._task_page,
+            self._run_page,
+            self._atlas_page,
+            self._settings_page,
+        ):
             self._stack.addWidget(page)
         self._connection_page.bind(self._session)
         return self._stack
@@ -1838,6 +2253,8 @@ class MainWindow(QMainWindow):
         self._stack.setCurrentIndex(index)
         if 0 <= index < len(self._nav_buttons):
             self._nav_buttons[index].setChecked(True)
+        if index == 3:
+            self._atlas_page.ensure_loaded()
         self._apply_preview_interval()
 
     def _load_tasks(self) -> None:
@@ -2065,6 +2482,10 @@ QListWidget#taskList::item { background: #131a21; border: 1px solid #222d38;
                              border-radius: 9px; padding: 10px 12px; color: #c6d2de; }
 QListWidget#taskList::item:hover { background: #1a232c; border-color: #2e4050; }
 QListWidget#taskList::item:selected { background: #17293b; border-color: #2f6da8; color: #ffffff; }
+QListWidget#atlasList::item { background: #131a21; border: 1px solid #222d38;
+                              border-radius: 8px; padding: 8px 10px; color: #c6d2de; margin: 2px 0; }
+QListWidget#atlasList::item:hover { background: #1a232c; border-color: #2e4050; }
+QListWidget#atlasList::item:selected { background: #17293b; border-color: #2f6da8; color: #ffffff; }
 QListWidget::item { padding: 6px 8px; border-radius: 6px; }
 QListWidget::item:selected { background: #1c2a38; color: #ffffff; }
 QComboBox { background: #131a21; border: 1px solid #2a3642; border-radius: 7px; padding: 6px 10px; }
@@ -2078,6 +2499,15 @@ QPlainTextEdit { background: #0c1116; border: 1px solid #222d38; border-radius: 
 QPlainTextEdit#log { font-family: "Cascadia Mono", "Consolas", monospace; font-size: 12px; }
 QPlainTextEdit#recent { font-size: 12px; }
 #preview { background: #080b0e; border: 1px solid #222d38; border-radius: 8px; color: #5f6b78; }
+#atlasImage { background: #0c1116; border: 1px solid #26313c; border-radius: 10px; color: #5f6b78; }
+#atlasTitle { font-size: 22px; font-weight: 700; color: #ffffff; }
+#atlasTags { color: #7cc4ff; font-size: 12px; }
+#atlasDesc { color: #b9c7d4; background: #11171d; border: 1px solid #222d38;
+             border-radius: 8px; padding: 10px; }
+QTabBar { background: transparent; }
+QTabBar::tab { background: transparent; color: #8b98a5; padding: 8px 14px; }
+QTabBar::tab:selected { color: #ffffff; border-bottom: 2px solid #1f6feb; }
+QTabBar::tab:hover { color: #dbe6f0; }
 #nodeName { font-size: 17px; font-weight: 600; color: #7cc4ff; }
 QSplitter::handle { background: #0f1419; width: 8px; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }

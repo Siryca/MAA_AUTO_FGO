@@ -1,6 +1,7 @@
 # 运行与构建产物
 .probe/
 dist/
+dist_*/
 build/
 __pycache__/
 *.py[cod]

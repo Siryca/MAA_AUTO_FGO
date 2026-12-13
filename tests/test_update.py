@@ -180,6 +180,33 @@ class TestApply(unittest.TestCase):
         state = json.loads(state_path.read_text(encoding="utf-8"))
         self.assertEqual(state["resource_version"], 3)
 
+    def test_atlas_index_installed_to_hot_data(self) -> None:
+        atlas = b'{"schema_version": 1, "entries": {}}\n'
+        _write(self.root / "data" / "index" / "atlas_index.json", atlas)
+        data = {
+            "schema_version": 1,
+            "resource_version": 4,
+            "min_app_version": "0.6.0",
+            "files": {
+                "data/index/atlas_index.json": {
+                    "sha256": _sha(atlas),
+                    "size": len(atlas),
+                }
+            },
+        }
+        manifest = parse_manifest(
+            data,
+            source_url=self.manifest_path.as_uri(),
+            app_version="0.6.0",
+        )
+        updater = self._updater()
+        result = updater.apply(updater.check(manifest))
+        self.assertEqual(result.updated_files, 1)
+        self.assertEqual(
+            (self.root / "hot_data" / "index" / "atlas_index.json").read_bytes(),
+            atlas,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

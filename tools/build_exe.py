@@ -118,14 +118,18 @@ def _check_infra_purity() -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global DIST
     parser = argparse.ArgumentParser()
     parser.add_argument("--skip-smoke", action="store_true")
     parser.add_argument("--clean", action="store_true", help="先删除 build 与 dist")
+    parser.add_argument("--dist", help="产物目录（默认 dist/MAA_AUTO_FGO；可指向备用目录避免覆盖运行中的 exe）")
     parser.add_argument("--with-device", action="store_true",
                         help="冒烟时连接模拟器（验证冻结态的 dll/adb 链路）")
     parser.add_argument("--trim-servant-art", action="store_true",
                         help="裁掉从者卡面/立绘（省约 156 MB，但会失去编队身份识别）")
     args = parser.parse_args(argv)
+    if args.dist:
+        DIST = Path(args.dist).resolve()
 
     if args.clean and BUILD.is_dir():
         # 只清构建缓存。dist 不动：删除上万个文件会触发环境的批量删除保护，
@@ -153,7 +157,15 @@ def main(argv: list[str] | None = None) -> int:
     print("== PyInstaller 构建 ==")
     start = time.perf_counter()
     result = subprocess.run(
-        [sys.executable, "-m", "PyInstaller", "--noconfirm", str(ROOT / "MAA_AUTO_FGO.spec")],
+        [
+            sys.executable,
+            "-m",
+            "PyInstaller",
+            "--noconfirm",
+            "--distpath",
+            str(DIST.parent),
+            str(ROOT / "MAA_AUTO_FGO.spec"),
+        ],
         cwd=str(ROOT),
     )
     if result.returncode != 0:
@@ -208,13 +220,14 @@ def main(argv: list[str] | None = None) -> int:
         shutil.copy2(interface, DIST / "interface.json")
         print("  interface.json -> dist 根目录")
 
-    # 数据索引随包发布，保证首次运行/断网也能打开助战选择页。
-    data_index = ROOT / "data" / "index" / "servant_index.json"
-    if data_index.is_file():
-        target = DIST / "data" / "index" / "servant_index.json"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(data_index, target)
-        print("  data/index/servant_index.json -> dist/data/index")
+    # 数据索引随包发布，保证首次运行/断网也能打开助战选择页与图鉴。
+    data_index_dir = ROOT / "data" / "index"
+    if data_index_dir.is_dir():
+        target_dir = DIST / "data" / "index"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for source in sorted(data_index_dir.glob("*_index.json")):
+            shutil.copy2(source, target_dir / source.name)
+            print(f"  data/index/{source.name} -> dist/data/index")
 
     # 离线热更基线：没有网络时“检查更新”至少能识别本地包，不会报无清单。
     update_dir = ROOT / "update"

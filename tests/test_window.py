@@ -274,3 +274,73 @@ class TestSupportConfigPage(unittest.TestCase):
             self.assertEqual(cfg.servant, "阿尔托莉雅·卡斯特")
             self.assertEqual(cfg.servant_ids, ("504500",))
             self.assertEqual(cfg.class_name, "Caster")
+
+
+@needs_pyside
+class TestAtlasPage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _atlas(self):
+        from agent.data.atlas_index import AtlasEntry, AtlasIndex
+
+        return AtlasIndex(
+            {
+                "servant": [
+                    AtlasEntry(
+                        kind="servant",
+                        entry_id=100100,
+                        no=2,
+                        name="アルトリア",
+                        name_cn="阿尔托莉雅",
+                        subtitle="Saber · ★5",
+                        rarity=5,
+                        tags=("Saber", "★5"),
+                        fields=(("职阶", "Saber"), ("ATK", "11,221")),
+                    )
+                ],
+                "craft_essence": [
+                    AtlasEntry(
+                        kind="craft_essence",
+                        entry_id=9400010,
+                        no=1,
+                        name="頑強",
+                        name_cn="顽强",
+                        subtitle="概念礼装 · ★5",
+                        rarity=5,
+                        tags=("★5",),
+                    )
+                ],
+            }
+        )
+
+    def test_set_atlas_and_search(self):
+        from app.window import AtlasPage
+
+        page = AtlasPage(image_enabled=False)
+        page.set_atlas(self._atlas())
+        self.assertEqual(page._tabs.count(), 6)
+        self.assertEqual(page._list.count(), 1)
+        self.assertEqual(page._detail_title.text(), "阿尔托莉雅")
+        self.assertIn("Saber", page._detail_tags.text())
+
+        page._search.setText("顽强")
+        page._apply_filters()
+        self.assertEqual(page._list.count(), 0)
+        page._tabs.setCurrentIndex(1)
+        self.assertEqual(page._list.count(), 1)
+        self.assertEqual(page._detail_title.text(), "顽强")
+        self.assertIn("1 / 1", page._count.text())
+
+    def test_facet_filter(self):
+        from app.window import AtlasPage
+
+        page = AtlasPage(image_enabled=False)
+        page.set_atlas(self._atlas())
+        self.assertEqual(page._facet.count(), 2)
+        page._facet.setCurrentIndex(1)
+        self.assertEqual(page._facet.currentData(), "Saber")
+        self.assertEqual(page._list.count(), 1)

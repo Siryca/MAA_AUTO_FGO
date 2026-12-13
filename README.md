@@ -1,8 +1,8 @@
 # MAA_AUTO_FGO
 
-基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 的 FGO 自动助手（实验性）。当前已打通一条完整闭环：主界面 → 迦勒底之门 → 每日任务 → **OCR 读行动力并按 AP 选可打难度**（不足时可用黄金果实补一次）→ **可指定助战从者** → 编队识别 → 3T 战斗 → 结算 → 回主界面。桌面客户端（PySide6）已可用；**资源/数据热更**与**职阶+从者名下拉选择**已落地，主线章节推进尚未完成。
+基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 的 FGO 自动助手（实验性）。当前已打通一条完整闭环：主界面 → 迦勒底之门 → 每日任务 → **OCR 读行动力并按 AP 选可打难度**（不足时可用黄金果实补一次）→ **可指定助战从者** → 编队识别 → 3T 战斗 → 结算 → 回主界面。桌面客户端（PySide6）已可用；**资源/数据热更**、**职阶+从者名下拉选择**与**基于 chaldea 的数据资源图鉴**已落地，主线章节推进尚未完成。
 
-> 当前状态：**M2 战斗闭环 + 桌面客户端（实验性）**，3T 实测 3 回合通关；M2 验收语料仍未达标（verified 11/40、battle 5/25）。任务入口为「回主界面」「刷每日任务（自动选可打难度）」「体力合成」；任务页支持多选、拖动排序和顺序队列执行。2026-12-12 实机已从主界面完整跑通「每日任务 → 选关 → 助战 → 编队 → 战斗 → 好友申请/结算 → 回主界面」，退出码 0。设置页新增「战后好友申请：自动拒绝/自动申请（默认拒绝）」和「助战选择：职阶筛选 + 可搜索从者下拉 / 好友名 / 职阶兜底 / 来源」。体力合成已实机跑通完整成功链路：AP 169 时一次兑换 4 个（最大），AP 9 收尾。战败画面在模板标定前先用 OCR 读中央「战斗不能」标题，命中即按 `lose` 结束，不再空等到卡死超时。
+> 当前状态：**M2 战斗闭环 + 桌面客户端（实验性）**，3T 实测 3 回合通关；M2 验收语料仍未达标（verified 11/40、battle 5/25）。任务入口为「回主界面」「刷每日任务（自动选可打难度）」「体力合成」；任务页支持多选、拖动排序和顺序队列执行。2026-12-12 实机已从主界面完整跑通「每日任务 → 选关 → 助战 → 编队 → 战斗 → 好友申请/结算 → 回主界面」，退出码 0。设置页新增「战后好友申请：自动拒绝/自动申请（默认拒绝）」和「助战选择：职阶筛选 + 可搜索从者下拉 / 好友名 / 职阶兜底 / 来源」。体力合成已实机跑通完整成功链路：AP 169 时一次兑换 4 个（最大），AP 9 收尾。战败画面在模板标定前先用 OCR 读中央「战斗不能」标题，命中即按 `lose` 结束，不再空等到卡死超时。左侧栏新增「数据资源图鉴」，可直接浏览 chaldea 导出的从者、概念礼装、指令纹章、道具、魔术礼装与关卡。
 
 ---
 
@@ -13,9 +13,9 @@
 | M0 连通骨架 | ✅ | 探测/连接/截图/打包链路验证；`dist` 已于 2026-12-12 重打并通过冻结态自检 |
 | M1 登录与日常 | 🟡 | 冷启动归位可用；日常三个子任务导航未标定，暂不挂任务入口 |
 | M2 战斗引擎 | 🟡 | 实机 3T 通关（3 回合 / 战斗 136s）；语料验收 1/3；战败 OCR 早停已加（模板待标定），敌方感知、换人未完成 |
-| M2.5 资源热更 | 🟡 | 客户端 + 本地/远端 manifest 已实现（sha256、staging、回滚、多源）；GitHub Actions 发布与灰度待接 |
+| M2.5 资源热更 | 🟡 | 客户端 + 本地/远端 manifest 已实现（sha256、staging、回滚、多源）；图鉴索引已进入热更包；GitHub Actions 发布与灰度待接 |
 | M3 主线推进 | 🔴 | 当前只有「每日任务」刷本链路，没有章节 NEXT / 剧情 / 关卡计数 / 灵脉石 |
-| M4 数据管线 | 🟡 | chaldea → 版本化 `servant_index.json`（475 名 / 15 职阶 / 474 中文名），`--check` 可看增删改；quest/items 切片未做 |
+| M4 数据管线 | 🟡 | chaldea → `servant_index.json`（475 名 / 15 职阶 / 474 中文名）+ `atlas_index.json`（5823 条，6 类图鉴），`--check` 可看增删改；自动化发布未接 |
 | M5 GUI 与发布 | ✅ | 桌面客户端已完成：连接设备 / 选择任务 / 运行 / 停止 / 实时画面 / 节点日志 / 战斗配置；PySide6 窗口化 exe 已打包并通过冻结态自检与实机启动验证 |
 | M6 稳定性与多服 | ⬜ | 未开始 |
 
@@ -30,9 +30,18 @@ M0 历史验收明细（2026-11-08）：
 | M0-6 设备连接 | ✅ | MuMu 12 实例 2，127.0.0.1:16448（客户端会枚举所有实例并默认选中 ADB 就绪的那个；实例号随启动顺序变化） |
 | M0-7 实时画面 | ✅ | 1280×720 横屏 16:9，**单帧 10 ms**（EmulatorExtras 已启用） |
 | M0-9 headless 无 Qt | ✅ | 源码态 `sys.modules` 无 PySide6；冻结态 GUI 构建由 PyInstaller 的 PySide6 runtime hook 预加载 Qt，自检按“冻结态 GUI 构建”放行 |
-| M0-10 infra 零框架 | ✅ | 全量 unittest 462 条通过（0 跳过） |
+| M0-10 infra 零框架 | ✅ | 全量 unittest 468 条通过（0 跳过） |
 | M0-8 回主界面 | ✅ | 真机往返验证：主界面 → 迦勒底之门 → 每日任务 → 主界面，4 步全 PASS；已在主界面时 0 点击；2026-12-12 补章节地图「管理室」与终章地球地图「管理室」两个变体 |
-| M0-1 打包产物 | ✅ | PyInstaller 6.22.3 onedir；2026-12-12 0.5.0 重打，`console=False`、584.7 MB，冻结态 `--headless --selftest` 6 项 OK、退出码 0 |
+| M0-1 打包产物 | ✅ | PyInstaller 6.22.3 onedir；2026-12-13 0.6.0 重打，`console=False`、595.8 MB，冻结态 `--headless --selftest` 6 项 OK、退出码 0 |
+
+### 2026-12-13 数据资源图鉴（0.6.0）
+
+- **chaldea 全量图鉴索引**：新增 `tools/build_atlas.py` 与 `agent/data/atlas_index.py`，把从者、概念礼装、指令纹章、道具、魔术礼装、关卡整理成统一的 `data/index/atlas_index.json`（schema 1，5823 条、约 5.8 MB）。从者/礼装/纹章/道具/魔术礼装/关卡分别读取 `servants.*`、`craftEssences.*`、`commandCodes`、`items`、`mysticCodes`、`questPhases.*`，中文名仍从 `mappingData` / `mappingPatch` 取，缺中文时回退日文原名。
+- **图鉴页**：左侧栏新增「数据资源图鉴」。页内按分类切换，支持中文名/日文名/ID/字段搜索、职阶/分类筛选、星级筛选；左侧列表选中后右侧显示详情、图标/立绘与字段。图片先读本地缓存，未命中时按需下载到 `%LOCALAPPDATA%\MAA_AUTO_FGO\cache\atlas`，不阻塞列表。
+- **数据更新**：`python tools/build_atlas.py --check` 只比对；正常构建写 `atlas_index.json` 和精简的 `atlas_report.json`，`--strict` 在分类数量异常或相对上一版有移除时退出码 1。`build_update_manifest.py` 默认把 `data/index/atlas_index.json` 一并打进热更包；热更安装完成后图鉴页自动重读索引。
+- **测试**：新增 `tests/test_atlas.py` 3 条与图鉴页离屏 2 条；全量 **468 条通过（0 跳过）**，`validate_pipeline.py --strict` 0 error / 0 warning。版本升至 0.6.0。
+- **当前数据版本**：chaldea `2026-11-22T15:06:54`；从者 475（中文名 474）、概念礼装 2747、指令纹章 236、道具 1994、魔术礼装 28、关卡 343。
+- **打包**：0.6.0 产物 595.8 MB，冻结态 `--headless --selftest` 6 项 OK、退出码 0。若构建时旧客户端仍占用 `dist/MAA_AUTO_FGO`，用 `python tools/build_exe.py --dist dist_060/MAA_AUTO_FGO` 输出到备用目录，关闭旧客户端后再替换 `dist`。
 
 ### 2026-12-12 资源热更与数据管线（0.5.0）
 
@@ -118,7 +127,7 @@ M0 历史验收明细（2026-11-08）：
 - **好友申请「自动申请」分支未实机验证**：默认「自动拒绝」已实机走过；`apply` 分支只做了离线模板/坐标测试，未真的向好友发申请。
 - **黄金果实补 AP 未真正消耗**：只实机验证了打开确认框→取消；补 AP→选关→战斗的完整闭环尚未在 AP 不足时跑过，黄金果实仍约 869。
 - **助战指定从者只验证了默认职阶兜底**：`config/support.json` 的指定从者链路已用单测覆盖，但实机仍用默认 Caster；用户填具体从者后需再回归一次。
-- **热更发布仍是手动**：`tools/build_update_manifest.py` 能生成 manifest，但还没有 GitHub Actions 定时构建 / CDN 上传 / stable-beta 灰度；默认包只收 JSON 与从者索引，新增模板图片要用 `--include-all`。
+- **热更发布仍是手动**：`tools/build_update_manifest.py` 能生成 manifest，但还没有 GitHub Actions 定时构建 / CDN 上传 / stable-beta 灰度；默认包只收 JSON、从者索引与图鉴索引，新增模板图片要用 `--include-all`。
 - **热更不会替换运行中的 Tasker**：安装完成后必须新建任务队列（或重启客户端）才会加载新 Resource；这是 MaaFW 的资源生命周期限制，不是文件没写进去。
 - **M2 语料验收门 1/3**：verified 11/40、battle 5/25。`captures` 仍有约 38 张 battle/skill/card 图可复核，但总数不足以凑到 25 个 battle 帧，且未被 git 跟踪。
 - **战败模板未标定**：战败 OCR 只读标题关键词，命中后不点撤退/复活、不自动收尾。
@@ -131,7 +140,7 @@ python tools/build_exe.py --with-device    # 额外验证设备与截图
 python tools/build_exe.py --trim-servant-art  # 裁掉从者素材（失去编队身份识别）
 ```
 
-产物在 `dist/MAA_AUTO_FGO/`，约 584.7 MB（含从者卡面/立绘 156 MB，编队身份识别必需；PySide6 6.12.1 运行时另占约 100 MB）。默认构建 `console=False` 的窗口化 exe，GUI 与 `--headless` 子命令共用同一入口。
+产物在 `dist/MAA_AUTO_FGO/`，0.6.0 约 595.8 MB（含从者卡面/立绘 156 MB，编队身份识别必需；PySide6 6.12.1 运行时另占约 100 MB）。默认构建 `console=False` 的窗口化 exe，GUI 与 `--headless` 子命令共用同一入口。旧客户端占用 `dist` 时，`--dist` 可先输出到备用目录。
 
 三个只在打包产物上才会暴露的坑，已修在构建脚本里：
 
@@ -183,7 +192,11 @@ python run.py
 python tools/build_index.py --check
 python tools/build_index.py --strict
 
-# 生成资源/数据热更包（默认 JSON + 从者索引，约 0.5 MB）
+# 构建数据资源图鉴（从者/礼装/纹章/道具/魔术礼装/关卡）
+python tools/build_atlas.py --check
+python tools/build_atlas.py --strict
+
+# 生成资源/数据热更包（默认 JSON + 从者/图鉴索引，约 6 MB）
 python tools/build_update_manifest.py
 python tools/build_update_manifest.py --include-all  # 连图片/模型一起收
 
@@ -257,7 +270,7 @@ python -m unittest discover -s tests -t .
 | 清日常 | 🔴 只有骨架 | 登录/归位可用；每日一抽、友情十连、种树、礼物盒的导航尚未标定，暂不挂任务入口 |
 | 战斗自动化 | 🟡 启发式可用 | 优先执行方案（Chaldea / 本地编辑器），无方案时走启发式；战败 OCR 早停已加（模板待标定），换人、御主技能尚未完成 |
 | 模拟器直连 | ✅ 可用 | MuMu 12 已验证；雷电 / 夜神 / 真机尚未实测 |
-| 单 exe 分发 | ✅ 可用 | PyInstaller 6.22.3 onedir，2026-12-12 23:47 重打 584.7 MB（0.5.0），冻结态自检通过 |
+| 单 exe 分发 | ✅ 可用 | PyInstaller 6.22.3 onedir，2026-12-13 08:21 重打 595.8 MB（0.6.0），冻结态自检通过 |
 | 资源热更 | 🟡 客户端可用 | 设置页「检查并安装更新」；manifest 多源、sha256、staging、回滚已实现；CI/CDN/灰度待接 |
 
 ---
@@ -268,7 +281,7 @@ python -m unittest discover -s tests -t .
 
 2. **编排分两套引擎。** 页面级跳转用 Pipeline JSON（可视化、可热更、可单步调试），战斗内连续决策用 Python（需要循环与状态）。两者只通过 Custom Action / Custom Recognition 交界。
 
-3. **数据外置。** 识别用模板图（resource pack）与游戏知识（data pack）分离，都能脱离 exe 更新。识别本身不依赖知识库 —— 知识库只服务助战筛选、编队还原、关卡下拉框。
+3. **数据外置。** 识别用模板图（resource pack）与游戏知识（data pack）分离，都能脱离 exe 更新。识别本身不依赖知识库 —— 知识库服务助战筛选、编队还原、关卡下拉框与数据资源图鉴。
 
 ---
 
@@ -280,7 +293,7 @@ MAA_AUTO_FGO/
 ├── app/                L5 Shell：PySide6 桌面客户端（client.py + window.py）
 ├── agent/              L2 业务：Custom Action、战斗引擎、数据访问、资源热更
 ├── assets/             L3/L4：pipeline、任务、选项、模板图
-├── data/index/         版本化从者索引与 chaldea 变更报告
+├── data/index/         版本化从者索引、数据资源图鉴与 chaldea 变更报告
 ├── update/             可直接发布的热更清单与文件副本（默认 JSON + 索引）
 ├── config/             用户配置
 ├── deps/               MaaFramework 运行时 dll
