@@ -36,7 +36,7 @@ M0 历史验收明细（2026-11-08）：
 
 ### 2026-12-13 热更自动发布与数据管线自动化（0.6.4）
 
-- **自动发布**：新增 `.github/workflows/publish-update.yml`，每天 04:17 UTC（北京时间 12:17）从 `chaldea-center/chaldea-data` 拉取最新 `dist`，重建从者索引、图鉴索引和礼装卡面索引，生成 `stable` / `canary` 两份 manifest，推到 `update` 分支；客户端从 `raw.githubusercontent.com/Siryca/MAA_AUTO_FGO/update/...` 和 jsDelivr 读取。`workflow_dispatch` 可手动指定 stable 灰度比例与发布说明。
+- **自动发布**：新增 `.github/workflows/publish-update.yml`，每天 04:17 UTC（北京时间 12:17）从 `chaldea-center/chaldea-data` 拉取最新 `dist`，重建从者索引、图鉴索引和礼装卡面索引，生成 `stable` / `canary` 两份 manifest，推到 `update` 分支；客户端从 `raw.githubusercontent.com/Siryca/MAA_AUTO_FGO/update/...` 和 jsDelivr 读取。`workflow_dispatch` 可手动指定 stable 灰度比例与发布说明。仓库必须保持公开，raw/jsDelivr 才能被客户端匿名拉取；当前仓库已设为 public。
 - **灰度通道**：manifest 新增 `rollout` / `rollout_salt`。`canary` 固定 100%，供主动尝鲜；`stable` 默认 20%（可调 0~100）。客户端用本机 `hot/install_id` 的 SHA256 做稳定分桶，同一台机器始终落在同一桶，不会因版本号变化反复抽签。
 - **客户端通道选择**：设置 → 常规新增「更新通道：稳定版 / 灰度版」。稳定版未命中灰度时明确提示「资源版本 X 正在灰度放量（N%），本机桶 M% 暂未覆盖」，不会下载一半或误报已是最新。
 - **修复检查更新失效**：`manifest_sources()` 改为远端优先、本地清单兜底。旧实现把安装目录里的 `update/manifest.json` 排在远端前面，打包后永远只读到与安装包同版本的本地清单。
