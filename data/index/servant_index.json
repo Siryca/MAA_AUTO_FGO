@@ -3,17 +3,17 @@
   "meta": {
     "schema_version": 2,
     "game": {
-      "timestamp": 1795360014,
-      "utc": "2026-11-22T15:06:54",
+      "timestamp": 1797134788,
+      "utc": "2026-12-13T04:06:28",
       "minimal_app": "2.5.22"
     },
     "source": "chaldea",
     "source_files": {
-      "servants.1.json": "f0f06ad58e996b3d79c6fae4c439cba3",
-      "servants.2.json": "e449103f3641b44a3a0b333a4e584fa7",
-      "servants.3.json": "d6a0b186f89453dd7083df1331773b92",
-      "servants.4.json": "23357af885c5680bdd5c969996dddcb9",
-      "servants.5.json": "cedb75b77a587edf28657185b33c687f"
+      "servants.1.json": "d1611d622a204cf5f33dd808b355e622",
+      "servants.2.json": "4f739bd4912898ea2ea002a8d9ba66da",
+      "servants.3.json": "8afad29daf2d1de52fd16bae4f3729f4",
+      "servants.4.json": "41cb66e6ec7892d9650afbcb891d8ed7",
+      "servants.5.json": "3f646f60c93d61d258fde3d8b99af53e"
     },
     "cn_name_count": 474,
     "servant_count": 475,
@@ -34,9 +34,9 @@
       "Pretender": 14,
       "Beast": 3
     },
-    "built_at": "2026-12-12T15:40:34+00:00",
-    "data_version": "2026-11-22T15:06:54",
-    "checksum": "ae1c2cddf73df8a1609c6d03627d5fcb14c8122892f70deea26c5a7f9bf0ac6a"
+    "built_at": "2026-12-13T09:44:51+00:00",
+    "data_version": "2026-12-13T04:06:28",
+    "checksum": "b2394ebcb7f957bdaedc602c3d400f374d3a8e57d9599804218bc25958d6a2ff"
   },
   "servants": [
     {
@@ -8272,10 +8272,9 @@
       "id": 2801000,
       "no": 437,
       "name": "ダンテ・アリギエーリ",
-      "name_cn": "但丁·阿利吉耶里",
+      "name_cn": "但丁．阿利吉耶里",
       "aliases": [
-        "但丁·阿利吉耶里",
-        "阿利吉耶里"
+        "但丁．阿利吉耶里"
       ],
       "class": "Pretender",
       "rarity": 5,
