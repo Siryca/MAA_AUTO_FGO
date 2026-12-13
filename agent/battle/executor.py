@@ -35,6 +35,23 @@ CARD_SETTLE_S = 0.35
 # 从者技能发动动画。实测：9 个技能一口气连点，只有第 1 个生效，
 # 下一次识别仍报「8 个可用」——和连点卡是同一类问题，必须逐个等动画。
 SKILL_SETTLE_S = 0.55
+# 换人服 3 号技能点下去→换人界面完全出现。界面切换比技能面板慢，
+# 参考 MaaFgo 的 1.0s 打开超时，这里留到 1.2s。
+ORDER_CHANGE_OPEN_S = 1.2
+# 换人界面点「首发成员」「候补成员」后的高亮/切换动画。
+ORDER_CHANGE_STEP_S = 0.45
+# 点「决定」→ 换人完成、界面退回战斗主界面。
+ORDER_CHANGE_CONFIRM_S = 0.8
+
+
+def _validate_order_change(from_slot: int, to_slot: int) -> None:
+    """校验换人槽位：必须「首发 1~3」换「候补 4~6」，且不能自己换自己。"""
+    if from_slot not in (1, 2, 3):
+        raise ValueError(f"换人 from 必须是首发位 1~3，得到 {from_slot}")
+    if to_slot not in (4, 5, 6):
+        raise ValueError(f"换人 to 必须是候补位 4~6，得到 {to_slot}")
+    if from_slot == to_slot:
+        raise ValueError("换人 from 与 to 不能相同")
 
 
 class Executor:
@@ -126,6 +143,43 @@ class Executor:
         # 需要指定对象的御主技能会立刻弹「请选择对象」，给弹层留出可点时间。
         self._pause(TARGET_SETTLE_S)
         return ok
+
+    # ---- 换人（Order Change）----
+
+    def begin_order_change(self) -> bool:
+        """展开御主技能面板并点换人服 3 号技能，进入换人界面。
+
+        ⚠ 换人动作自带「开面板」这一步，方案里**不要再单独写**
+        `master_skill index=3`：那会把换人界面开两次，第二次点击落在
+        换人界面的从者格上，等于乱选人。
+        """
+        self._tap(coords.MASTER_SKILL_MENU_BTN)
+        self._pause(MENU_SETTLE_S)
+        ok = self._tap(coords.MASTER_SKILL_CLICK[coords.ORDER_CHANGE_SKILL_INDEX])
+        self._pause(ORDER_CHANGE_OPEN_S)
+        return ok
+
+    def confirm_order_change(self, from_slot: int, to_slot: int) -> bool:
+        """换人界面里点「首发成员」→「候补成员」→「决定」。
+
+        from_slot 是下场的首发位（1~3），to_slot 是上场的候补位（4~6）。
+        顺序不能反：先点候补再点首发，游戏会把第一次点击当成取消选择。
+        """
+        _validate_order_change(from_slot, to_slot)
+        self._tap(coords.ORDER_CHANGE_MEMBER[from_slot])
+        self._pause(ORDER_CHANGE_STEP_S)
+        self._tap(coords.ORDER_CHANGE_MEMBER[to_slot])
+        self._pause(ORDER_CHANGE_STEP_S)
+        ok = self._tap(coords.ORDER_CHANGE_CONFIRM_BTN)
+        self._pause(ORDER_CHANGE_CONFIRM_S)
+        return ok
+
+    def order_change(self, from_slot: int, to_slot: int) -> bool:
+        """完整换人：开换人界面 → 选首发/候补 → 决定。"""
+        _validate_order_change(from_slot, to_slot)
+        opened = self.begin_order_change()
+        confirmed = self.confirm_order_change(from_slot, to_slot)
+        return bool(opened and confirmed)
 
     # ---- 目标选择 ----
 
@@ -228,7 +282,10 @@ def execute(executor: Executor, plan: object) -> list[str]:
             executor.cast_master_skill(action.index)
             executed.append(f"master_skill#{action.index}")
         elif kind == "order_change":
-            raise NotImplementedError("换人（order_change）待 coords 标定")
+            if action.from_ is None or action.to_ is None:
+                raise ValueError("换人动作缺少 from/to")
+            executor.order_change(action.from_, action.to_)
+            executed.append(f"order_change@{action.from_}->{action.to_}")
         else:
             executed.append(f"skip:{kind}")
     return executed

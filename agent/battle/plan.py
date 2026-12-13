@@ -27,6 +27,19 @@ _PLAN_TO_DECIDER_COLOR = {"busters": "buster", "arts": "arts", "quick": "quick"}
 
 SCHEMA_VERSION = 1
 
+#: 带「换人」技能的魔术礼装。换人固定是御主技能 3 号位，但只有这些礼装
+#: 的第 3 技能才是换人；其它礼装点 3 号位会放出一个完全不同的技能，
+#: 随后再点换人界面的坐标就全落在战斗画面上——必须在加载方案时就拒绝。
+ORDER_CHANGE_MYSTIC_CODES = frozenset({
+    "battle_suit",  # 迦勒底战斗服（chaldea 数据里的常用写法）
+    "20",           # 迦勒底战斗服（game 数据 mysticCodeId）
+    "210",          # 换人服变体（MaaFgo ORDER_CHANGE_MYSTIC_CODE_IDS）
+    "440",          # 换人服变体（MaaFgo ORDER_CHANGE_MYSTIC_CODE_IDS）
+    "迦勒底战斗服",
+    "换人服",
+    "換人服",
+})
+
 
 @dataclass(frozen=True)
 class TurnAction:
@@ -226,6 +239,14 @@ def load(data: dict[str, Any]) -> BattlePlan:
     waves = _load_waves(data.get("waves", []))
     if turns and waves:
         raise ValueError("turns 与 waves 不能同时定义（二选一，见 ADR-005）")
+    has_order_change = any(
+        a.type == "order_change" for t in turns for a in t.actions
+    ) or any(a.type == "order_change" for w in waves for a in w.actions)
+    if has_order_change and formation.mystic_code not in ORDER_CHANGE_MYSTIC_CODES:
+        raise ValueError(
+            "方案含 order_change，但 formation.mystic_code="
+            f"{formation.mystic_code!r} 不是换人服；已拒绝，避免把换人点击落到战斗画面上"
+        )
     policy = _load_policy(data.get("policy", {}))
     return BattlePlan(
         name=name, formation=formation, turns=turns, waves=waves, policy=policy
@@ -270,6 +291,13 @@ def _load_waves(raw: list[dict[str, Any]]) -> list[WavePlan]:
 def _load_action(raw: dict[str, Any]) -> TurnAction:
     typ = raw["type"]
     cards = tuple(raw["cards"]) if raw.get("cards") else None
+    from_slot = raw.get("from")
+    to_slot = raw.get("to")
+    if typ == "order_change":
+        if from_slot not in (1, 2, 3):
+            raise ValueError(f"order_change.from 必须是首发位 1~3，得到 {from_slot!r}")
+        if to_slot not in (4, 5, 6):
+            raise ValueError(f"order_change.to 必须是候补位 4~6，得到 {to_slot!r}")
     return TurnAction(
         type=typ,
         slot=raw.get("slot"),
@@ -278,8 +306,8 @@ def _load_action(raw: dict[str, Any]) -> TurnAction:
         cards=cards,
         np_charged=raw.get("np_charged"),
         np_index=raw.get("np_index"),
-        from_=raw.get("from"),
-        to_=raw.get("to"),
+        from_=from_slot,
+        to_=to_slot,
     )
 
 

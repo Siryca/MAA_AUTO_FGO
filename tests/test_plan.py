@@ -85,6 +85,39 @@ class TestPlanLoad(unittest.TestCase):
         with self.assertRaises(ValueError):
             load(bad)
 
+    def test_reject_invalid_order_change_slots(self):
+        """换人只允许首发 1~3 ↔ 候补 4~6，非法方案在加载期就报错。"""
+        from agent.battle.plan import load
+
+        for from_slot, to_slot in ((0, 5), (4, 5), (2, 2), (2, 7), (None, 5), (2, None)):
+            bad = _sample()
+            bad["formation"]["mystic_code"] = "battle_suit"
+            bad["turns"][1]["actions"] = [
+                {"type": "order_change", "from": from_slot, "to": to_slot}
+            ]
+            with self.assertRaises(ValueError, msg=f"{from_slot}->{to_slot} 应被拒绝"):
+                load(bad)
+
+    def test_accept_order_change(self):
+        from agent.battle.plan import load
+
+        data = _sample()
+        data["formation"]["mystic_code"] = "battle_suit"
+        data["turns"][1]["actions"] = [{"type": "order_change", "from": 2, "to": 5}]
+        plan = load(data)
+        action = plan.turns[1].actions[0]
+        self.assertEqual((action.from_, action.to_), (2, 5))
+
+    def test_reject_order_change_without_battle_suit(self):
+        """非换人服不能含换人动作：否则 3 号技能是别的效果，后续点击会落空。"""
+        from agent.battle.plan import load
+
+        data = _sample()
+        data["formation"]["mystic_code"] = "200"
+        data["turns"][1]["actions"] = [{"type": "order_change", "from": 2, "to": 5}]
+        with self.assertRaises(ValueError):
+            load(data)
+
 
 class TestPlanQuery(unittest.TestCase):
     def test_action_for_turn(self):

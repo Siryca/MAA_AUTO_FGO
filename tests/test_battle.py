@@ -368,6 +368,44 @@ class TestExecutor(unittest.TestCase):
         for forbidden in ("use_command_seal", "revive", "summon", "refill_ap"):
             self.assertFalse(hasattr(ex, forbidden), f"executor 不应暴露 {forbidden}")
 
+    def test_order_change_clicks_full_sequence(self):
+        """换人：开面板 → 换人服 3 号技能 → 首发 → 候补 → 决定。"""
+        from agent.battle import coords
+        from agent.battle.executor import Executor
+
+        clicks: list[tuple[int, int]] = []
+        ex = Executor(lambda x, y: clicks.append((x, y)) or True)
+        ex.order_change(2, 5)
+        self.assertEqual(
+            clicks,
+            [
+                coords.MASTER_SKILL_MENU_BTN,
+                coords.MASTER_SKILL_CLICK[coords.ORDER_CHANGE_SKILL_INDEX],
+                coords.ORDER_CHANGE_MEMBER[2],
+                coords.ORDER_CHANGE_MEMBER[5],
+                coords.ORDER_CHANGE_CONFIRM_BTN,
+            ],
+        )
+
+    def test_order_change_rejects_invalid_slots(self):
+        """只允许首发 1~3 换候补 4~6；越界或同位必须在点击前报错。"""
+        from agent.battle.executor import Executor
+
+        ex = Executor(lambda x, y: True)
+        for from_slot, to_slot in ((0, 5), (4, 5), (2, 2), (2, 3), (2, 7)):
+            with self.assertRaises(ValueError):
+                ex.order_change(from_slot, to_slot)
+
+    def test_execute_order_change_records_action(self):
+        from agent.battle.decider import Action, ActionPlan
+        from agent.battle.executor import Executor, execute
+
+        clicks: list[tuple[int, int]] = []
+        plan = ActionPlan(actions=(Action(kind="order_change", from_=1, to_=6),))
+        executed = execute(Executor(lambda x, y: clicks.append((x, y)) or True), plan)
+        self.assertEqual(executed, ["order_change@1->6"])
+        self.assertEqual(len(clicks), 5)
+
 
 class TestBattleRuntime(unittest.TestCase):
     """回合循环：停止 / 超时 / 出卡驱动（mock 截图 + 点击）。"""
