@@ -369,7 +369,7 @@ class PreviewView(QLabel):
         super().__init__(parent)
         self.setObjectName("preview")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setMinimumSize(480, 270)
+        self.setMinimumSize(320, 180)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setText("连接设备后显示实时画面")
         self._pixmap: QPixmap | None = None
@@ -981,6 +981,7 @@ class AtlasPage(QWidget):
         self._kind = "servant"
         self._current: AtlasEntry | None = None
         self._image_enabled = image_enabled
+        self._split: QSplitter | None = None
         self._image_loader = (
             AtlasImageLoader(get_paths().userdata / "cache" / "atlas", self) if image_enabled else None
         )
@@ -1012,23 +1013,23 @@ class AtlasPage(QWidget):
         self._search = QLineEdit()
         self._search.setPlaceholderText("搜索从者名 / 礼装名 / 道具 / 关卡 / ID…")
         self._search.setClearButtonEnabled(True)
-        self._search.setMinimumWidth(300)
+        self._search.setMinimumWidth(180)
         self._search.textChanged.connect(self._on_search_changed)
         toolbar.addWidget(self._search, 1)
 
         self._facet = QComboBox()
-        self._facet.setMinimumWidth(128)
+        self._facet.setMinimumWidth(104)
         self._facet.currentIndexChanged.connect(self._apply_filters)
         toolbar.addWidget(self._facet)
 
         self._rarity = QComboBox()
-        self._rarity.setMinimumWidth(104)
+        self._rarity.setMinimumWidth(88)
         self._rarity.currentIndexChanged.connect(self._apply_filters)
         toolbar.addWidget(self._rarity)
 
         self._count = QLabel("—")
         self._count.setObjectName("muted")
-        self._count.setMinimumWidth(100)
+        self._count.setMinimumWidth(84)
         toolbar.addWidget(self._count)
         outer.addLayout(toolbar)
 
@@ -1042,9 +1043,10 @@ class AtlasPage(QWidget):
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
+        self._split = split
 
         left = Card()
-        left.setMinimumWidth(330)
+        left.setMinimumWidth(270)
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(14, 14, 14, 14)
         left_layout.setSpacing(8)
@@ -1315,6 +1317,30 @@ class AtlasPage(QWidget):
         if self._current is not None and self._current.image == url:
             self._image.setText("图片加载失败")
 
+    # ---- 自适应 ----
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._apply_responsive_layout()
+
+    def _apply_responsive_layout(self) -> None:
+        """窄窗口把列表/详情改为上下排列，避免右侧详情被挤到边框外。"""
+        split = self._split
+        if split is None or not hasattr(self, "_image"):
+            return
+        vertical = self.width() < 900
+        wanted = Qt.Orientation.Vertical if vertical else Qt.Orientation.Horizontal
+        if split.orientation() != wanted:
+            split.setOrientation(wanted)
+            if vertical:
+                split.setSizes([max(220, self.height() * 2 // 5), max(240, self.height() * 3 // 5)])
+            else:
+                split.setSizes([390, 620])
+        image_side = 184 if self.width() >= 900 else 160 if self.width() >= 620 else 128
+        if self._image.width() != image_side:
+            self._image.setFixedSize(image_side, image_side)
+        if hasattr(self, "_tabs"):
+            self._tabs.setStyleSheet("QTabBar::tab { padding: 8px 8px; }" if vertical else "")
+
 
 # ---------------------------------------------------------------------------
 # 运行页
@@ -1560,11 +1586,22 @@ class SettingsPage(QWidget):
 
         tabs = QTabWidget()
         tabs.setObjectName("settingsTabs")
-        tabs.addTab(self._general_tab(), "常规")
+        tabs.addTab(self._scroll_tab(self._general_tab()), "常规")
         self._support_page = SupportConfigPage(self)
-        tabs.addTab(self._support_page, "助战选择")
-        tabs.addTab(SkillConfigPage(self), "战斗配置")
+        tabs.addTab(self._scroll_tab(self._support_page), "助战选择")
+        tabs.addTab(self._scroll_tab(SkillConfigPage(self)), "战斗配置")
         outer.addWidget(tabs, 1)
+
+    @staticmethod
+    def _scroll_tab(page: QWidget) -> QScrollArea:
+        area = QScrollArea()
+        area.setObjectName("tabScroll")
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        area.setWidget(page)
+        return area
 
     def _general_tab(self) -> QWidget:
         page = QWidget()
@@ -2129,10 +2166,24 @@ class SkillConfigPage(QWidget):
 # ---------------------------------------------------------------------------
 
 
+def _scroll_page(page: QWidget) -> QScrollArea:
+    """给页面加滚动兜底：窄窗口/低分辨率下不裁掉控件。"""
+    area = QScrollArea()
+    area.setObjectName("pageScroll")
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    area.setWidget(page)
+    return area
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("MAA_AUTO_FGO · FGO 自动化控制台")
+        self._sidebar: QWidget | None = None
+        self._brand: QLabel | None = None
         self._fit_to_screen()
 
         self._session = DeviceSession()
@@ -2150,9 +2201,11 @@ class MainWindow(QMainWindow):
         root = QHBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-        root.addWidget(self._build_sidebar())
+        self._sidebar = self._build_sidebar()
+        root.addWidget(self._sidebar)
         root.addWidget(self._build_content(), 1)
         self.setCentralWidget(central)
+        self._update_sidebar_width()
 
         self._log_bridge.message.connect(self._run_page.append_log)
         self._run_page.stop_requested.connect(self._stop_task)
@@ -2175,17 +2228,39 @@ class MainWindow(QMainWindow):
         screen = QApplication.primaryScreen()
         if screen is None:
             self.resize(1180, 760)
-            self.setMinimumSize(980, 640)
+            self.setMinimumSize(820, 560)
             return
         avail = screen.availableGeometry()
         width = min(1180, max(760, avail.width() - 80))
         height = min(760, max(520, avail.height() - 80))
-        self.setMinimumSize(min(980, width), min(640, height))
+        self.setMinimumSize(min(820, width), min(560, height))
         self.resize(width, height)
         self.move(
             avail.x() + max(0, (avail.width() - width) // 2),
             avail.y() + max(0, (avail.height() - height) // 2),
         )
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._update_sidebar_width()
+
+    def _update_sidebar_width(self) -> None:
+        if self._sidebar is None:
+            return
+        width = self.width()
+        if width >= 1100:
+            target = 208
+        elif width >= 960:
+            target = 190
+        elif width >= 840:
+            target = 174
+        else:
+            target = 156
+        if self._sidebar.width() != target:
+            self._sidebar.setFixedWidth(target)
+        if self._brand is not None:
+            size = 24 if target >= 208 else 22 if target >= 190 else 20 if target >= 174 else 18
+            self._brand.setStyleSheet(f"font-size:{size}px; letter-spacing:{1 if size >= 22 else 0}px;")
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802
         super().changeEvent(event)
@@ -2197,6 +2272,8 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self) -> QWidget:
         bar = QWidget()
         bar.setObjectName("sidebar")
+        bar.setMinimumWidth(156)
+        bar.setMaximumWidth(208)
         bar.setFixedWidth(208)
         layout = QVBoxLayout(bar)
         layout.setContentsMargins(16, 22, 16, 18)
@@ -2205,6 +2282,8 @@ class MainWindow(QMainWindow):
         brand = QLabel("FGO  <span style='color:#4da3ff'>AUTO</span>")
         brand.setObjectName("brand")
         brand.setTextFormat(Qt.TextFormat.RichText)
+        brand.setMinimumWidth(0)
+        self._brand = brand
         layout.addWidget(brand)
         sub = QLabel("MAA 自动化控制台")
         sub.setObjectName("brandSub")
@@ -2247,7 +2326,8 @@ class MainWindow(QMainWindow):
             self._atlas_page,
             self._settings_page,
         ):
-            self._stack.addWidget(page)
+            # 每页独立滚动：窗口变窄/变矮时显示滚动条，而不是把控件裁到边框外。
+            self._stack.addWidget(_scroll_page(page))
         self._connection_page.bind(self._session)
         return self._stack
 
@@ -2516,6 +2596,14 @@ QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar::handle:vertical { background: #2b3742; border-radius: 5px; min-height: 24px; }
 QScrollBar::handle:vertical:hover { background: #3d5060; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QScrollBar::handle:horizontal { background: #2b3742; border-radius: 5px; min-width: 24px; }
+QScrollBar::handle:horizontal:hover { background: #3d5060; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+QScrollArea#pageScroll, QScrollArea#tabScroll { background: transparent; border: none; }
+QScrollArea#pageScroll > QWidget > QWidget, QScrollArea#tabScroll > QWidget > QWidget {
+    background: transparent;
+}
 QTabWidget::pane { border: 1px solid #26313c; border-radius: 10px; background: #171d24; }
 QTabBar::tab { background: transparent; color: #8b98a5; padding: 8px 18px; }
 QTabBar::tab:selected { color: #ffffff; border-bottom: 2px solid #1f6feb; }

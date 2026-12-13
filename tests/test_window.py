@@ -355,3 +355,42 @@ class TestAtlasPage(unittest.TestCase):
         page._facet.setCurrentIndex(1)
         self.assertEqual(page._facet.currentData(), "Saber")
         self.assertEqual(page._list.count(), 1)
+
+
+@needs_pyside
+class TestResponsiveLayout(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_main_window_pages_use_scroll_fallback(self):
+        from PySide6.QtWidgets import QScrollArea
+
+        from app.window import MainWindow
+
+        window = MainWindow()
+        window.resize(820, 560)
+        self.app.processEvents()
+        self.assertLessEqual(window.minimumWidth(), 820)
+        self.assertEqual(window._sidebar.width(), 156)
+        for index in range(window._stack.count()):
+            area = window._stack.widget(index)
+            self.assertIsInstance(area, QScrollArea)
+            self.assertTrue(area.widgetResizable())
+        window.close()
+        window.deleteLater()
+
+    def test_atlas_splitter_switches_orientation(self):
+        from PySide6.QtCore import Qt
+
+        from app.window import AtlasPage
+
+        page = AtlasPage(image_enabled=False)
+        page.resize(700, 600)
+        page._apply_responsive_layout()
+        self.assertEqual(page._split.orientation(), Qt.Orientation.Vertical)
+        page.resize(1100, 600)
+        page._apply_responsive_layout()
+        self.assertEqual(page._split.orientation(), Qt.Orientation.Horizontal)
