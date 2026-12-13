@@ -7,6 +7,8 @@ import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,6 +84,40 @@ class TestParseManifest(unittest.TestCase):
                     "files": {"data/index/x.json": {"sha256": "abc", "size": 1}},
                 }
             )
+
+    def test_parse_rollout(self) -> None:
+        manifest = parse_manifest(
+            {
+                "schema_version": 1,
+                "channel": "stable",
+                "rollout": 20,
+                "rollout_salt": "cohort-a",
+                "files": {"data/index/x.json": {"sha256": "a" * 64, "size": 1}},
+            }
+        )
+        self.assertEqual(manifest.channel, "stable")
+        self.assertEqual(manifest.rollout, 20)
+        self.assertEqual(manifest.rollout_salt, "cohort-a")
+
+    def test_rejects_bad_rollout(self) -> None:
+        with self.assertRaises(ManifestError):
+            parse_manifest(
+                {
+                    "schema_version": 1,
+                    "rollout": 101,
+                    "files": {"data/index/x.json": {"sha256": "a" * 64, "size": 1}},
+                }
+            )
+
+    def test_channel_manifest_urls(self) -> None:
+        from agent.update import channel_manifest_urls, manifest_sources
+
+        stable = channel_manifest_urls("stable")
+        canary = channel_manifest_urls("canary")
+        self.assertTrue(stable[0].endswith("/update/stable/manifest.json"))
+        self.assertTrue(canary[0].endswith("/update/canary/manifest.json"))
+        self.assertIn("jsdelivr", stable[1])
+        self.assertEqual(manifest_sources("canary")[:2], list(canary))
 
 
 class TestApply(unittest.TestCase):
@@ -180,6 +216,34 @@ class TestApply(unittest.TestCase):
         state = json.loads(state_path.read_text(encoding="utf-8"))
         self.assertEqual(state["resource_version"], 3)
 
+    def test_rollout_zero_keeps_old_version(self) -> None:
+        data = dict(self.manifest_data)
+        data["rollout"] = 0
+        manifest = parse_manifest(data, source_url=self.manifest_path.as_uri())
+        updater = self._updater()
+        plan = updater.check(manifest)
+        self.assertFalse(plan.eligible)
+        self.assertFalse(plan.has_update)
+        self.assertEqual(plan.changed, [])
+        self.assertEqual(plan.rollout_bucket is not None, True)
+
+    def test_rollout_full_is_eligible(self) -> None:
+        data = dict(self.manifest_data)
+        data["rollout"] = 100
+        manifest = parse_manifest(data, source_url=self.manifest_path.as_uri())
+        plan = self._updater().check(manifest)
+        self.assertTrue(plan.eligible)
+        self.assertTrue(plan.has_update)
+
+    def test_same_device_same_bucket(self) -> None:
+        data = dict(self.manifest_data)
+        data["rollout"] = 50
+        data["rollout_salt"] = "cohort"
+        manifest = parse_manifest(data, source_url=self.manifest_path.as_uri())
+        first = self._updater().check(manifest).rollout_bucket
+        second = self._updater().check(manifest).rollout_bucket
+        self.assertEqual(first, second)
+
     def test_atlas_index_installed_to_hot_data(self) -> None:
         atlas = b'{"schema_version": 1, "entries": {}}\n'
         _write(self.root / "data" / "index" / "atlas_index.json", atlas)
@@ -206,6 +270,60 @@ class TestApply(unittest.TestCase):
             (self.root / "hot_data" / "index" / "atlas_index.json").read_bytes(),
             atlas,
         )
+
+
+class TestBuildManifest(unittest.TestCase):
+    def test_channel_and_rollout_written(self) -> None:
+        from tools.build_update_manifest import main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assets = root / "assets" / "resource"
+            data = root / "data"
+            _write(assets / "base" / "templates.json", b"{}\n")
+            _write(data / "index" / "servant_index.json", b'{"servants": []}\n')
+            out = root / "publish" / "stable"
+            with redirect_stdout(StringIO()):
+                code = main(
+                    [
+                        "--assets",
+                        str(assets),
+                        "--data",
+                        str(data),
+                        "--out",
+                        str(out),
+                        "--channel",
+                        "stable",
+                        "--rollout",
+                        "20",
+                        "--version",
+                        "2026121399",
+                    ]
+                )
+            self.assertEqual(code, 0)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["channel"], "stable")
+            self.assertEqual(manifest["rollout"], 20)
+            self.assertIn("resource/base/templates.json", manifest["files"])
+            self.assertIn("data/index/servant_index.json", manifest["files"])
+
+    def test_invalid_rollout_rejected(self) -> None:
+        from tools.build_update_manifest import main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            code = main(
+                [
+                    "--assets",
+                    str(Path(tmp) / "assets"),
+                    "--data",
+                    str(Path(tmp) / "data"),
+                    "--out",
+                    str(Path(tmp) / "out"),
+                    "--rollout",
+                    "101",
+                ]
+            )
+            self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":

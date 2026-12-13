@@ -8,10 +8,13 @@ from pathlib import Path
 
 from agent.infra.runtime_settings import (
     DEFAULT_FRIEND_REQUEST,
+    DEFAULT_UPDATE_CHANNEL,
     FRIEND_REQUEST_APPLY,
     FRIEND_REQUEST_REJECT,
     RuntimeSettings,
     RuntimeSettingsStore,
+    UPDATE_CHANNEL_CANARY,
+    UPDATE_CHANNEL_STABLE,
 )
 
 
@@ -37,6 +40,21 @@ class TestRuntimeSettingsStore(unittest.TestCase):
     def test_invalid_value_falls_back_to_reject(self):
         self.store.save(RuntimeSettings(friend_request="whatever"))
         self.assertEqual(self.store.load().friend_request, FRIEND_REQUEST_REJECT)
+
+    def test_update_channel_defaults_stable(self):
+        self.assertEqual(self.store.load().update_channel, UPDATE_CHANNEL_STABLE)
+        self.assertEqual(DEFAULT_UPDATE_CHANNEL, UPDATE_CHANNEL_STABLE)
+
+    def test_update_channel_persists(self):
+        self.store.set_friend_request(FRIEND_REQUEST_APPLY)
+        self.store.set_update_channel(UPDATE_CHANNEL_CANARY)
+        settings = self.store.load()
+        self.assertEqual(settings.update_channel, UPDATE_CHANNEL_CANARY)
+        self.assertEqual(settings.friend_request, FRIEND_REQUEST_APPLY)
+
+    def test_invalid_update_channel_falls_back(self):
+        self.store.save(RuntimeSettings(update_channel="nightly"))
+        self.assertEqual(self.store.load().update_channel, UPDATE_CHANNEL_STABLE)
 
     def test_corrupt_file_falls_back_to_default(self):
         self.path.write_text("{not json", encoding="utf-8")

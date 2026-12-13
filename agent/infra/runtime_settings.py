@@ -1,10 +1,13 @@
 """运行期用户设置（跨任务复用，GUI 可改）。
 
-目前只有一项：
+目前包含：
 
 - ``friend_request``：战斗结束后的好友申请怎么处理。
   - ``reject``（默认）：点「结束」，不发申请；
   - ``apply``：点「申请好友」。
+- ``update_channel``：资源热更通道。
+  - ``stable``（默认）：稳定版，服务端按 rollout 比例灰度；
+  - ``canary``：灰度版，优先接收新数据。
 
 为什么单独存 JSON 而不是塞进 ``servant_skills.json``：
 前者是「界面行为」，后者是「战斗配置」，生命周期和 GUI 位置都不同。
@@ -25,6 +28,15 @@ FRIEND_REQUEST_LABELS = {
     FRIEND_REQUEST_APPLY: "自动申请（点「申请好友」）",
 }
 DEFAULT_FRIEND_REQUEST = FRIEND_REQUEST_REJECT
+
+UPDATE_CHANNEL_STABLE = "stable"
+UPDATE_CHANNEL_CANARY = "canary"
+UPDATE_CHANNEL_CHOICES: tuple[str, ...] = (UPDATE_CHANNEL_STABLE, UPDATE_CHANNEL_CANARY)
+UPDATE_CHANNEL_LABELS = {
+    UPDATE_CHANNEL_STABLE: "稳定版（按灰度比例接收）",
+    UPDATE_CHANNEL_CANARY: "灰度版（优先接收新数据）",
+}
+DEFAULT_UPDATE_CHANNEL = UPDATE_CHANNEL_STABLE
 SCHEMA_VERSION = 1
 
 
@@ -39,14 +51,22 @@ class RuntimeSettings:
     """可持久化的运行期设置。"""
 
     friend_request: str = DEFAULT_FRIEND_REQUEST
+    update_channel: str = DEFAULT_UPDATE_CHANNEL
     schema_version: int = SCHEMA_VERSION
 
     def normalized(self) -> "RuntimeSettings":
-        """非法值回落到默认（拒绝），保证收尾永远不会因为配置写坏而乱点。"""
-        value = self.friend_request
-        if value not in FRIEND_REQUEST_CHOICES:
-            value = DEFAULT_FRIEND_REQUEST
-        return RuntimeSettings(friend_request=value, schema_version=SCHEMA_VERSION)
+        """非法值回落到默认，保证收尾/更新不会因为配置写坏而乱点。"""
+        friend = self.friend_request
+        if friend not in FRIEND_REQUEST_CHOICES:
+            friend = DEFAULT_FRIEND_REQUEST
+        channel = self.update_channel
+        if channel not in UPDATE_CHANNEL_CHOICES:
+            channel = DEFAULT_UPDATE_CHANNEL
+        return RuntimeSettings(
+            friend_request=friend,
+            update_channel=channel,
+            schema_version=SCHEMA_VERSION,
+        )
 
 
 class RuntimeSettingsStore:
@@ -70,6 +90,7 @@ class RuntimeSettingsStore:
             return RuntimeSettings()
         return RuntimeSettings(
             friend_request=str(raw.get("friend_request", DEFAULT_FRIEND_REQUEST)),
+            update_channel=str(raw.get("update_channel", DEFAULT_UPDATE_CHANNEL)),
         ).normalized()
 
     def save(self, settings: RuntimeSettings) -> None:
@@ -81,17 +102,35 @@ class RuntimeSettingsStore:
         )
 
     def set_friend_request(self, value: str) -> RuntimeSettings:
-        settings = RuntimeSettings(friend_request=value).normalized()
+        current = self.load()
+        settings = RuntimeSettings(
+            friend_request=value,
+            update_channel=current.update_channel,
+        ).normalized()
+        self.save(settings)
+        return settings
+
+    def set_update_channel(self, value: str) -> RuntimeSettings:
+        current = self.load()
+        settings = RuntimeSettings(
+            friend_request=current.friend_request,
+            update_channel=value,
+        ).normalized()
         self.save(settings)
         return settings
 
 
 __all__ = [
     "DEFAULT_FRIEND_REQUEST",
+    "DEFAULT_UPDATE_CHANNEL",
     "FRIEND_REQUEST_APPLY",
     "FRIEND_REQUEST_CHOICES",
     "FRIEND_REQUEST_LABELS",
     "FRIEND_REQUEST_REJECT",
     "RuntimeSettings",
     "RuntimeSettingsStore",
+    "UPDATE_CHANNEL_CANARY",
+    "UPDATE_CHANNEL_CHOICES",
+    "UPDATE_CHANNEL_LABELS",
+    "UPDATE_CHANNEL_STABLE",
 ]

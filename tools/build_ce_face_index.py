@@ -62,6 +62,28 @@ def _fetch(url: str, timeout: float = 20.0, retries: int = 3) -> bytes | None:
     return None
 
 
+def _atlas_items(atlas_path: Path) -> list[tuple[int, str]]:
+    payload = json.loads(atlas_path.read_text(encoding="utf-8"))
+    entries = payload["entries"]["craft_essence"]
+    return [
+        (int(entry["id"]), str(entry["image"]))
+        for entry in entries
+        if entry.get("id") and entry.get("image")
+    ]
+
+
+def _unchanged(atlas_path: Path, output: Path) -> bool:
+    """礼装 id 集合没变时跳过 2700+ 张图下载，自动管线每天可跑。"""
+    if not output.is_file():
+        return False
+    try:
+        with np.load(output) as payload:
+            existing = {int(value) for value in payload["ids"]}
+    except Exception:  # noqa: BLE001 - 索引损坏则重建
+        return False
+    return existing == {item[0] for item in _atlas_items(atlas_path)}
+
+
 def build(
     atlas_path: Path,
     output: Path,
@@ -69,13 +91,7 @@ def build(
     workers: int = 16,
     limit: int = 0,
 ) -> dict[str, Any]:
-    payload = json.loads(atlas_path.read_text(encoding="utf-8"))
-    entries = payload["entries"]["craft_essence"]
-    items = [
-        (int(entry["id"]), str(entry["image"]))
-        for entry in entries
-        if entry.get("id") and entry.get("image")
-    ]
+    items = _atlas_items(atlas_path)
     if limit:
         items = items[:limit]
 
@@ -147,7 +163,15 @@ def main(argv: list[str] | None = None) -> int:
         default=0,
         help="仅构建前 N 条，用于调试；0=全部",
     )
+    parser.add_argument(
+        "--skip-if-unchanged",
+        action="store_true",
+        help="礼装 id 集合与现有 npz 相同则跳过下载",
+    )
     args = parser.parse_args(argv)
+    if args.skip_if_unchanged and _unchanged(args.atlas, args.output):
+        print(f"礼装卡面未变化，跳过：{args.output}")
+        return 0
     report = build(
         args.atlas,
         args.output,

@@ -6,6 +6,7 @@
     python tools/build_index.py --chaldea G:/FGO_Auto/chaldea/userdata/game
     python tools/build_index.py --check          # 只比对，不写文件
     python tools/build_index.py --strict         # 有移除/数量异常时退出码 1
+    python tools/build_index.py --strict --allow-field-changes  # 自动发布：允许字段变化
 
 产物：
 
@@ -117,6 +118,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--names-out", default=str(DEFAULT_NAMES), help="OCR 词表输出")
     parser.add_argument("--no-names", action="store_true", help="不写 OCR 词表")
     parser.add_argument("--check", action="store_true", help="只比对，不写任何文件")
+    parser.add_argument(
+        "--allow-field-changes",
+        action="store_true",
+        help="字段变化只提示，不算 --strict 失败；自动发布用",
+    )
     parser.add_argument("--strict", action="store_true", help="有移除/数量异常时退出码 1")
     args = parser.parse_args(argv)
 
@@ -196,8 +202,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"已写: {names_path}")
 
     if args.strict and (warnings or diff["removed"]):
-        print("--strict：存在警告/移除，退出码 1")
-        return 1
+        strict_warnings = warnings
+        if args.allow_field_changes:
+            changed_warning = (
+                f"{len(diff['changed'])} 名从者字段发生变化（名字/职阶/星级）"
+            )
+            strict_warnings = [w for w in warnings if w != changed_warning]
+        if strict_warnings or diff["removed"]:
+            print("--strict：存在警告/移除，退出码 1")
+            return 1
     return 0
 
 

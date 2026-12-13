@@ -3,6 +3,8 @@
 dist/
 dist_*/
 build/
+publish/
+.tmp_publish/
 __pycache__/
 *.py[cod]
 *.pyd

@@ -1,10 +1,12 @@
 {
   "schema_version": 1,
   "channel": "stable",
-  "resource_version": 2026121303,
-  "min_app_version": "0.6.3",
-  "released_at": "2026-12-13T05:23:50+00:00",
-  "notes": "编队 6 格头像匹配、礼装卡面索引与礼装技能效果",
+  "resource_version": 202612131700,
+  "min_app_version": "0.6.4",
+  "released_at": "2026-12-13T09:26:51+00:00",
+  "rollout": 100,
+  "rollout_salt": "maa-fgo",
+  "notes": "0.6.4 本地兜底",
   "files": {
     "resource/base/ce_names_cn.json": {
       "sha256": "43b8b28681527fd753345090c5e3631d827f8e0bc5382ba5da78bf2046d34cdb",

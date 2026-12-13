@@ -17,6 +17,8 @@
       "channel": "stable",
       "resource_version": 2026121301,
       "min_app_version": "0.5.0",
+      "rollout": 10,
+      "rollout_salt": "maa-fgo",
       "files": {
         "resource/base/templates.json": {"sha256": "…64位…", "size": 1234},
         "data/index/servant_index.json": {"sha256": "…64位…", "size": 4567}
@@ -24,6 +26,7 @@
     }
 
 文件 URL 默认与清单同目录、按 key 相对定位；也可以在条目里写 ``url``。
+``rollout < 100`` 时按 ``install_id`` 哈希分桶，未命中的客户端保持旧资源。
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ import os
 import shutil
 import tempfile
 import urllib.request
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -42,23 +46,52 @@ from urllib.parse import urljoin
 
 from agent.version import APP_VERSION, version_at_least
 
-#: 默认清单源。第一个是 GitHub raw，第二个是 jsDelivr 镜像。
-DEFAULT_MANIFEST_URLS: tuple[str, ...] = (
+#: 更新通道。灰度版优先拿新数据；稳定版由 manifest 的 rollout 比例控制。
+CHANNEL_STABLE = "stable"
+CHANNEL_CANARY = "canary"
+CHANNELS: tuple[str, ...] = (CHANNEL_STABLE, CHANNEL_CANARY)
+DEFAULT_CHANNEL = CHANNEL_STABLE
+
+_RAW_BASE = "https://raw.githubusercontent.com/Siryca/MAA_AUTO_FGO/update"
+_CDN_BASE = "https://cdn.jsdelivr.net/gh/Siryca/MAA_AUTO_FGO@update"
+#: 兼容旧版单通道路径；新发布使用 stable/、canary/ 子目录。
+_LEGACY_MANIFEST_URLS: tuple[str, ...] = (
     "https://raw.githubusercontent.com/Siryca/MAA_AUTO_FGO/main/update/manifest.json",
     "https://cdn.jsdelivr.net/gh/Siryca/MAA_AUTO_FGO@main/update/manifest.json",
 )
 
 
-def manifest_sources() -> list[str]:
-    """本地清单优先（开发/离线包），再走远端源。"""
-    from agent.infra.paths import paths as _get_paths  # noqa: PLC0415
+def channel_manifest_urls(channel: str = DEFAULT_CHANNEL) -> tuple[str, ...]:
+    """返回某个通道的清单源，raw 优先、jsDelivr 兜底。"""
+    channel = channel if channel in CHANNELS else DEFAULT_CHANNEL
+    return (
+        f"{_RAW_BASE}/{channel}/manifest.json",
+        f"{_CDN_BASE}/{channel}/manifest.json",
+    )
 
-    app = _get_paths()
-    sources: list[str] = []
-    for local in (app.hot / "manifest.json", app.root / "update" / "manifest.json"):
-        if local.is_file():
-            sources.append(local.as_uri())
-    sources.extend(DEFAULT_MANIFEST_URLS)
+
+#: 默认清单源（稳定通道）。
+DEFAULT_MANIFEST_URLS: tuple[str, ...] = channel_manifest_urls(CHANNEL_STABLE)
+CANARY_MANIFEST_URLS: tuple[str, ...] = channel_manifest_urls(CHANNEL_CANARY)
+
+
+def manifest_sources(channel: str = DEFAULT_CHANNEL) -> list[str]:
+    """远端优先，最后才用本地清单兜底。
+
+    旧实现把安装目录里的 ``update/manifest.json`` 排在远端前面，打包后永远
+    只看到与安装包同版本的本地清单，检查更新实际失效。现在远端失败时才回退
+    本地，既保证自动更新可用，也保留离线/开发态能力。
+    """
+    channel = channel if channel in CHANNELS else DEFAULT_CHANNEL
+    sources = list(channel_manifest_urls(channel))
+    if channel == CHANNEL_STABLE:
+        sources.extend(_LEGACY_MANIFEST_URLS)
+        from agent.infra.paths import paths as _get_paths  # noqa: PLC0415
+
+        app = _get_paths()
+        for local in (app.hot / "manifest.json", app.root / "update" / "manifest.json"):
+            if local.is_file():
+                sources.append(local.as_uri())
     return sources
 
 MANIFEST_SCHEMA_VERSION = 1
@@ -87,6 +120,8 @@ class UpdateManifest:
     released_at: str
     notes: str
     files: dict[str, RemoteFile]
+    rollout: int = 100
+    rollout_salt: str = "maa-fgo"
     source_url: str = ""
 
     @property
@@ -98,6 +133,8 @@ class UpdateManifest:
 class UpdatePlan:
     manifest: UpdateManifest
     changed: list[RemoteFile] = field(default_factory=list)
+    eligible: bool = True
+    rollout_bucket: int | None = None
 
     @property
     def total_bytes(self) -> int:
@@ -105,7 +142,7 @@ class UpdatePlan:
 
     @property
     def has_update(self) -> bool:
-        return bool(self.changed)
+        return self.eligible and bool(self.changed)
 
 
 @dataclass(frozen=True)
@@ -185,6 +222,13 @@ def parse_manifest(
     if not isinstance(raw_files, dict) or not raw_files:
         raise ManifestError("manifest.files 必须是非空对象")
 
+    try:
+        rollout = int(payload.get("rollout", 100))
+    except (TypeError, ValueError) as exc:
+        raise ManifestError("manifest.rollout 必须是 0~100 的整数") from exc
+    if not 0 <= rollout <= 100:
+        raise ManifestError(f"manifest.rollout 越界: {rollout}")
+
     files: dict[str, RemoteFile] = {}
     for raw_key, raw_meta in raw_files.items():
         if not isinstance(raw_meta, dict):
@@ -214,6 +258,8 @@ def parse_manifest(
         released_at=str(payload.get("released_at") or ""),
         notes=str(payload.get("notes") or ""),
         files=files,
+        rollout=rollout,
+        rollout_salt=str(payload.get("rollout_salt") or "maa-fgo"),
         source_url=source_url,
     )
 
@@ -228,6 +274,8 @@ class ResourceUpdater:
         *,
         state_path: Path | str | None = None,
         app_version: str = APP_VERSION,
+        channel: str = DEFAULT_CHANNEL,
+        device_id: str | None = None,
         opener: Callable[..., Any] | None = None,
         timeout: float = _HTTP_TIMEOUT,
     ) -> None:
@@ -242,8 +290,35 @@ class ResourceUpdater:
         self.resource_root = self.hot_root / "resource"
         self.state_path = Path(state_path) if state_path else self.hot_root / "update_state.json"
         self.app_version = app_version
+        self.channel = channel if channel in CHANNELS else DEFAULT_CHANNEL
+        self._device_id = device_id
         self._opener = opener
         self._timeout = timeout
+
+    # ---------------------------------------------------------------- 灰度
+    @property
+    def install_id(self) -> str:
+        """稳定的本机安装标识，用于计算灰度桶；不包含任何账号信息。"""
+        if self._device_id:
+            return self._device_id
+        path = self.hot_root / "install_id"
+        try:
+            value = path.read_text(encoding="utf-8").strip()
+            if value:
+                return value
+        except OSError:
+            pass
+        value = uuid.uuid4().hex
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(value + "\n", encoding="utf-8")
+        except OSError:
+            pass
+        return value
+
+    def rollout_bucket(self, salt: str) -> int:
+        raw = f"{salt}:{self.install_id}".encode()
+        return int(hashlib.sha256(raw).hexdigest()[:8], 16) % 100
 
     # ---------------------------------------------------------------- 路径
     def destination_for(self, key: str) -> Path:
@@ -275,10 +350,15 @@ class ResourceUpdater:
 
     def fetch_manifest(
         self,
-        urls: Iterable[str] | str = DEFAULT_MANIFEST_URLS,
+        urls: Iterable[str] | str | None = None,
     ) -> tuple[UpdateManifest, str]:
         """依次尝试多个源，返回 (manifest, 成功的 URL)。"""
-        candidates = [urls] if isinstance(urls, str) else list(urls)
+        if urls is None:
+            candidates = manifest_sources(self.channel)
+        elif isinstance(urls, str):
+            candidates = [urls]
+        else:
+            candidates = list(urls)
         errors: list[str] = []
         for url in candidates:
             try:
@@ -298,9 +378,18 @@ class ResourceUpdater:
 
     # ---------------------------------------------------------------- 比对
     def check(self, manifest: UpdateManifest) -> UpdatePlan:
+        bucket = self.rollout_bucket(manifest.rollout_salt)
+        eligible = manifest.rollout >= 100 or bucket < manifest.rollout
         state = self.read_state()
         state_files = state.get("files") if isinstance(state.get("files"), dict) else {}
         changed: list[RemoteFile] = []
+        if not eligible:
+            return UpdatePlan(
+                manifest=manifest,
+                changed=[],
+                eligible=False,
+                rollout_bucket=bucket,
+            )
         for key, item in manifest.files.items():
             target = self.destination_for(key)
             if not target.is_file() or target.stat().st_size != item.size:
@@ -312,7 +401,12 @@ class ResourceUpdater:
             if _sha256_file(target) == item.sha256:
                 continue
             changed.append(item)
-        return UpdatePlan(manifest=manifest, changed=changed)
+        return UpdatePlan(
+            manifest=manifest,
+            changed=changed,
+            eligible=True,
+            rollout_bucket=bucket,
+        )
 
     # ---------------------------------------------------------------- 应用
     def apply(self, plan: UpdatePlan) -> UpdateResult:
@@ -401,7 +495,7 @@ class ResourceUpdater:
     # ---------------------------------------------------------------- 便捷
     def check_and_apply(
         self,
-        urls: Iterable[str] | str = DEFAULT_MANIFEST_URLS,
+        urls: Iterable[str] | str | None = None,
     ) -> tuple[UpdateManifest, UpdatePlan, UpdateResult]:
         manifest, _url = self.fetch_manifest(urls)
         plan = self.check(manifest)
@@ -410,6 +504,11 @@ class ResourceUpdater:
 
 
 __all__ = [
+    "CANARY_MANIFEST_URLS",
+    "CHANNEL_CANARY",
+    "CHANNEL_STABLE",
+    "CHANNELS",
+    "DEFAULT_CHANNEL",
     "DEFAULT_MANIFEST_URLS",
     "ManifestError",
     "RemoteFile",
@@ -417,5 +516,7 @@ __all__ = [
     "UpdateManifest",
     "UpdatePlan",
     "UpdateResult",
+    "channel_manifest_urls",
+    "manifest_sources",
     "parse_manifest",
 ]

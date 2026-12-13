@@ -69,6 +69,8 @@ from agent.infra.runtime_settings import (
     FRIEND_REQUEST_LABELS,
     FRIEND_REQUEST_REJECT,
     RuntimeSettingsStore,
+    UPDATE_CHANNEL_CHOICES,
+    UPDATE_CHANNEL_LABELS,
 )
 from agent.update import ResourceUpdater, manifest_sources
 from agent.version import APP_VERSION
@@ -207,10 +209,14 @@ class ResourceUpdateWorker(QThread):
     done = Signal(object)
     failed = Signal(str)
 
+    def __init__(self, parent: object | None = None, channel: str = "stable") -> None:
+        super().__init__(parent)  # type: ignore[arg-type]
+        self.channel = channel
+
     def run(self) -> None:
         try:
-            updater = ResourceUpdater()
-            manifest, plan, result = updater.check_and_apply(manifest_sources())
+            updater = ResourceUpdater(channel=self.channel)
+            manifest, plan, result = updater.check_and_apply(manifest_sources(self.channel))
             self.done.emit((manifest, plan, result))
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))
@@ -1668,6 +1674,18 @@ class SettingsPage(QWidget):
         update_layout.setContentsMargins(18, 16, 18, 16)
         update_layout.setSpacing(8)
         update_layout.addWidget(QLabel("资源与数据热更"))
+        channel_row = QHBoxLayout()
+        channel_row.addWidget(QLabel("更新通道"))
+        self.update_channel = QComboBox()
+        for value in UPDATE_CHANNEL_CHOICES:
+            self.update_channel.addItem(UPDATE_CHANNEL_LABELS[value], value)
+        current_channel = self._runtime_store.load().update_channel
+        channel_index = self.update_channel.findData(current_channel)
+        if channel_index >= 0:
+            self.update_channel.setCurrentIndex(channel_index)
+        self.update_channel.currentIndexChanged.connect(self._on_update_channel)
+        channel_row.addWidget(self.update_channel, 1)
+        update_layout.addLayout(channel_row)
         self._update_info = QLabel(self._update_state_text())
         self._update_info.setObjectName("muted")
         self._update_info.setWordWrap(True)
@@ -1676,7 +1694,8 @@ class SettingsPage(QWidget):
         self._update_btn.clicked.connect(self._check_updates)
         update_layout.addWidget(self._update_btn)
         update_hint = QLabel(
-            "更新 resource/ 下的模板与流水线、data/ 下的从者索引；"
+            "稳定版由发布端按 rollout 比例逐步放量；灰度版优先接收新数据。"
+            "更新 resource/ 下的模板与流水线、data/ 下的从者/图鉴索引；"
             "任务运行中不会自动检查。安装后新建任务队列即可生效。"
         )
         update_hint.setObjectName("muted")
@@ -1723,19 +1742,31 @@ class SettingsPage(QWidget):
             state = ResourceUpdater().read_state()
         except Exception:  # noqa: BLE001
             state = {}
+        channel = getattr(self, "update_channel", None)
+        channel_value = channel.currentData() if channel is not None else "stable"
         if not state:
-            return "尚未安装过热更包；当前使用安装目录内置资源。"
+            channel_label = UPDATE_CHANNEL_LABELS.get(channel_value, channel_value)
+            return f"尚未安装过热更包（{channel_label}）；当前使用安装目录内置资源。"
+        installed_channel = str(state.get("channel") or channel_value)
+        channel_label = UPDATE_CHANNEL_LABELS.get(installed_channel, installed_channel)
         return (
             f"已安装资源版本 {state.get('resource_version', '未知')}"
-            f"（{state.get('applied_at', '')}）；可随时检查新版本。"
+            f"（{state.get('applied_at', '')}，{channel_label}）；可随时检查新版本。"
         )
+
+    def _on_update_channel(self, _index: int) -> None:
+        value = self.update_channel.currentData()
+        if value in UPDATE_CHANNEL_CHOICES:
+            self._runtime_store.set_update_channel(value)
+        self._update_info.setText(self._update_state_text())
 
     def _check_updates(self) -> None:
         if self._update_worker is not None and self._update_worker.isRunning():
             return
+        channel = self.update_channel.currentData() or "stable"
         self._update_btn.setEnabled(False)
         self._update_info.setText("正在检查更新…（多源依次尝试，失败会自动换源）")
-        worker = ResourceUpdateWorker(self)
+        worker = ResourceUpdateWorker(self, channel=channel)
         self._update_worker = worker
         worker.done.connect(self._on_update_done)
         worker.failed.connect(self._on_update_failed)
@@ -1744,6 +1775,13 @@ class SettingsPage(QWidget):
 
     def _on_update_done(self, payload: object) -> None:
         manifest, plan, result = payload  # type: ignore[misc]
+        if not plan.eligible:
+            self._update_info.setText(
+                f"资源版本 {manifest.resource_version} 正在灰度放量"
+                f"（{manifest.rollout}%），本机桶 {plan.rollout_bucket}% 暂未覆盖，"
+                "继续使用当前资源。"
+            )
+            return
         if not plan.has_update:
             self._update_info.setText(
                 f"已是最新：资源版本 {manifest.resource_version}，无需下载。"

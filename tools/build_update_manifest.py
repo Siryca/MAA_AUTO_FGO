@@ -8,18 +8,20 @@
     python tools/build_update_manifest.py
     python tools/build_update_manifest.py --include-all
     python tools/build_update_manifest.py --version 2026121302 --notes "新从者"
+    python tools/build_update_manifest.py --channel canary --out publish/canary
+    python tools/build_update_manifest.py --channel stable --out publish/stable --rollout 20
 
 产物：
 
-    update/manifest.json
-    update/resource/base/templates.json
-    update/data/index/servant_index.json
-    update/data/index/atlas_index.json
-    update/data/index/ce_face_index.npz
+    <out>/manifest.json
+    <out>/resource/base/templates.json
+    <out>/data/index/servant_index.json
+    <out>/data/index/atlas_index.json
+    <out>/data/index/ce_face_index.npz
     ...
 
-发布时把整个 ``update/`` 目录放到静态站点/仓库 main 分支即可；客户端默认
-从 ``raw.githubusercontent.com`` 和 jsDelivr 两个源拉取。
+发布时把 ``publish/stable`` 与 ``publish/canary`` 推到 ``update`` 分支；
+客户端默认从 ``raw.githubusercontent.com`` 和 jsDelivr 两个源拉取。
 """
 
 from __future__ import annotations
@@ -87,9 +89,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", default=str(DEFAULT_OUT))
     parser.add_argument("--version", type=int, default=0, help="资源版本号；默认按时间生成")
     parser.add_argument("--min-app-version", default=APP_VERSION)
+    parser.add_argument("--channel", choices=("stable", "canary"), default="stable")
+    parser.add_argument(
+        "--rollout",
+        type=int,
+        default=100,
+        help="stable 通道灰度比例 0~100；canary 通常为 100",
+    )
+    parser.add_argument(
+        "--rollout-salt",
+        default="maa-fgo",
+        help="灰度分桶盐；同一 salt 下同一安装保持同一桶",
+    )
     parser.add_argument("--notes", default="")
     parser.add_argument("--include-all", action="store_true", help="图片/模型也一起收")
     args = parser.parse_args(argv)
+
+    if not 0 <= args.rollout <= 100:
+        print("--rollout 必须在 0~100 之间")
+        return 2
 
     assets = Path(args.assets)
     data = Path(args.data)
@@ -113,10 +131,12 @@ def main(argv: list[str] | None = None) -> int:
     version = args.version or int(datetime.now().strftime("%Y%m%d%H%M"))
     manifest = {
         "schema_version": 1,
-        "channel": "stable",
+        "channel": args.channel,
         "resource_version": version,
         "min_app_version": str(args.min_app_version),
         "released_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "rollout": args.rollout,
+        "rollout_salt": args.rollout_salt,
         "notes": args.notes or "资源与数据热更",
         "files": files,
     }

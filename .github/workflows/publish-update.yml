@@ -1,0 +1,127 @@
+name: Data pipeline & update publish
+
+# 每天 04:17 UTC（北京时间 12:17）从 chaldea-data 拉取最新数据：
+# 1. 重建 servant_index / atlas_index / ce_face_index；
+# 2. 生成 stable（按 rollout 灰度）与 canary（100%）两份 manifest；
+# 3. 把发布目录推到 update 分支，客户端从 raw/jsDelivr 拉取；
+# 4. 数据索引有变化时同步提交回 main，保证下次打包带的是最新数据。
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      stable_rollout:
+        description: "stable 通道灰度比例（0-100），canary 始终 100"
+        required: true
+        default: "20"
+      notes:
+        description: "本次发布说明"
+        required: false
+        default: "chaldea 数据自动更新"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-update
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      STABLE_ROLLOUT: ${{ github.event.inputs.stable_rollout || '20' }}
+      PUBLISH_NOTES: ${{ github.event.inputs.notes || 'chaldea 数据自动更新' }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install data build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy opencv-python-headless pillow
+
+      - name: Fetch chaldea-data
+        run: |
+          git clone --depth 1 https://github.com/chaldea-center/chaldea-data.git .chaldea-data
+          test -f .chaldea-data/dist/servants.1.json
+          test -f .chaldea-data/dist/version.json
+
+      - name: Rebuild servant and atlas indexes
+        run: |
+          python tools/build_index.py --chaldea .chaldea-data/dist --strict --allow-field-changes
+          python tools/build_atlas.py --chaldea .chaldea-data/dist --strict
+          python tools/build_ce_face_index.py --skip-if-unchanged
+
+      - name: Validate data tooling
+        run: |
+          python -m unittest tests.test_update tests.test_atlas tests.test_servant_index
+
+      - name: Build channel manifests
+        run: |
+          VERSION="$(date -u +%Y%m%d%H%M)"
+          echo "RESOURCE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          python tools/build_update_manifest.py \
+            --channel canary \
+            --out publish/canary \
+            --version "$VERSION" \
+            --rollout 100 \
+            --notes "canary: ${PUBLISH_NOTES}"
+          python tools/build_update_manifest.py \
+            --channel stable \
+            --out publish/stable \
+            --version "$VERSION" \
+            --rollout "$STABLE_ROLLOUT" \
+            --notes "stable: ${PUBLISH_NOTES}"
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for channel in ("canary", "stable"):
+              data = json.loads(Path(f"publish/{channel}/manifest.json").read_text(encoding="utf-8"))
+              assert data["channel"] == channel
+              assert 0 <= data["rollout"] <= 100
+              assert data["files"]
+              print(channel, data["resource_version"], f"{data['rollout']}%", len(data["files"]))
+          PY
+          touch publish/.nojekyll
+
+      - name: Upload publish bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-publish-${{ env.RESOURCE_VERSION }}
+          path: publish
+          retention-days: 14
+
+      - name: Publish update branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: update
+          publish_dir: ./publish
+          force_orphan: true
+          user_name: "github-actions[bot]"
+          user_email: "41898282+github-actions[bot]@users.noreply.github.com"
+          commit_message: "data: publish ${{ env.RESOURCE_VERSION }} (stable ${{ env.STABLE_ROLLOUT }}%)"
+
+      - name: Commit generated data indexes to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/index/servant_index.json data/index/atlas_index.json data/index/ce_face_index.npz data/index/chaldea_report.json data/index/atlas_report.json assets/resource/base/servant_names_cn.json
+          if git diff --cached --quiet; then
+            echo "数据索引没有变化，跳过 main 提交"
+          else
+            git commit -m "data: refresh chaldea indexes ${RESOURCE_VERSION}"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

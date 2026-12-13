@@ -235,22 +235,43 @@ CI 上跑同样脚本，产物挂 Release。
 
 ### 5.2 manifest
 
+资源/数据清单由 `tools/build_update_manifest.py` 生成，按通道放在 `update`
+分支：
+
 ```json
 {
-  "latest": {
-    "version": "0.4.2",
-    "min_version": "0.3.0",
-    "url": "https://<cdn>/app/MAA_AUTO_FGO-0.4.2-win64.zip",
-    "sha256": "...",
-    "notes": "修复国服活动入口识别"
-  },
-  "resource": { "version": 15, "manifest": "https://<cdn>/res/manifest.json" }
+  "schema_version": 1,
+  "channel": "stable",
+  "resource_version": 202612131700,
+  "min_app_version": "0.6.4",
+  "rollout": 20,
+  "rollout_salt": "maa-fgo",
+  "files": {
+    "resource/base/templates.json": {"sha256": "...", "size": 56966},
+    "data/index/servant_index.json": {"sha256": "...", "size": 175047},
+    "data/index/atlas_index.json": {"sha256": "...", "size": 6482990}
+  }
 }
 ```
 
-检查时机：启动后 30 s，静默检查；有更新在角落提示，不弹模态框。
+- stable：`update/stable/manifest.json`，`rollout` 控制灰度比例；
+- canary：`update/canary/manifest.json`，固定 100%；
+- 客户端优先远端 raw / jsDelivr，失败才回退本地清单；
+- 检查时机：设置页手动检查；任务运行中不替换文件。
 
-### 5.3 不做的
+### 5.3 灰度分桶
+
+`agent/update/resource_update.py` 用 `install_id`（首次启动生成，保存在
+`userdata/hot/install_id`）计算：
+
+```
+bucket = SHA256(f"{rollout_salt}:{install_id}")[:8] % 100
+```
+
+`bucket < rollout` 才安装 stable。未命中时保持旧资源，不会出现半更新。
+canary 通道不受 rollout 限制。
+
+### 5.4 不做的
 
 - 不做静默强制更新（用户可能正在跑任务）。
 - 不在任务运行中替换文件。
