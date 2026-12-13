@@ -45,6 +45,17 @@ class TestSkillConfigPage(unittest.TestCase):
         first = page._list.item(0).text()
         self.assertIn("★", first)
 
+    def test_list_is_not_truncated_to_50(self):
+        page = self.page
+        if page._index is None:
+            self.skipTest("没有从者索引")
+        expected = len(page._index.all_entries())
+        self.assertGreaterEqual(expected, 100)
+        self.assertEqual(page._list.count(), expected)
+        page._search.clear()
+        page._do_search()
+        self.assertEqual(page._list.count(), expected)
+
     def test_search_by_chinese_name(self):
         page = self.page
         page._search.setText("阿尔托莉雅")

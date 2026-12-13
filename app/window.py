@@ -2060,7 +2060,8 @@ class SkillConfigPage(QWidget):
         if self._index is None:
             self._list.addItem("（chaldea 数据不可用）")
             return
-        for entry in self._index.all_entries()[:50]:
+        # 配置页需要能选到任意从者；旧实现截断到 50 名，列表只到 Saber。
+        for entry in self._index.all_entries():
             self._add_item(entry)
 
     def _add_item(self, entry) -> None:
@@ -2074,7 +2075,8 @@ class SkillConfigPage(QWidget):
         self._list.clear()
         if self._index is None:
             return
-        for entry in self._index.search(query, limit=100):
+        # 空查询/宽泛查询也返回完整结果，不再只给前 100 条。
+        for entry in self._index.search(query, limit=0):
             self._add_item(entry)
 
     def _on_select(self) -> None:
