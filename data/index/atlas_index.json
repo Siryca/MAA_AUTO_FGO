@@ -3,10 +3,10 @@
   "meta": {
     "schema_version": 1,
     "source": "chaldea",
-    "data_version": "2026-12-13T04:06:28",
+    "data_version": "2026-12-14T04:09:14",
     "game": {
-      "timestamp": 1797134788,
-      "utc": "2026-12-13T04:06:28",
+      "timestamp": 1797221354,
+      "utc": "2026-12-14T04:09:14",
       "minimal_app": "2.5.22"
     },
     "source_files": {
@@ -17,13 +17,13 @@
       "wiki.craftEssences.2.json": "bbeb158151a2b4de78a4a421c2009408",
       "wiki.craftEssences.3.json": "7d9f5643fb1ec4c0b67542f682c3a9ba",
       "wiki.craftEssences.4.json": "6f2307a463f0f057de530e6e0d41c636",
-      "wiki.craftEssences.5.json": "d00c96fa479f9d2b97f27647b692e3de",
-      "wiki.craftEssences.6.json": "d3210c1e61c65eafc4e55275baf83819",
-      "wars.1.json": "14883d93c9806e78d3f456c1d92cb560",
+      "wiki.craftEssences.5.json": "c5cc7b6cdfcacc8dc1a9fbdd87644656",
+      "wiki.craftEssences.6.json": "a8994e9d58f2280e9bfca1a43fe2ee87",
+      "wars.1.json": "0f54cecd21537b1466a4a4678efba93c",
       "wars.2.json": "02a8f9c74c4d90a64d7448142f53c26c",
       "wars.3.json": "e51a95df2cf03d8ce7dd879d5a6d7375",
       "wars.4.json": "ad8add2143008f08d811ab8676e47ce3",
-      "wars.5.json": "53a3e84b280d17d026a787ae4f58dd32",
+      "wars.5.json": "96efbfe02577120775004fabd3e88367",
       "wars.6.json": "fb3d93930b5c81a8a64327419488fae0",
       "servants.1.json": "d1611d622a204cf5f33dd808b355e622",
       "servants.2.json": "4f739bd4912898ea2ea002a8d9ba66da",
@@ -38,11 +38,11 @@
       "craftEssences.6.json": "dc96fcf623f98dd57eabb6593dcd3113",
       "commandCodes.json": "062080db0454ab6013e9db43e410601f",
       "mysticCodes.json": "379b7d47e59cc8c0e739cebab61d6748",
-      "questPhases.1.json": "6650bb5b76b8d88270f621f38878c5c9",
-      "questPhases.2.json": "583bfb82991c96850d8d0b2f8fce8abb",
-      "questPhases.3.json": "30eae743ff281cfb4190e1c726da7560",
-      "questPhases.4.json": "dcb56cbee1307118b4106bde8212166b",
-      "version.json": "9b6bda0885849b78961091e3191b0425"
+      "questPhases.1.json": "a956504f92555ce084d2e6512edcbd75",
+      "questPhases.2.json": "8d92f4cc2de8f43ff5fec1d000256da9",
+      "questPhases.3.json": "b31ae794abb3b5f1da4a7c70f1692691",
+      "questPhases.4.json": "419e323ad4fe3d9a95b44f009e2d2d69",
+      "version.json": "1c7b63bb07d221604a37d3c295604c7b"
     },
     "counts": {
       "servant": 475,
@@ -53,8 +53,8 @@
       "quest": 343
     },
     "entry_count": 5830,
-    "built_at": "2026-12-13T09:44:52+00:00",
-    "checksum": "6ead24b007f93de74ac30e0e44a37a0022dac65850088b894176c012c0837f88"
+    "built_at": "2026-12-14T20:48:02+00:00",
+    "checksum": "a9bedd919740711962b1e04910afec7926d4c0ac4b44dd4016c600df35d2584b"
   },
   "entries": {
     "servant": [
@@ -11865,7 +11865,7 @@
           ],
           [
             "技能",
-            "自我进化 EX / 越过阿卡迪亚 A / 野兽的逻辑 B / 魔性驯化 EX / 歓喜たる獣狩 A+"
+            "自我进化 EX / 越过阿卡迪亚 A / 野兽的逻辑 B / 魔性驯化 EX / 喜悦的狩猎 A+"
           ],
           [
             "画师",
@@ -134743,11 +134743,11 @@
           ],
           [
             "技能效果",
-            "付与自身每回合获得NP3%的状态＆付与对〔〔蛇〕·〔龙〕〕15%的特攻状态；のびのび肥料のドロップ獲得数を1個増やす【『カルデアン・フロラリア』イベント期間限定】"
+            "付与自身每回合获得NP3%的状态＆付与对〔蛇·龙〕15%的特攻状态；のびのび肥料のドロップ獲得数を1個増やす【『カルデアン・フロラリア』イベント期間限定】"
           ],
           [
             "最大解放",
-            "付与自身每回合获得NP4%的状态＆付与对〔〔蛇〕·〔龙〕〕20%的特攻状态；のびのび肥料のドロップ獲得数を2個増やす【『カルデアン・フロラリア』イベント期間限定】"
+            "付与自身每回合获得NP4%的状态＆付与对〔蛇·龙〕20%的特攻状态；のびのび肥料のドロップ獲得数を2個増やす【『カルデアン・フロラリア』イベント期間限定】"
           ],
           [
             "画师",
@@ -137773,7 +137773,7 @@
           ],
           [
             "技能效果",
-            "格蕾·Lily(Lancer)装备，且自身在场时，己方全体的攻击力提升10%＆付与对〔灵体(〔死灵〕或〔从者〕)〕10%的特攻状态"
+            "格蕾·Lily(Lancer)装备，且自身在场时，己方全体的攻击力提升10%＆付与对〔灵体(死灵或从者)〕10%的特攻状态"
           ],
           [
             "画师",
@@ -141886,11 +141886,11 @@
           ],
           [
             "技能效果",
-            "自身のArtsカード性能を8%アップ＆Busterカード性能を8%アップ＆Extra Attackカード性能を30%アップ＆NPを30%チャージした状態でバトルを開始する；『ぐだぐだぷにぷにウォーズ！』において、自身の攻撃の威力を100%アップ ＋ GUNMA温泉ポイントのドロップ獲得量を30%増やす【『ぐだぐだぷにぷにウォーズ！』イベント期間限定】"
+            "自身的Arts指令卡性能提升8%＆Buster指令卡性能提升8%＆Extra Attack指令卡性能提升30%＆以NP已达30%的状态开始战斗；『ぐだぐだぷにぷにウォーズ！』において、自身の攻撃の威力を100%アップ ＋ GUNMA温泉ポイントのドロップ獲得量を30%増やす【『ぐだぐだぷにぷにウォーズ！』イベント期間限定】"
           ],
           [
             "最大解放",
-            "自身のArtsカード性能を10%アップ＆Busterカード性能を10%アップ＆Extra Attackカード性能を50%アップ＆NPを50%チャージした状態でバトルを開始する；『ぐだぐだぷにぷにウォーズ！』において、自身の攻撃の威力を200%アップ ＋ GUNMA温泉ポイントのドロップ獲得量を60%増やす【『ぐだぐだぷにぷにウォーズ！』イベント期間限定】"
+            "自身的Arts指令卡性能提升10%＆Buster指令卡性能提升10%＆Extra Attack指令卡性能提升50%＆以NP已达50%的状态开始战斗；『ぐだぐだぷにぷにウォーズ！』において、自身の攻撃の威力を200%アップ ＋ GUNMA温泉ポイントのドロップ獲得量を60%増やす【『ぐだぐだぷにぷにウォーズ！』イベント期間限定】"
           ],
           [
             "画师",
@@ -142317,9 +142317,9 @@
         "id": 9312700,
         "no": 2724,
         "name": "カルデア学園ウィンターキャンプ",
-        "name_cn": "",
+        "name_cn": "迦勒底学园冬令营",
         "subtitle": "概念礼装 · ★4",
-        "description": "",
+        "description": "热气腾腾的一杯，火星迸射的暖意，\n为了将这些传递给冬日的你——\n\n前往栃木、香川、大阪，\n在各地举办舞台活动与直播！\n\n和迦勒底学园的大家一起热闹起来吧！",
         "rarity": 4,
         "tags": [
           "★4"

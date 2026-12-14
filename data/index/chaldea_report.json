@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-13T09:44:51+00:00",
+  "generated_at": "2026-12-14T20:48:01+00:00",
   "chaldea_dir": "chaldea/userdata/game",
-  "data_version": "2026-12-13T04:06:28",
+  "data_version": "2026-12-14T04:09:14",
   "servant_count": 475,
   "class_counts": {
     "Saber": 59,
@@ -24,28 +24,6 @@
   "cn_name_count": 474,
   "added": [],
   "removed": [],
-  "changed": [
-    {
-      "id": 2801000,
-      "name": "但丁．阿利吉耶里",
-      "diff": {
-        "name_cn": {
-          "old": "但丁·阿利吉耶里",
-          "new": "但丁．阿利吉耶里"
-        },
-        "aliases": {
-          "old": [
-            "但丁·阿利吉耶里",
-            "阿利吉耶里"
-          ],
-          "new": [
-            "但丁．阿利吉耶里"
-          ]
-        }
-      }
-    }
-  ],
-  "warnings": [
-    "1 名从者字段发生变化（名字/职阶/星级）"
-  ]
+  "changed": [],
+  "warnings": []
 }
