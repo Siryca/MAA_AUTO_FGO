@@ -137,6 +137,33 @@ class TestLoginTemplates(unittest.TestCase):
             score = self._score("login/公告关闭.png", frame, (1180, 0, 100, 80))
             self.assertLess(score, 0.7, f"{name} 不该命中「×」关闭按钮（实测 {score:.4f}）")
 
+    # ---- 终端居中弹窗底部「关闭」（登录奖励 / 风暴罐上限提示……）----
+
+    def test_center_popup_close_hits_bonus_popups(self):
+        """两个登录奖励弹窗变体都要命中（2026-12-17 实机冷启动抓帧）。"""
+        for name in ("login/05_login_bonus.png", "login/06_login_bonus_event.png"):
+            frame = self._frame(*name.split("/"))
+            score = self._score("login/弹窗关闭_底部.png", frame, (470, 510, 340, 120))
+            self.assertGreaterEqual(score, 0.95, f"{name} 应命中居中弹窗「关闭」（实测 {score:.4f}）")
+
+    def test_center_popup_close_negative_samples(self):
+        """负样本：主界面 / 助战页 / 结算页 / 公告页不能误命中。"""
+        for name in ("enter-quest/04_home.png", "support/02_list.png",
+                     "return-home/02_exp.png", "login/01_announcement.png"):
+            frame = self._frame(*name.split("/"))
+            score = self._score("login/弹窗关闭_底部.png", frame, (470, 510, 340, 120))
+            self.assertLess(score, 0.6, f"{name} 不该命中居中弹窗「关闭」（实测 {score:.4f}）")
+
+    def test_main_ui_still_matches_behind_center_popup(self):
+        """前提锁定：弹窗盖在终端上时 main_ui 仍命中 → 所以必须按顺序先关弹窗。
+
+        实机（2026-12-17）：连续登录奖励弹窗打开时 main_ui 得分 0.993（≥0.95），
+        旧版 EnsureHome 因此直接返回「已在主界面」。
+        """
+        frame = self._frame("login", "05_login_bonus.png")
+        score = self._score("main_ui.png", frame, (40, 0, 140, 90))
+        self.assertGreaterEqual(score, 0.95, f"main_ui 在弹窗后面仍应命中（实测 {score:.4f}）")
+
     # ---- 模板来源约束 ----
 
     def test_chinese_templates_live_in_cn_pack(self):
@@ -145,7 +172,8 @@ class TestLoginTemplates(unittest.TestCase):
 
         manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
         for name in ("login/点击屏幕.png", "login/清除缓存.png",
-                     "login/请点击游戏界面.png", "login/公告关闭.png", "back_zh.png"):
+                     "login/请点击游戏界面.png", "login/公告关闭.png",
+                     "login/弹窗关闭_底部.png", "back_zh.png"):
             spec = manifest["templates"][name]
             self.assertEqual(spec.get("layer"), "cn", f"{name} 必须走 cn 资源包")
             self.assertTrue(

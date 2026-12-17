@@ -87,6 +87,14 @@ ROI_STAMINA_EXCHANGE_CANCEL = (380, 540, 180, 110)
 TPL_STAMINA_RECOVER_CLOSE = "stamina/close_recover_btn_zh.png"
 ROI_STAMINA_RECOVER_CLOSE = (500, 560, 300, 100)
 
+#: 终端居中弹窗（登录奖励 / 风暴罐上限提示……）底部中央的白色胶囊「关闭」按钮。
+#: ⚠ 它同样**盖在主界面上**，而且左上角「通知」仍露在弹窗外面（main_ui 0.993）：
+#: 不先判它，归位会把弹窗当成主界面直接返回。2026-12-17 实机冷启动踩到：
+#: 实测关掉一层又弹一层（连续登录奖励 → 开幕纪念登录奖励 → 风暴罐上限提示 → 网页活动）。
+#: 标题内容天天变，按钮位置固定在 (639,565)，变体实测 0.9999~1.0000。
+TPL_CENTER_POPUP_CLOSE = "login/弹窗关闭_底部.png"
+ROI_CENTER_POPUP_CLOSE = (470, 510, 340, 120)
+
 #: 标题页推进点击点（点画面中央，不点「清除缓存」按钮本身）
 TAP_CENTER = (640, 600)
 
@@ -146,9 +154,9 @@ class EnsureHome:
     def _decide(self, frame) -> tuple[str, tuple[int, int] | None]:
         """判断当前在哪、下一步点什么。
 
-        **顺序要紧**：体力合成都弹窗必须先判，它们盖在主界面上，但左上角
-        「通知」仍露在外面，先判 main_ui 会把弹窗误当成主界面。弹窗都只提供
-        底部关闭/取消，和左上角返回的 ROI 不重叠，所以放最前面安全。
+        **顺序要紧**：体力合成弹窗 / 终端居中弹窗（登录奖励等）必须先判，它们盖在主界面上，
+        但左上角「通知」仍露在外面，先判 main_ui 会把弹窗误当成主界面。
+        这些弹窗都只提供底部关闭/取消，和左上角返回的 ROI 不重叠，所以放最前面安全。
         之后才是主界面和「返回」——主界面必须先于返回判，避免在主界面上点返回。
         """
         # 1) 体力合成相关页面：这些是**盖在主界面上的弹窗**。
@@ -175,6 +183,14 @@ class EnsureHome:
             # 行动力回复页「关闭」按钮实际中心约 (640,616)，模板中心 y=599
             # 虽在按钮内，但贴近上沿；固定到中心更稳。
             return "stamina_recover_close", (640, 616)
+
+        # 1.5) 终端居中弹窗（登录奖励 / 风暴罐上限提示……）：冷启动 / 每日首次进终端后
+        #      出现，同样盖在主界面上。「连续登录奖励」「开幕纪念登录奖励」等标题
+        #      内容天天变，底部中央的白色胶囊「关闭」按钮位置固定（实测 639,565）。
+        #      必须先于 main_ui 判断；关掉一层可能还有下一层，下一轮循环会继续抓。
+        center_popup = self._hit(frame, TPL_CENTER_POPUP_CLOSE, ROI_CENTER_POPUP_CLOSE)
+        if center_popup.matched:
+            return "center_popup_close", center_popup.center
 
         # 2) 终点：主界面
         if self._hit(frame, TPL_MAIN_UI, ROI_MAIN_UI).matched:

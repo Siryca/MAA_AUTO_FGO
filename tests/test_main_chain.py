@@ -49,6 +49,15 @@ def _next_of(node: dict) -> list[str]:
     return list(nxt)
 
 
+def _real_library():
+    """真实模板库（base 清单 + 资源根）。真实帧回归用。"""
+    from agent.vision.matcher import TemplateLibrary
+
+    return TemplateLibrary(
+        ROOT / "assets/resource/base/templates.json", ROOT / "assets/resource"
+    )
+
+
 class TestInterfaceEntries(unittest.TestCase):
     """interface.json 的任务入口必须真的存在。"""
 
@@ -280,6 +289,47 @@ class TestEnsureHome(unittest.TestCase):
         self.assertTrue(any("stamina_exchange_cancel" in line for line in result.trace))
         self.assertEqual(result.trace[-1], "[2] 已在主界面")
 
+    def test_center_popup_dialog_wins_over_main_ui_anchor(self):
+        """终端居中弹窗（登录奖励等）也盖在终端上（左上「通知」仍可见），不能误判已归位。
+
+        实机回归（2026-12-17）：冷启动到终端后弹出「连续登录奖励」，main_ui 在
+        弹窗后面仍命中 0.993 → 旧版归位直接返回「已在主界面」，弹窗留给后续任务。
+        """
+        nav, clicked, _ = self._nav(
+            [
+                _FakeFrame(main_ui=True, center_popup=True),
+                _FakeFrame(main_ui=True),
+            ]
+        )
+        result = nav.run()
+        self.assertTrue(result.ok)
+        self.assertEqual(len(clicked), 1)
+        self.assertTrue(any("center_popup_close" in line for line in result.trace))
+        self.assertEqual(result.trace[-1], "[2] 已在主界面")
+
+    def test_center_popup_real_frames(self):
+        """真实帧回归：登录奖励弹窗帧先点「关闭」，再在主界面帧结束。"""
+        from agent.flow.ensure_home import EnsureHome
+        from agent.infra.imaging import load_image
+
+        frames = [
+            load_image(str(ROOT / "tests/fixtures/captures/login/05_login_bonus.png")),
+            load_image(str(ROOT / "tests/fixtures/captures/enter-quest/04_home.png")),
+        ]
+        clicked: list[tuple[int, int]] = []
+        nav = EnsureHome(
+            lambda: frames.pop(0) if frames else None,
+            lambda x, y: clicked.append((x, y)) or True,
+            _real_library(),
+            sleep=lambda _s: None,
+            max_steps=5,
+        )
+        result = nav.run()
+        self.assertTrue(result.ok, result.reason)
+        self.assertEqual(len(clicked), 1, f"应点一次居中弹窗「关闭」: {clicked}")
+        self.assertTrue(any("center_popup_close" in line for line in result.trace))
+        self.assertEqual(result.trace[-1], "[2] 已在主界面")
+
     def test_unknown_frame_does_not_click(self):
         """认不出的画面**不点**（fail-closed）。"""
         nav, clicked, sleeps = self._nav([_FakeFrame(), _FakeFrame(main_ui=True)])
@@ -322,6 +372,7 @@ class _FakeFrame:
         stamina_done=False,
         stamina_cancel=False,
         stamina_recover=False,
+        center_popup=False,
     ):
         self.main_ui = main_ui
         self.title = title
@@ -333,6 +384,7 @@ class _FakeFrame:
         self.stamina_done = stamina_done
         self.stamina_cancel = stamina_cancel
         self.stamina_recover = stamina_recover
+        self.center_popup = center_popup
 
 
 class _FakeHit:
@@ -364,6 +416,8 @@ class _FakeLibrary:
             return _FakeHit(bool(getattr(frame, "stamina_cancel", False)))
         if tpl == eh.TPL_STAMINA_RECOVER_CLOSE:
             return _FakeHit(bool(getattr(frame, "stamina_recover", False)))
+        if tpl == eh.TPL_CENTER_POPUP_CLOSE:
+            return _FakeHit(bool(getattr(frame, "center_popup", False)))
         if tpl == eh.TPL_SPLASH:
             return _FakeHit(bool(getattr(frame, "splash", False)))
         if tpl == eh.TPL_CLEAR_CACHE:

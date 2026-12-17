@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "description": "白名单页面：这些页面上允许正常执行流程。templates.json 里 role=page_anchor / page_indicator / phase_indicator 的模板会按 host 自动并入，本文件只补「只有点击目标、没有页面级锚点」的页面。禁止与 templates.json 各写一份同名模板；静态校验会核对每个模板都存在。",
-  "updated_at": "2026-12-13",
+  "updated_at": "2026-12-17",
   "pages": [
     {
       "page": "battle_loot",
@@ -47,6 +47,11 @@
       "page": "web_popup",
       "templates": ["login/弹窗关闭_网页.png"],
       "note": "网页活动弹窗的另一个「×」视觉变体。"
+    },
+    {
+      "page": "center_popup",
+      "templates": ["login/弹窗关闭_底部.png"],
+      "note": "终端上的居中弹窗（登录奖励 / 风暴罐上限提示……）：盖在主界面上，左上「通知」仍可见；只认底部中央固定的白色胶囊「关闭」。"
     },
     {
       "page": "summon",
