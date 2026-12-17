@@ -6,14 +6,28 @@ FGO 里有两个容易混的东西：
 
 | | 英文/数据名 | 说明 | 助战条目上显示吗 |
 | --- | --- | --- | --- |
-| **宝具** | Treasure Device / TD | 每个从者自带的宝具，通关掉落物，决定助战从者的输出 | ✅ **显示**（「宝具 ★ XXX 等级5」那一行） |
-| **礼装** | Craft Essence / CE | 御主装备，装备在从者身上 | ❌ **不显示** |
+| **宝具** | Treasure Device / TD | 每个从者自带的宝具，通关掉落物，决定助战从者的输出 | ✅ **文字**（「宝具 ★ XXX 等级5」那一行） |
+| **礼装** | Craft Essence / CE | 御主装备，装备在从者身上 | ⚠️ **只有图片**（左侧卡片底部的横条缩略图，没有文字） |
 
-所以助战页能识别的「装备」**只有宝具**。「永世隔绝的理想乡 等级5」是**梅林的宝具名**，
-不是礼装。按普通礼装筛选在助战页根本做不到——那是编队页的事。
+所以助战页能**按文字**识别的「装备」**只有宝具**。「永世隔绝的理想乡 等级5」
+是**梅林的宝具名**，不是礼装。按普通礼装筛选曾被认为在助战页做不到；2026-12-17
+用户提供的截图证实：条目左侧卡片（从者头像下方）确实有一条礼装缩略图（例：
+04_support_1280.png 条目1 在 y≈322..371、条目2 在 y≈522..571，宽约 155、高约 49，
+相对「从者」标签行恒为 +25px）。但它**不是**编队页用的 `EquipFaces`(150×68) 素材：
+用 `CraftEssenceLibrary`（EquipFace 向量库）实测，条目1/2 在多种裁剪下最高只有
+0.65~0.69 分且互相矛盾（同一条目不同裁剪给出「那日的天空 / 瓦尔基里的婚礼 /
+友人的信函」等不同结果，目视核对都是误判）。因此：
+
+- `identify_support_ce()` 仍接在这个几何上，但门槛提到 `SUPPORT_CE_MIN_SCORE`
+  （0.80）——宁可认不出（fail-closed）也不返回错误图鉴号；
+- 认不出时条目的 `ce_ids` 为空：带 `ce` 条件的候选**不命中**它，
+  `SupportConfig.candidate_dicts` 会自动降级到「去掉礼装条件」的同一条候选
+  （指定从者 + 好友名），所以任务不会卡死；
+- 将来换成正确的素材索引（或通过详情弹窗 OCR 读礼装名），只要把门槛调回
+  编队页那套即可，接口不用改。
 
 词表因此拆成两份：`treasure_names_cn.json`（宝具 694 条，助战页用）与
-`ce_names_cn.json`（普通礼装 2709 条，编队页用）。
+`ce_names_cn.json`（普通礼装 2709 条，编队页与助战设置用）。
 
 **为什么不做「识别好友名」（用户方案 A）**
 
@@ -126,6 +140,15 @@ _NAME_TEXT_LUMA = 180
 
 #: 「助战确认人」按钮：相对条目标签行的偏移 (x, y, w, h)
 OFFSET_CONFIRM_BTN = (1115, -192, 100, 64)
+
+#: 左侧卡片底部的礼装缩略条，相对「从者」标签行：(x, dy, w, h)。
+#: 2026-12-17 实测 04_support_1280.png：条目1 label_y=297 → 条 y≈322..371，
+#: 条目2 label_y=497 → 条 y≈522..571，x≈52..207，两条都是 dy=+25。
+OFFSET_SERVANT_CE = (52, 25, 155, 49)
+#: 助战页礼装条采信门槛。现有 EquipFace 向量库在助战页是不同素材（实测最高
+#: 0.69 且目视都是误判），所以门槛卡在 0.80：认不出就走降级候选，不认错。
+SUPPORT_CE_MIN_SCORE = 0.80
+SUPPORT_CE_MIN_MARGIN = 0.06
 
 
 # ---------------------------------------------------------------- 文本处理
@@ -340,8 +363,13 @@ class SupportCandidate:
     servant: str = ""
     #: 宝具名（不是礼装！见模块 docstring 的术语表）
     treasure: str = ""
+    #: 指定礼装（概念礼装）。助战条目上礼装只有图片、没有文字，所以这条
+    #: 只能靠 identify_support_ce 的图像识别命中；认不出时条目 ce_ids 为空，
+    #: 带礼装条件的候选不命中它（fail-closed）。
+    ce: str = ""
     servant_ids: tuple[str, ...] = ()
     treasure_ids: tuple[str, ...] = ()
+    ce_ids: tuple[str, ...] = ()
     class_name: str | None = None
     min_level: int | None = None
     #: 好友（玩家）名，用来锁定「某个好友挂的那只从者」。
@@ -361,6 +389,10 @@ class SupportCandidate:
             parts.append(f"从者ID={'/'.join(self.servant_ids)}")
         if self.treasure_ids:
             parts.append(f"宝具ID={'/'.join(self.treasure_ids)}")
+        if self.ce:
+            parts.append(f"礼装={self.ce}")
+        if self.ce_ids:
+            parts.append(f"礼装ID={'/'.join(self.ce_ids)}")
         if self.player:
             parts.append(f"好友={self.player}")
         if self.class_name:
@@ -390,13 +422,18 @@ class SupportEntry:
     is_guest: bool = False
     #: 好友（玩家）名。客将条目没有这个字段（那里显示「客将从者」）。
     player_name: str = ""
+    #: 礼装缩略条识别结果（只有图片、没有文字；认不出时留空）。
+    ce_text: str = ""
+    ce_name: str = ""
+    ce_ids: tuple[str, ...] = ()
 
     def describe(self) -> str:
         who = self.servant_name or self.servant_text or "?"
         td = self.treasure_name or self.treasure_text or "?"
         tag = "客将" if self.is_guest else "好友"
         player = f" 主人={self.player_name}" if self.player_name else ""
-        return f"{tag} 从者={who} 宝具={td}{player} (y={self.row_y})"
+        ce = f" 礼装={self.ce_name or '/'.join(self.ce_ids)}" if (self.ce_name or self.ce_ids) else ""
+        return f"{tag} 从者={who} 宝具={td}{ce}{player} (y={self.row_y})"
 
 
 # ---------------------------------------------------------------- 列表读取
@@ -450,6 +487,39 @@ def _ocr_field(
     return text.strip()
 
 
+def identify_support_ce(
+    frame,
+    label_y: int,
+    ce_library,
+    *,
+    min_score: float = SUPPORT_CE_MIN_SCORE,
+    min_margin: float = SUPPORT_CE_MIN_MARGIN,
+):
+    """识别某条助战左侧卡片底部的礼装缩略条；认不出返回 None。
+
+    几何用 `OFFSET_SERVANT_CE`（x 绝对，y 相对「从者」标签行）。
+    门槛比编队页（0.45 / 0.02）高得多：助战页的礼装条与 EquipFace 向量库
+    不是同一套素材，实测「最高分」只是误判（见模块 docstring）。所以这里
+    宁可认不出（fail-closed），也不给条目安一个错误礼装——带礼装条件的
+    候选由 `SupportConfig.candidate_dicts` 的去礼装降级级兜住。
+    """
+    if ce_library is None:
+        return None
+    x, dy, w, h = OFFSET_SERVANT_CE
+    y = int(label_y) + dy
+    if frame is None or y < 0 or y + h > frame.shape[0] or x + w > frame.shape[1]:
+        return None
+    try:
+        hit = ce_library.identify_card(frame, (x, y, w, h))
+    except Exception:  # noqa: BLE001 - 识别失败按认不出处理
+        return None
+    if hit is None or not getattr(hit, "accepted", False):
+        return None
+    if hit.score < min_score or hit.margin < min_margin:
+        return None
+    return hit
+
+
 def read_entries(
     frame,
     ocr: Callable[[tuple[int, int, int, int]], str],
@@ -458,6 +528,7 @@ def read_entries(
     servant_vocab: NameVocabulary | None = None,
     treasure_vocab: NameVocabulary | None = None,
     servant_index: object | None = None,
+    ce_library: object | None = None,
 ) -> list[SupportEntry]:
     """读一屏助战列表。
 
@@ -490,6 +561,7 @@ def read_entries(
         has_friend = has_friend_marks(ocr, label_y)
         is_guest = (not has_friend) and (label_y < 320)
         player_name = "" if is_guest else read_player_name(ocr, label_y)
+        ce_hit = identify_support_ce(frame, label_y, ce_library)
 
         entries.append(
             SupportEntry(
@@ -503,6 +575,7 @@ def read_entries(
                 class_name=_class_of(servant_ids, servant_index),
                 is_guest=is_guest,
                 player_name=player_name,
+                ce_ids=(str(ce_hit.ce_id),) if ce_hit is not None else (),
             )
         )
     return entries
@@ -617,6 +690,15 @@ def entry_matches(entry: SupportEntry, cand: SupportCandidate) -> bool:
         if not name_match(entry.treasure_name or entry.treasure_text, cand.treasure):
             return False
 
+    if cand.ce_ids:
+        # 礼装只有图片没有文字：ID 是唯一判据，认不出的条目（ce_ids 为空）
+        # 一律不匹配（fail-closed）。
+        if not set(cand.ce_ids) & set(entry.ce_ids):
+            return False
+    elif cand.ce:
+        if not name_match(entry.ce_name or entry.ce_text, cand.ce):
+            return False
+
     if cand.player:
         # 好友名用子串：OCR 会把装饰符号（🌙✨）和等级一起带进来，
         # 精确相等几乎不可能命中。真子串仍然足够精确（玩家名很少互为子串）。
@@ -722,8 +804,9 @@ def load_treasure_vocabulary(path: "str | None" = None) -> NameVocabulary:
 def load_ce_vocabulary(path: "str | None" = None) -> NameVocabulary:
     """普通礼装 CE 词表（2709 条）。
 
-    ⚠ **助战条目上不显示普通礼装**，这张表是给编队页用的。
-    助战选择请用 `load_treasure_vocabulary`。
+    ⚠ **助战条目上的礼装只有图片、没有文字**（见模块 docstring 的术语表），
+    这张表用于编队页与助站设置（GUI 选礼装名 / 查礼装 ID）；
+    助战条目的礼装靠 `identify_support_ce` 的图像识别，不走这张词表。
     """
     import json  # noqa: PLC0415
     from pathlib import Path  # noqa: PLC0415
@@ -735,12 +818,16 @@ def load_ce_vocabulary(path: "str | None" = None) -> NameVocabulary:
 
 __all__ = [
     "NameVocabulary",
+    "OFFSET_SERVANT_CE",
+    "SUPPORT_CE_MIN_MARGIN",
+    "SUPPORT_CE_MIN_SCORE",
     "SupportCandidate",
     "SupportEntry",
     "servant_name_point",
     "edit_distance",
     "entry_matches",
     "find_label_rows",
+    "identify_support_ce",
     "load_ce_vocabulary",
     "load_servant_vocabulary",
     "load_treasure_vocabulary",

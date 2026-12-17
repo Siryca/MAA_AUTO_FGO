@@ -12,6 +12,7 @@ from agent.custom.auto_battle import AutoBattleAction
 from agent.custom.ensure_home import EnsureHomeAction
 from agent.custom.identify_formation import IdentifyFormationAction
 from agent.custom.select_daily import SelectDailyQuestAction
+from agent.custom.select_fixed_quest import SelectFixedQuestAction
 from agent.custom.select_support import SelectSupportAction
 
 __all__ = [
@@ -19,6 +20,7 @@ __all__ = [
     "EnsureHomeAction",
     "IdentifyFormationAction",
     "SelectDailyQuestAction",
+    "SelectFixedQuestAction",
     "SelectSupportAction",
     "register_all",
 ]
@@ -30,4 +32,5 @@ def register_all(resource) -> None:
     resource.register_custom_action("ensure_home", EnsureHomeAction())
     resource.register_custom_action("identify_formation", IdentifyFormationAction())
     resource.register_custom_action("select_daily_quest", SelectDailyQuestAction())
+    resource.register_custom_action("select_fixed_quest", SelectFixedQuestAction())
     resource.register_custom_action("select_support", SelectSupportAction())

@@ -373,6 +373,51 @@ class TestSupportConfigPage(unittest.TestCase):
             self.assertEqual(cfg.servant_ids, ("504500",))
             self.assertEqual(cfg.class_name, "Caster")
 
+    def test_ce_picker_save_and_default_empty(self):
+        import tempfile
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QMessageBox
+
+        from agent.battle.support_config import SupportConfigStore
+        from app.window import SupportConfigPage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "support.json"
+            page = SupportConfigPage()
+            page._store = SupportConfigStore(path)
+            page._load()
+            self.assertGreater(page._ce.count(), 1000)
+            self.assertEqual(page._ce.currentIndex(), 0)
+            self.assertIsNone(page._ce.currentData())
+            with patch.object(QMessageBox, "information", return_value=None):
+                page._save()
+            cfg = SupportConfigStore(path).load()
+            self.assertEqual(cfg.ce, "")
+            self.assertEqual(cfg.ce_ids, ())
+
+            page2 = SupportConfigPage()
+            page2._store = SupportConfigStore(path)
+            page2._load()
+            target = -1
+            for i in range(page2._ce.count()):
+                if "万华镜" in page2._ce.itemText(i):
+                    target = i
+                    break
+            self.assertGreater(target, 0)
+            page2._ce.setCurrentIndex(target)
+            with patch.object(QMessageBox, "information", return_value=None):
+                page2._save()
+            cfg = SupportConfigStore(path).load()
+            self.assertEqual(cfg.ce, "万华镜")
+            self.assertEqual(cfg.ce_ids, ("9400340",))
+
+            # 重新打开页面应回填到同一礼装
+            page3 = SupportConfigPage()
+            page3._store = SupportConfigStore(path)
+            page3._load()
+            self.assertEqual(page3._ce.currentData(), 9400340)
+
 
 @needs_pyside
 class TestAtlasPage(unittest.TestCase):

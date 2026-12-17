@@ -101,6 +101,61 @@ class TestSupportConfigStore(unittest.TestCase):
         chain = candidate_dicts(self.store.load())
         self.assertEqual(chain[0]["servant_ids"], ["504500"])
 
+    # ------------------------------------------------------------ 指定礼装
+    def test_ce_roundtrip_and_candidate_chain(self):
+        self.store.set(
+            SupportConfig(
+                servant="摩根",
+                class_name="Berserker",
+                ce="万华镜",
+                ce_ids=("9400340",),
+                player="伊兰迪斯",
+            )
+        )
+        cfg = self.store.load()
+        self.assertEqual(cfg.ce, "万华镜")
+        self.assertEqual(cfg.ce_ids, ("9400340",))
+        chain = candidate_dicts(cfg)
+        # 0：从者 + 礼装 + 好友名（最严）
+        self.assertEqual(chain[0]["servant"], "摩根")
+        self.assertEqual(chain[0]["ce"], "万华镜")
+        self.assertEqual(chain[0]["ce_ids"], ["9400340"])
+        self.assertEqual(chain[0]["player"], "伊兰迪斯")
+        # 1：去掉礼装条件，保留从者/好友名（礼装认不出时的降级）
+        self.assertEqual(chain[1]["servant"], "摩根")
+        self.assertNotIn("ce", chain[1])
+        self.assertNotIn("ce_ids", chain[1])
+        self.assertEqual(chain[2], {"class_name": "Berserker"})
+        self.assertEqual(chain[3]["source"], SOURCE_GUEST)
+        self.assertEqual(chain[4]["source"], SOURCE_ANY)
+
+    def test_ce_only_without_servant_does_not_insert_empty_candidate(self):
+        chain = candidate_dicts(SupportConfig(servant="", class_name="Caster", ce="万华镜"))
+        self.assertEqual(chain[0]["ce"], "万华镜")
+        # 没从者/好友名时不插「去礼装」空候选，下一条直接是职阶兜底。
+        self.assertEqual(chain[1], {"class_name": "Caster"})
+
+    def test_without_ce_chain_is_unchanged(self):
+        chain = candidate_dicts(
+            SupportConfig(servant="摩根", class_name="Berserker", player="伊兰迪斯")
+        )
+        self.assertEqual(len(chain), 4)
+        self.assertEqual(chain[0]["servant"], "摩根")
+        self.assertNotIn("ce", chain[0])
+        self.assertEqual(chain[1], {"class_name": "Berserker"})
+
+    def test_ce_ids_reject_non_digits_and_accept_legacy_string(self):
+        self.path.write_text(
+            '{"servant":"摩根","ce":"万华镜","ce_ids":"9400340"}',
+            encoding="utf-8",
+        )
+        self.assertEqual(self.store.load().ce_ids, ("9400340",))
+        self.path.write_text(
+            '{"servant":"摩根","ce_ids":["9400340","abc",""]}',
+            encoding="utf-8",
+        )
+        self.assertEqual(self.store.load().ce_ids, ("9400340",))
+
 
 if __name__ == "__main__":
     unittest.main()

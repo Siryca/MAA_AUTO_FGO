@@ -1254,6 +1254,63 @@ class TestSupportSelect(unittest.TestCase):
                         roi=(470, 160, 180, 70))
         self.assertFalse(hit.matched, "助战页不该命中「+助战」按钮")
 
+    # ---- 指定礼装 ----
+
+    def test_ce_ids_match_and_fail_closed(self):
+        """带礼装 ID 的候选：ID 相交才命中；条目录不出礼装时不命中。"""
+        from agent.flow.support_select import SupportCandidate, SupportEntry, entry_matches
+
+        entry = SupportEntry(row_y=285, servant_name="摩根", ce_ids=("9400340",))
+        self.assertTrue(entry_matches(entry, SupportCandidate(ce_ids=("9400340",))))
+        self.assertFalse(entry_matches(entry, SupportCandidate(ce_ids=("9807840",))))
+        # 认不出礼装的条目（ce_ids 为空）→ fail-closed
+        blind = SupportEntry(row_y=285, servant_name="摩根")
+        self.assertFalse(entry_matches(blind, SupportCandidate(ce_ids=("9400340",))))
+        # 没设礼装条件的候选不受影响
+        self.assertTrue(entry_matches(blind, SupportCandidate(servant="摩根")))
+
+    def test_ce_name_fallback_match(self):
+        from agent.flow.support_select import SupportCandidate, SupportEntry, entry_matches
+
+        entry = SupportEntry(row_y=285, servant_name="摩根", ce_name="万华镜")
+        self.assertTrue(entry_matches(entry, SupportCandidate(servant="摩根", ce="万华镜")))
+        self.assertFalse(entry_matches(entry, SupportCandidate(servant="摩根", ce="黑杯")))
+
+    def test_identify_support_ce_requires_high_score(self):
+        """助战页礼装门槛 0.80：低分误判一律返回 None。"""
+        from types import SimpleNamespace
+
+        import numpy as np
+
+        from agent.flow.support_select import identify_support_ce
+
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+
+        class _Lib:
+            def __init__(self, hit):
+                self.hit = hit
+                self.calls = []
+
+            def identify_card(self, frame_, box):
+                self.calls.append(box)
+                return self.hit
+
+        good = SimpleNamespace(ce_id=9400340, score=0.88, margin=0.12, accepted=True)
+        lib = _Lib(good)
+        hit = identify_support_ce(frame, 297, lib)
+        self.assertIs(hit, good)
+        # 几何：x=52, y=label_y+25, w=155, h=49
+        self.assertEqual(lib.calls[0], (52, 322, 155, 49))
+
+        low = SimpleNamespace(ce_id=9400340, score=0.65, margin=0.12, accepted=True)
+        self.assertIsNone(identify_support_ce(frame, 297, _Lib(low)))
+        narrow = SimpleNamespace(ce_id=9400340, score=0.90, margin=0.03, accepted=True)
+        self.assertIsNone(identify_support_ce(frame, 297, _Lib(narrow)))
+        rejected = SimpleNamespace(ce_id=9400340, score=0.99, margin=0.5, accepted=False)
+        self.assertIsNone(identify_support_ce(frame, 297, _Lib(rejected)))
+        self.assertIsNone(identify_support_ce(frame, 297, None))
+        self.assertIsNone(identify_support_ce(np.zeros((100, 100, 3), dtype=np.uint8), 297, lib))
+
 
 class TestBattleTracker(unittest.TestCase):
     def test_advance_only_forward(self):

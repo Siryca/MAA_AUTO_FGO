@@ -87,8 +87,10 @@ def _is_strict_candidate(cand) -> bool:
         cand.player
         or cand.servant
         or cand.treasure
+        or cand.ce
         or cand.servant_ids
         or cand.treasure_ids
+        or cand.ce_ids
         or cand.class_name
         or cand.min_level is not None
     )
@@ -190,6 +192,10 @@ class SelectSupportAction(CustomAction):
             ocr = MaaFWOcr(context_)
             servant_vocab = load_servant_vocabulary()
             treasure_vocab = load_treasure_vocabulary()
+            # 礼装缩略条识别（只有图片没有文字）：没有索引时传 None，
+            # 条目的 ce_ids 留空 → 带礼装条件的候选 fail-closed，由配置链的
+            # 去礼装降级级兜住。
+            ce_library = context.get_ce_library()
 
             swipe = context.swipe_adapter(context_)
             # **只为首要条件滚动**，其余条件都算兜底。
@@ -222,6 +228,7 @@ class SelectSupportAction(CustomAction):
                     servant_vocab=servant_vocab,
                     treasure_vocab=treasure_vocab,
                     servant_index=index,
+                    ce_library=ce_library,
                 )
                 if not entries:
                     if exhausted and back_scrolls < _MAX_BACK_SCROLLS:
@@ -345,8 +352,10 @@ def _candidate_from_dict(item: dict) -> "SupportCandidate":
     return SupportCandidate(
         servant=str(item.get("servant", "") or ""),
         treasure=str(item.get("treasure", "") or ""),
+        ce=str(item.get("ce", "") or ""),
         servant_ids=tuple(str(x) for x in (item.get("servant_ids") or ())),
         treasure_ids=tuple(str(x) for x in (item.get("treasure_ids") or ())),
+        ce_ids=tuple(str(x) for x in (item.get("ce_ids") or ())),
         class_name=item.get("class_name") or None,
         min_level=item.get("min_level"),
         player=str(item.get("player", "") or ""),
@@ -359,31 +368,30 @@ def _merge_candidates(preferred: list[dict], existing: list["SupportCandidate"])
     """把用户偏好插到最前，并去重（保持顺序）。"""
     out: list["SupportCandidate"] = []
     seen: set[tuple] = set()
-    for item in preferred:
-        cand = _candidate_from_dict(item)
-        key = (
+
+    def key_of(cand) -> tuple:
+        return (
             cand.servant,
             cand.servant_ids,
             cand.treasure,
+            cand.treasure_ids,
+            cand.ce,
+            cand.ce_ids,
             cand.player,
             cand.class_name,
             cand.source,
             cand.min_level,
         )
+
+    for item in preferred:
+        cand = _candidate_from_dict(item)
+        key = key_of(cand)
         if key in seen:
             continue
         seen.add(key)
         out.append(cand)
     for cand in existing:
-        key = (
-            cand.servant,
-            cand.servant_ids,
-            cand.treasure,
-            cand.player,
-            cand.class_name,
-            cand.source,
-            cand.min_level,
-        )
+        key = key_of(cand)
         if key in seen:
             continue
         seen.add(key)

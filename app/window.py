@@ -108,6 +108,40 @@ def _build_index() -> ServantIndex | None:
         return None
 
 
+def _build_ce_entries() -> list[tuple[int, str, int]]:
+    """礼装下拉列表数据：[(ce_id, 中文名, 稀有度)]，按稀有度降序、名字排序。
+
+    来自数据资源图鉴（chaldea craft_essence，2757 条）；索引缺失时返回空表，
+    「指定礼装」降级为手输名字（名字只做展示与日志，匹配靠 ce_ids）。
+    """
+    try:
+        atlas = load_atlas()
+    except Exception:  # noqa: BLE001
+        return []
+    if atlas is None:
+        return []
+    out: list[tuple[int, str, int]] = []
+    try:
+        entries = atlas.entries("craft_essence")
+    except Exception:  # noqa: BLE001
+        return []
+    for entry in entries:
+        try:
+            ce_id = int(entry.entry_id)
+        except (TypeError, ValueError):
+            continue
+        name = str(entry.display_name or "").strip()
+        if not name:
+            continue
+        try:
+            rarity = int(entry.rarity or 0)
+        except (TypeError, ValueError):
+            rarity = 0
+        out.append((ce_id, name, rarity))
+    out.sort(key=lambda item: (-item[2], item[1]))
+    return out
+
+
 def _open_path(path: Path) -> None:
     """在资源管理器里打开目录/文件；失败只记日志。"""
     try:
@@ -1908,7 +1942,7 @@ class SettingsPage(QWidget):
 
 
 class SupportConfigPage(QWidget):
-    """助战选择偏好：职阶筛选 + 指定从者（可搜索）/ 好友名 / 来源。"""
+    """助战选择偏好：职阶筛选 + 指定从者（可搜索）/ 指定礼装 / 好友名 / 来源。"""
 
     _ROLE_ID = int(Qt.ItemDataRole.UserRole)
     _ROLE_CLASS = int(Qt.ItemDataRole.UserRole) + 1
@@ -1924,6 +1958,7 @@ class SupportConfigPage(QWidget):
         self._index = servant_index if servant_index is not None else _build_index()
         self._entries = self._index.all_entries() if self._index is not None else []
         self._by_id = {str(e.servant_id): e for e in self._entries}
+        self._ce_entries = _build_ce_entries()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -1936,6 +1971,8 @@ class SupportConfigPage(QWidget):
         hint = QLabel(
             "先选职阶筛选列表，再输入从者名搜索（支持中文名/别名）。"
             "指定从者优先；找不到时按职阶 → 客将 → 任意一条兜底，不会卡住。"
+            "指定礼装为可选条件（例：万华镜）：助战条目上的礼装只有图片、"
+            "现有图像索引认不准，认不出时自动退回只按从者/好友名选。"
         )
         hint.setWordWrap(True)
         hint.setObjectName("muted")
@@ -1966,6 +2003,20 @@ class SupportConfigPage(QWidget):
         self._servant.setCompleter(completer)
         form.addRow("指定从者", self._servant)
 
+        self._ce = QComboBox()
+        self._ce.setEditable(True)
+        self._ce.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self._ce.setMaxVisibleItems(18)
+        self._ce.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._ce.setMinimumContentsLength(36)
+        self._ce.lineEdit().setPlaceholderText("留空 = 不指定；输入礼装名搜索，例：万华镜")
+        ce_completer = QCompleter(self._ce.model(), self)
+        ce_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        ce_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        ce_completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self._ce.setCompleter(ce_completer)
+        form.addRow("指定礼装", self._ce)
+
         self._player = QLineEdit()
         self._player.setPlaceholderText("可选；例：伊兰迪斯")
         form.addRow("好友名", self._player)
@@ -1995,6 +2046,7 @@ class SupportConfigPage(QWidget):
         layout.addStretch(1)
 
         self._populate_servants()
+        self._populate_ce()
         self._load()
         self._class_filter.currentIndexChanged.connect(self._on_class_filter)
         self._servant.currentIndexChanged.connect(self._on_servant_changed)
@@ -2035,11 +2087,33 @@ class SupportConfigPage(QWidget):
         finally:
             self._servant.blockSignals(False)
 
+    def _populate_ce(self, preserve_id: str | None = None) -> None:
+        """填充「指定礼装」下拉：第 0 项「（不指定）」，其余为图鉴里的概念礼装。"""
+        current = preserve_id
+        if current is None and self._ce.currentData() is not None:
+            current = str(self._ce.currentData())
+        self._ce.blockSignals(True)
+        try:
+            self._ce.clear()
+            self._ce.addItem("（不指定）", None)
+            for ce_id, name, rarity in self._ce_entries:
+                label = f"{name} · ★{rarity}" if rarity else name
+                self._ce.addItem(label, ce_id)
+                row = self._ce.count() - 1
+                self._ce.setItemData(row, name, self._ROLE_NAME)
+            if current is not None and str(current).isdigit():
+                found = self._ce.findData(int(current))
+                if found >= 0:
+                    self._ce.setCurrentIndex(found)
+        finally:
+            self._ce.blockSignals(False)
+
     def reload_index(self) -> None:
         """数据热更安装后重读索引，不必重启客户端。"""
         self._index = _build_index()
         self._entries = self._index.all_entries() if self._index is not None else []
         self._by_id = {str(e.servant_id): e for e in self._entries}
+        self._ce_entries = _build_ce_entries()
         self._data_info.setText(self._describe_index())
         self._class_filter.blockSignals(True)
         try:
@@ -2056,6 +2130,7 @@ class SupportConfigPage(QWidget):
         finally:
             self._class_filter.blockSignals(False)
         self._populate_servants()
+        self._populate_ce()
         self._load()
 
     # ---------------------------------------------------------------- 事件
@@ -2100,6 +2175,20 @@ class SupportConfigPage(QWidget):
                 if found >= 0:
                     self._servant.setCurrentIndex(found)
 
+        # 指定礼装：优先按图鉴 ID 定位；旧/手输配置只带名字时按名字回查。
+        self._ce.setCurrentIndex(0)
+        if cfg.ce_ids and str(cfg.ce_ids[0]).isdigit():
+            found = self._ce.findData(int(cfg.ce_ids[0]))
+            if found >= 0:
+                self._ce.setCurrentIndex(found)
+        if self._ce.currentIndex() <= 0 and cfg.ce:
+            self._ce.setEditText(cfg.ce)
+            exact_ce = [item for item in self._ce_entries if item[1] == cfg.ce]
+            if len(exact_ce) == 1:
+                found = self._ce.findData(exact_ce[0][0])
+                if found >= 0:
+                    self._ce.setCurrentIndex(found)
+
     def _save(self) -> None:
         index = self._servant.currentIndex()
         servant = self._servant.currentText().strip()
@@ -2113,15 +2202,33 @@ class SupportConfigPage(QWidget):
                 ids = (str(raw_id),)
         elif self._servant.currentText().strip() in ("", "（不指定，按职阶兜底）"):
             servant = ""
+
+        ce_index = self._ce.currentIndex()
+        ce = self._ce.currentText().strip()
+        ce_ids: tuple[str, ...] = ()
+        if ce_index == 0:
+            ce = ""
+        elif ce_index > 0:
+            ce = str(self._ce.itemData(ce_index, self._ROLE_NAME) or ce)
+            raw_ce_id = self._ce.itemData(ce_index)
+            if raw_ce_id is not None:
+                ce_ids = (str(raw_ce_id),)
+        elif ce in ("", "（不指定）"):
+            ce = ""
+
         cfg = SupportConfig(
             servant=servant,
             player=self._player.text().strip(),
             class_name=str(self._class.currentData() or ""),
             source=str(self._source.currentData() or "any"),
             servant_ids=ids,
+            ce=ce,
+            ce_ids=ce_ids,
         )
         cfg = self._store.set(cfg)
         target = cfg.servant or f"职阶 {cfg.class_name}"
+        if cfg.ce:
+            target += f" · 礼装 {cfg.ce}"
         self._status.setText(f"已保存：{target}（来源 {SOURCE_LABELS.get(cfg.source, cfg.source)}）")
         QMessageBox.information(self, "已保存", "助战设置已保存，下次任务生效。")
 
