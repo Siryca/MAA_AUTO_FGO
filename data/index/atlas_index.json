@@ -3,58 +3,58 @@
   "meta": {
     "schema_version": 1,
     "source": "chaldea",
-    "data_version": "2026-12-16T07:15:40",
+    "data_version": "2026-12-17T09:07:36",
     "game": {
-      "timestamp": 1797405340,
-      "utc": "2026-12-16T07:15:40",
+      "timestamp": 1797498456,
+      "utc": "2026-12-17T09:07:36",
       "minimal_app": "2.5.22"
     },
     "source_files": {
-      "baseSkills.json": "be93481f0c1621dec4a34eaa3f76e7d2",
-      "baseTds.json": "ef7abd529640d668aec739b719e953f5",
-      "items.json": "7dbce26bbbfb30e607352621b4b8c812",
+      "baseSkills.json": "cda4af7281bda204d17a16778fc5fe2e",
+      "baseTds.json": "b66e3c3ce75e69347dab73b84e082a77",
+      "items.json": "3a60884e736c01fd4346d86947c1a39a",
       "wiki.craftEssences.1.json": "52294be461e2dfdadb0d12bfdc39b713",
       "wiki.craftEssences.2.json": "bbeb158151a2b4de78a4a421c2009408",
       "wiki.craftEssences.3.json": "7d9f5643fb1ec4c0b67542f682c3a9ba",
       "wiki.craftEssences.4.json": "6f2307a463f0f057de530e6e0d41c636",
       "wiki.craftEssences.5.json": "e58fb886313e5df88ee31405d53b4f5e",
-      "wiki.craftEssences.6.json": "a8994e9d58f2280e9bfca1a43fe2ee87",
-      "wars.1.json": "0f54cecd21537b1466a4a4678efba93c",
-      "wars.2.json": "02a8f9c74c4d90a64d7448142f53c26c",
+      "wiki.craftEssences.6.json": "377d5453e6a1ebc7b8772a4eeaa02b82",
+      "wars.1.json": "b5bbedc3e8ed981a2b8b099e8cece267",
+      "wars.2.json": "f13f3e136bacca447099df95e94da69e",
       "wars.3.json": "e51a95df2cf03d8ce7dd879d5a6d7375",
       "wars.4.json": "ad8add2143008f08d811ab8676e47ce3",
       "wars.5.json": "96efbfe02577120775004fabd3e88367",
       "wars.6.json": "fb3d93930b5c81a8a64327419488fae0",
-      "servants.1.json": "d1611d622a204cf5f33dd808b355e622",
-      "servants.2.json": "4f739bd4912898ea2ea002a8d9ba66da",
-      "servants.3.json": "8afad29daf2d1de52fd16bae4f3729f4",
-      "servants.4.json": "41cb66e6ec7892d9650afbcb891d8ed7",
-      "servants.5.json": "3f646f60c93d61d258fde3d8b99af53e",
+      "servants.1.json": "6ab29e8ad9dc2ccb246ac3bee33ef596",
+      "servants.2.json": "d9013e4b74a4da8e9004f92fbe20802f",
+      "servants.3.json": "3c8235c4e82299df3b8fc0b08d79ba58",
+      "servants.4.json": "d52603ecc386ccf84373e7f0b6627f69",
+      "servants.5.json": "8f50eeee01595416b4548c8ffa47a595",
       "craftEssences.1.json": "af8acefb38230034412b1f8d3c5adf52",
       "craftEssences.2.json": "382e32b0eea4539747f5885769223ecb",
       "craftEssences.3.json": "86b31ecc88eb94605a2db49263fa9ad7",
       "craftEssences.4.json": "a3de1710a7f30574530ac1c7f89792b3",
       "craftEssences.5.json": "40cb90243f4315406ab44772656f285a",
-      "craftEssences.6.json": "dc96fcf623f98dd57eabb6593dcd3113",
-      "commandCodes.json": "062080db0454ab6013e9db43e410601f",
+      "craftEssences.6.json": "aa742c4bfec2030a531c7f1d0bbd33af",
+      "commandCodes.json": "dc3bc597b3c2a76b612a0802435a0b3c",
       "mysticCodes.json": "379b7d47e59cc8c0e739cebab61d6748",
       "questPhases.1.json": "a956504f92555ce084d2e6512edcbd75",
       "questPhases.2.json": "8d92f4cc2de8f43ff5fec1d000256da9",
       "questPhases.3.json": "b31ae794abb3b5f1da4a7c70f1692691",
       "questPhases.4.json": "419e323ad4fe3d9a95b44f009e2d2d69",
-      "version.json": "d78297586d7529f2822caa2825c282df"
+      "version.json": "19e900c928a4afa45ce5dea45f507e5d"
     },
     "counts": {
-      "servant": 475,
-      "craft_essence": 2751,
-      "command_code": 236,
-      "item": 1997,
+      "servant": 477,
+      "craft_essence": 2757,
+      "command_code": 239,
+      "item": 2006,
       "mystic_code": 28,
       "quest": 343
     },
-    "entry_count": 5830,
-    "built_at": "2026-12-16T15:22:30+00:00",
-    "checksum": "668cd57c6c25fb8f495fc80aa95d5744ba482f9d4236eda60a61b2b7e11e6391"
+    "entry_count": 5850,
+    "built_at": "2026-12-17T10:56:46+00:00",
+    "checksum": "49d6d15c05f65215672a56507ca0638b875a6d4e602b186575122a3f46936a73"
   },
   "entries": {
     "servant": [
@@ -28557,6 +28557,126 @@
           ]
         ],
         "image": "https://static.atlasacademy.io/JP/Faces/f_25017000.png"
+      },
+      {
+        "id": 306500,
+        "no": 488,
+        "name": "ジャンヌ・ダルク・オルタ・サンタ",
+        "name_cn": "",
+        "subtitle": "Lancer · ★5",
+        "description": "",
+        "rarity": 5,
+        "tags": [
+          "Lancer",
+          "★5"
+        ],
+        "fields": [
+          [
+            "职阶",
+            "Lancer"
+          ],
+          [
+            "稀有度",
+            "★5"
+          ],
+          [
+            "Cost",
+            "16"
+          ],
+          [
+            "Lv 上限",
+            "90"
+          ],
+          [
+            "ATK",
+            "11,545"
+          ],
+          [
+            "HP",
+            "14,825"
+          ],
+          [
+            "卡组",
+            "绿卡 绿卡 蓝卡 蓝卡 红卡"
+          ],
+          [
+            "宝具",
+            "我が夢はここにありき"
+          ],
+          [
+            "技能",
+            "うたかたの夢を抱いて EX / 清厳にしてあたたかな夜 A / 祈りの果ての果て EX"
+          ],
+          [
+            "画师",
+            "武内崇"
+          ],
+          [
+            "CV",
+            "坂本真綾"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/Faces/f_3065000.png"
+      },
+      {
+        "id": 506100,
+        "no": 489,
+        "name": "天草四郎〔サンタ〕",
+        "name_cn": "",
+        "subtitle": "Caster · ★4",
+        "description": "",
+        "rarity": 4,
+        "tags": [
+          "Caster",
+          "★4"
+        ],
+        "fields": [
+          [
+            "职阶",
+            "Caster"
+          ],
+          [
+            "稀有度",
+            "★4"
+          ],
+          [
+            "Cost",
+            "12"
+          ],
+          [
+            "Lv 上限",
+            "80"
+          ],
+          [
+            "ATK",
+            "8,544"
+          ],
+          [
+            "HP",
+            "12,127"
+          ],
+          [
+            "卡组",
+            "绿卡 蓝卡 蓝卡 红卡 红卡"
+          ],
+          [
+            "宝具",
+            "暗黒聖夜に祝福を！"
+          ],
+          [
+            "技能",
+            "クラップ・ユア・ハンズ A / クネヒト・ループレヒト B / アンチクリスマス EX"
+          ],
+          [
+            "画师",
+            "近衛乙嗣"
+          ],
+          [
+            "CV",
+            "内山昂輝"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/Faces/f_5061000.png"
       }
     ],
     "craft_essence": [
@@ -142357,6 +142477,276 @@
         "image": "https://static.atlasacademy.io/JP/EquipFaces/f_93127000.png"
       },
       {
+        "id": 9409800,
+        "no": 2725,
+        "name": "アーチ・スマイリング",
+        "name_cn": "",
+        "subtitle": "概念礼装 · ★5",
+        "description": "",
+        "rarity": 5,
+        "tags": [
+          "★5"
+        ],
+        "fields": [
+          [
+            "图鉴号",
+            "2725"
+          ],
+          [
+            "稀有度",
+            "★5"
+          ],
+          [
+            "Cost",
+            "12"
+          ],
+          [
+            "ATK",
+            "1,000"
+          ],
+          [
+            "HP",
+            "1,600"
+          ],
+          [
+            "技能效果",
+            "自身に無敵状態(2回)を付与＆〔混沌〕特攻状態を25%付与；ゴシックベルのドロップ獲得数を1個増やす【『清麗の夜は仄かな淡雪のようで』イベント期間限定】"
+          ],
+          [
+            "最大解放",
+            "自身に無敵状態(2回)を付与＆〔混沌〕特攻状態を30%付与；ゴシックベルのドロップ獲得数を2個増やす【『清麗の夜は仄かな淡雪のようで』イベント期間限定】"
+          ],
+          [
+            "画师",
+            "ぴおてぐ"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/EquipFaces/f_94098000.png"
+      },
+      {
+        "id": 9409810,
+        "no": 2726,
+        "name": "聖夜の一頁",
+        "name_cn": "",
+        "subtitle": "概念礼装 · ★4",
+        "description": "",
+        "rarity": 4,
+        "tags": [
+          "★4"
+        ],
+        "fields": [
+          [
+            "图鉴号",
+            "2726"
+          ],
+          [
+            "稀有度",
+            "★4"
+          ],
+          [
+            "Cost",
+            "9"
+          ],
+          [
+            "ATK",
+            "750"
+          ],
+          [
+            "HP",
+            "1,200"
+          ],
+          [
+            "技能效果",
+            "自身に毎ターンNP4%獲得状態を付与＆Quickカード性能を3%アップ＆Artsカード性能を3%アップ＆宝具威力を3%アップ；シェイドクッキーのドロップ獲得数を1個増やす【『清麗の夜は仄かな淡雪のようで』イベント期間限定】"
+          ],
+          [
+            "最大解放",
+            "自身に毎ターンNP5%獲得状態を付与＆Quickカード性能を5%アップ＆Artsカード性能を5%アップ＆宝具威力を5%アップ；シェイドクッキーのドロップ獲得数を2個増やす【『清麗の夜は仄かな淡雪のようで』イベント期間限定】"
+          ],
+          [
+            "画师",
+            "カリマリカ"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/EquipFaces/f_94098100.png"
+      },
+      {
+        "id": 9409820,
+        "no": 2727,
+        "name": "嗤う傍聴者",
+        "name_cn": "",
+        "subtitle": "概念礼装 · ★3",
+        "description": "",
+        "rarity": 3,
+        "tags": [
+          "★3"
+        ],
+        "fields": [
+          [
+            "图鉴号",
+            "2727"
+          ],
+          [
+            "稀有度",
+            "★3"
+          ],
+          [
+            "Cost",
+            "5"
+          ],
+          [
+            "ATK",
+            "1,000"
+          ],
+          [
+            "技能效果",
+            "自身に〔秩序〕特攻状態を15%付与；ノワールキャンドルのドロップ獲得数を1個増やす【『清麗の夜は仄かな淡雪のようで』イベント期間限定】"
+          ],
+          [
+            "最大解放",
+            "自身に〔秩序〕特攻状態を20%付与；ノワールキャンドルのドロップ獲得数を2個増やす【『清麗の夜は仄かな淡雪のようで』イベント期間限定】"
+          ],
+          [
+            "画师",
+            "魔無王罪"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/EquipFaces/f_94098200.png"
+      },
+      {
+        "id": 9409830,
+        "no": 2728,
+        "name": "白雪と共に",
+        "name_cn": "",
+        "subtitle": "概念礼装 · ★5",
+        "description": "",
+        "rarity": 5,
+        "tags": [
+          "★5"
+        ],
+        "fields": [
+          [
+            "图鉴号",
+            "2728"
+          ],
+          [
+            "稀有度",
+            "★5"
+          ],
+          [
+            "Cost",
+            "12"
+          ],
+          [
+            "ATK",
+            "1,000"
+          ],
+          [
+            "HP",
+            "1,600"
+          ],
+          [
+            "技能效果",
+            "自身のBusterカード性能を8%アップ＆〔毒〕特攻状態を15%付与＆NPを30%チャージした状態でバトルを開始する；わるい子くつしたのドロップ獲得数を1個増やす【『清麗の夜は仄かな淡雪のようで』イベント期間限定】"
+          ],
+          [
+            "最大解放",
+            "自身のBusterカード性能を10%アップ＆〔毒〕特攻状態を20%付与＆NPを50%チャージした状態でバトルを開始する；わるい子くつしたのドロップ獲得数を2個増やす【『清麗の夜は仄かな淡雪のようで』イベント期間限定】"
+          ],
+          [
+            "画师",
+            "小夜子"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/EquipFaces/f_94098300.png"
+      },
+      {
+        "id": 9312720,
+        "no": 2729,
+        "name": "背を押してくれたもの",
+        "name_cn": "",
+        "subtitle": "概念礼装 · ★4",
+        "description": "",
+        "rarity": 4,
+        "tags": [
+          "★4"
+        ],
+        "fields": [
+          [
+            "图鉴号",
+            "2729"
+          ],
+          [
+            "稀有度",
+            "★4"
+          ],
+          [
+            "Cost",
+            "9"
+          ],
+          [
+            "ATK",
+            "100"
+          ],
+          [
+            "HP",
+            "100"
+          ],
+          [
+            "技能效果",
+            "[servantName 306500](ランサー)装備時のみ、自身がフィールドにいる間、味方全体の宝具威力を10%アップ＆〔混沌〕特攻状態を15%付与"
+          ],
+          [
+            "画师",
+            "たつよ"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/EquipFaces/f_93127200.png"
+      },
+      {
+        "id": 9312730,
+        "no": 2730,
+        "name": "悪い子用プレゼント袋",
+        "name_cn": "",
+        "subtitle": "概念礼装 · ★4",
+        "description": "",
+        "rarity": 4,
+        "tags": [
+          "★4"
+        ],
+        "fields": [
+          [
+            "图鉴号",
+            "2730"
+          ],
+          [
+            "稀有度",
+            "★4"
+          ],
+          [
+            "Cost",
+            "9"
+          ],
+          [
+            "ATK",
+            "100"
+          ],
+          [
+            "HP",
+            "100"
+          ],
+          [
+            "技能效果",
+            "[servantName 506100](キャスター)装備時のみ、自身に毎ターンスター8個獲得状態を付与 ＋ 自身がフィールドにいる間、味方全体に〔秩序〕特攻状態を8%付与＆〔善〕特攻状態を8%付与"
+          ],
+          [
+            "画师",
+            "サクマミツロ"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/EquipFaces/f_93127300.png"
+      },
+      {
         "id": 90086002,
         "no": 102019,
         "name": "简中版3周年纪念",
@@ -149890,6 +150280,87 @@
           ]
         ],
         "image": "https://static.atlasacademy.io/JP/CommandCodes/c_8402390.png"
+      },
+      {
+        "id": 8402400,
+        "no": 237,
+        "name": "救済の令印",
+        "name_cn": "",
+        "subtitle": "指令纹章 · ★3",
+        "description": "聖杯を巡る戦いで人類の救済を目指した裁定者、\n彼の手に宿った令呪。\n\n己を旗印とした戦いで\n人の醜さと愚かさを知りながら、\nなお人類を愛し続けた。\n\n救えなかった者たちのため、\n数十年をかけて勝利への布石を打ち、\n古の女帝と共に再び戦場へ。",
+        "rarity": 3,
+        "tags": [
+          "★3"
+        ],
+        "fields": [
+          [
+            "图鉴号",
+            "237"
+          ],
+          [
+            "稀有度",
+            "★3"
+          ],
+          [
+            "画师",
+            "山崎晴信"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/CommandCodes/c_8402400.png"
+      },
+      {
+        "id": 8402410,
+        "no": 238,
+        "name": "聖夜のカトラリー",
+        "name_cn": "",
+        "subtitle": "指令纹章 · ★4",
+        "description": "金平糖の精が手にする、\n銀のケーキフォークとナイフ。\n\nナイフが何でもすらりと切り分け、\nフォークは悪い子にチクリとお仕置き。\n\n「くるみ割り人形」に憧れた少女は、\n夢見たバレリーナとして王子様と優雅に舞い、\n聖夜を彩っていく。",
+        "rarity": 4,
+        "tags": [
+          "★4"
+        ],
+        "fields": [
+          [
+            "图鉴号",
+            "238"
+          ],
+          [
+            "稀有度",
+            "★4"
+          ],
+          [
+            "画师",
+            "角田空"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/CommandCodes/c_8402410.png"
+      },
+      {
+        "id": 8402420,
+        "no": 239,
+        "name": "竜の魔女",
+        "name_cn": "",
+        "subtitle": "指令纹章 · ★5",
+        "description": "「ほら、シャッキリしなさい！\n　さっさと立つ！\n　あのね、こっちはとっくに燃やす準備はできてるの。\n\n　とりあえず邪魔するヤツは全部消し炭でいいわね？\n　途中ではぐれたら\n　容赦なく置いていくから覚悟しなさいよ。\n\n　さ、マスターちゃん行くわよ！\n　しっかりガッツリ掴まりなさいな！\n　それからニマニマ笑わないの！　放り投げるわよ！」",
+        "rarity": 5,
+        "tags": [
+          "★5"
+        ],
+        "fields": [
+          [
+            "图鉴号",
+            "239"
+          ],
+          [
+            "稀有度",
+            "★5"
+          ],
+          [
+            "画师",
+            "lack"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/CommandCodes/c_8402420.png"
       }
     ],
     "item": [
@@ -162179,6 +162650,33 @@
         "image": "https://static.atlasacademy.io/JP/Coins/306400.png"
       },
       {
+        "id": 30650001,
+        "no": 30650001,
+        "name": "サーヴァントコイン",
+        "name_cn": "从者币",
+        "subtitle": "道具 · 从者硬币",
+        "description": "【サーヴァント強化素材】\nサーヴァントの霊基のカケラ。",
+        "rarity": 0,
+        "tags": [
+          "从者硬币"
+        ],
+        "fields": [
+          [
+            "类型",
+            "从者硬币"
+          ],
+          [
+            "背景",
+            "silver"
+          ],
+          [
+            "道具 ID",
+            "30650001"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/Coins/306500.png"
+      },
+      {
         "id": 40010001,
         "no": 40010001,
         "name": "サーヴァントコイン",
@@ -165012,6 +165510,33 @@
           ]
         ],
         "image": "https://static.atlasacademy.io/JP/Coins/506000.png"
+      },
+      {
+        "id": 50610001,
+        "no": 50610001,
+        "name": "サーヴァントコイン",
+        "name_cn": "从者币",
+        "subtitle": "道具 · 从者硬币",
+        "description": "【サーヴァント強化素材】\nサーヴァントの霊基のカケラ。",
+        "rarity": 0,
+        "tags": [
+          "从者硬币"
+        ],
+        "fields": [
+          [
+            "类型",
+            "从者硬币"
+          ],
+          [
+            "背景",
+            "silver"
+          ],
+          [
+            "道具 ID",
+            "50610001"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/Coins/506100.png"
       },
       {
         "id": 60010001,
@@ -201138,6 +201663,195 @@
           ]
         ],
         "image": "https://static.atlasacademy.io/JP/Items/94054401.png"
+      },
+      {
+        "id": 94165401,
+        "no": 94165401,
+        "name": "ノワールキャンドル",
+        "name_cn": "",
+        "subtitle": "道具 · 活动道具",
+        "description": "【イベント収集アイテム】\n『清麗の夜は仄かな淡雪のようで』\nで手に入れた、漆黒のキャンドル。\n青白い炎が宵闇を静かに照らす。",
+        "rarity": 0,
+        "tags": [
+          "活动道具"
+        ],
+        "fields": [
+          [
+            "类型",
+            "活动道具"
+          ],
+          [
+            "背景",
+            "bronze"
+          ],
+          [
+            "道具 ID",
+            "94165401"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/Items/94165401.png"
+      },
+      {
+        "id": 94165402,
+        "no": 94165402,
+        "name": "シェイドクッキー",
+        "name_cn": "",
+        "subtitle": "道具 · 活动道具",
+        "description": "【イベント収集アイテム】\n『清麗の夜は仄かな淡雪のようで』\nで手に入れた、白黒のクッキー。\n切り絵の影のような模様が美しい。",
+        "rarity": 0,
+        "tags": [
+          "活动道具"
+        ],
+        "fields": [
+          [
+            "类型",
+            "活动道具"
+          ],
+          [
+            "背景",
+            "silver"
+          ],
+          [
+            "道具 ID",
+            "94165402"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/Items/94165402.png"
+      },
+      {
+        "id": 94165403,
+        "no": 94165403,
+        "name": "ゴシックベル",
+        "name_cn": "",
+        "subtitle": "道具 · 活动道具",
+        "description": "【イベント収集アイテム】\n『清麗の夜は仄かな淡雪のようで』\nで手に入れた、暗黒のベル。\n闇夜に重厚な音色を響かせる。",
+        "rarity": 0,
+        "tags": [
+          "活动道具"
+        ],
+        "fields": [
+          [
+            "类型",
+            "活动道具"
+          ],
+          [
+            "背景",
+            "gold"
+          ],
+          [
+            "道具 ID",
+            "94165403"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/Items/94165403.png"
+      },
+      {
+        "id": 94165404,
+        "no": 94165404,
+        "name": "ステンドケーキ",
+        "name_cn": "",
+        "subtitle": "道具 · 活动道具",
+        "description": "【イベント収集アイテム】\n『清麗の夜は仄かな淡雪のようで』\nで手に入れた、チョコケーキ。\nステンドグラスのように\n散りばめられた飴細工が煌めいている。",
+        "rarity": 0,
+        "tags": [
+          "活动道具"
+        ],
+        "fields": [
+          [
+            "类型",
+            "活动道具"
+          ],
+          [
+            "背景",
+            "gold"
+          ],
+          [
+            "道具 ID",
+            "94165404"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/Items/94165404.png"
+      },
+      {
+        "id": 94165405,
+        "no": 94165405,
+        "name": "わるい子くつした",
+        "name_cn": "",
+        "subtitle": "道具 · 活动道具",
+        "description": "【イベント収集アイテム】\n『清麗の夜は仄かな淡雪のようで』\nで手に入れた、黒いくつした。",
+        "rarity": 0,
+        "tags": [
+          "活动道具"
+        ],
+        "fields": [
+          [
+            "类型",
+            "活动道具"
+          ],
+          [
+            "背景",
+            "gold"
+          ],
+          [
+            "道具 ID",
+            "94165405"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/Items/94165405.png"
+      },
+      {
+        "id": 94165406,
+        "no": 94165406,
+        "name": "クリスマス2026交換券",
+        "name_cn": "",
+        "subtitle": "道具 · 选择券",
+        "description": "【イベント交換アイテム】\n『清麗の夜は仄かな淡雪のようで』\nで手に入れた、特別な交換券。",
+        "rarity": 0,
+        "tags": [
+          "选择券"
+        ],
+        "fields": [
+          [
+            "类型",
+            "选择券"
+          ],
+          [
+            "背景",
+            "gold"
+          ],
+          [
+            "道具 ID",
+            "94165406"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/Items/94165406.png"
+      },
+      {
+        "id": 94165407,
+        "no": 94165407,
+        "name": "無垢のペンダント",
+        "name_cn": "",
+        "subtitle": "道具 · 活动道具",
+        "description": "【霊基再臨素材】\n『清麗の夜は仄かな淡雪のようで』\nで手に入れた、\nカッコ良いペンダント。",
+        "rarity": 0,
+        "tags": [
+          "活动道具"
+        ],
+        "fields": [
+          [
+            "类型",
+            "活动道具"
+          ],
+          [
+            "背景",
+            "gold"
+          ],
+          [
+            "道具 ID",
+            "94165407"
+          ]
+        ],
+        "image": "https://static.atlasacademy.io/JP/Items/94165407.png"
       },
       {
         "id": 94167001,

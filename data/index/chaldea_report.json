@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-16T15:22:29+00:00",
+  "generated_at": "2026-12-17T10:56:45+00:00",
   "chaldea_dir": "chaldea/userdata/game",
-  "data_version": "2026-12-16T07:15:40",
-  "servant_count": 475,
+  "data_version": "2026-12-17T09:07:36",
+  "servant_count": 477,
   "class_counts": {
     "Saber": 59,
     "Archer": 52,
-    "Lancer": 56,
+    "Lancer": 57,
     "Rider": 52,
-    "Caster": 53,
+    "Caster": 54,
     "Assassin": 48,
     "Berserker": 49,
     "Shielder": 1,
@@ -22,7 +22,48 @@
     "Beast": 3
   },
   "cn_name_count": 474,
-  "added": [],
+  "added": [
+    {
+      "id": 306500,
+      "no": 488,
+      "name": "ジャンヌ・ダルク・オルタ・サンタ",
+      "name_cn": "",
+      "aliases": [
+        "ジャンヌ・ダルク・オルタ・サンタ",
+        "ジャンヌ"
+      ],
+      "class": "Lancer",
+      "rarity": 5,
+      "cards": [
+        "quick",
+        "quick",
+        "arts",
+        "arts",
+        "busters"
+      ],
+      "atk_max": 11545
+    },
+    {
+      "id": 506100,
+      "no": 489,
+      "name": "天草四郎〔サンタ〕",
+      "name_cn": "",
+      "aliases": [
+        "天草四郎〔サンタ〕",
+        "天草四郎"
+      ],
+      "class": "Caster",
+      "rarity": 4,
+      "cards": [
+        "quick",
+        "arts",
+        "arts",
+        "busters",
+        "busters"
+      ],
+      "atk_max": 8544
+    }
+  ],
   "removed": [],
   "changed": [],
   "warnings": []
