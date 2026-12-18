@@ -244,6 +244,26 @@ def controller_adapters(context):
     return screencap, click
 
 
+def app_control_adapters(context):
+    """把 MaaFW 原生 controller 包装成 start_app/stop_app 函数。
+
+    返回 (start_app, stop_app)：`start_app(package) -> bool` 启动（或唤起）
+    游戏；`stop_app(package) -> bool` force-stop。都是 MaaFW 的
+    `post_start_app` / `post_stop_app`，签名只收 intent/包名字符串。
+    """
+    controller = context.tasker.controller
+
+    def start_app(package: str) -> bool:
+        job = controller.post_start_app(str(package)).wait()
+        return bool(getattr(job.status, "succeeded", False))
+
+    def stop_app(package: str) -> bool:
+        job = controller.post_stop_app(str(package)).wait()
+        return bool(getattr(job.status, "succeeded", False))
+
+    return start_app, stop_app
+
+
 def long_press_adapter(context):
     """长按句柄：`long_press(x, y, hold_s) -> bool`。
 
