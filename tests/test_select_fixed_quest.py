@@ -227,7 +227,29 @@ class TestSelectFixedQuest(unittest.TestCase):
         result = nav.run()
         self.assertTrue(result.ok, result.reason)
         self.assertEqual(len(swipes), 1)
-        self.assertEqual(swipes[0], (1000, 560, 1000, 280, 400))
+        self.assertEqual(swipes[0], (1000, 600, 1000, 200, 400))
+        self.assertEqual(clicks, [(915, 230)])
+
+    def test_long_weekend_list_scrolls_past_old_8_screen_limit(self):
+        """2026-12-19 周末实机：列表有几十行，旧上限 8 屏漏掉整个宝物库段。
+
+        模拟 12 屏都没命中（超过旧上限 8）、第 13 屏才命中 → 必须能一路滚到。
+        """
+        frames = [_frame(i * 10) for i in range(13)]
+        calls = {"n": 0}
+
+        def list_items(_frame_obj):
+            calls["n"] += 1
+            if calls["n"] < 13:
+                return [OTHER_ROWS[0]]
+            return [OTHER_ROWS[2], QUEST_ROW]
+
+        nav, clicks, swipes = self._nav(
+            frames, list_items, AP_OK, refill=None, swipe=True
+        )
+        result = nav.run()
+        self.assertTrue(result.ok, result.reason)
+        self.assertEqual(len(swipes), 12)
         self.assertEqual(clicks, [(915, 230)])
 
     def test_reaches_bottom_then_scrolls_up(self):
@@ -240,8 +262,8 @@ class TestSelectFixedQuest(unittest.TestCase):
         self.assertIn("没有找到关卡行", result.reason)
         self.assertEqual(clicks, [])
         self.assertEqual(len(swipes), 2)
-        self.assertEqual(swipes[0], (1000, 560, 1000, 280, 400))
-        self.assertEqual(swipes[1], (1000, 280, 1000, 560, 400))
+        self.assertEqual(swipes[0], (1000, 600, 1000, 200, 400))
+        self.assertEqual(swipes[1], (1000, 200, 1000, 600, 400))
 
     def test_ocr_error_fails_closed_without_click(self):
         from agent.flow.select_fixed_quest import SelectFixedQuest

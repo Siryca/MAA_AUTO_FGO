@@ -210,44 +210,29 @@ class DailyQuestConfig:
 
         三项都可以为空：全空返回 []（走全局助战设置）。只填部分也允许：
         从者 / 好友名 / 礼装组合成一个候选；带礼装时再追加一条「去掉礼装」
-        的降级候选（助战页礼装缩略条识别是 fail-closed，认不出时退回只按
-        从者/好友名选，和全局 SupportConfig 同一套思路）。
+        的降级候选（与任务级指定助战共用 task_support.build_support_candidates）。
         """
+        from agent.flow.task_support import build_support_candidates  # noqa: PLC0415
+
         cfg = self.normalized()
-        base: dict[str, object] = {}
-        if cfg.support_servant:
-            base["servant"] = cfg.support_servant
-        if cfg.support_servant_ids:
-            base["servant_ids"] = list(cfg.support_servant_ids)
-        if cfg.support_friend:
-            base["player"] = cfg.support_friend
-        out: list[dict[str, object]] = []
-        if cfg.support_ce or cfg.support_ce_ids:
-            with_ce = dict(base)
-            if cfg.support_ce:
-                with_ce["ce"] = cfg.support_ce
-            if cfg.support_ce_ids:
-                with_ce["ce_ids"] = list(cfg.support_ce_ids)
-            out.append(with_ce)
-            if base:
-                out.append(base)
-        elif base:
-            out.append(base)
-        return out
+        return build_support_candidates(
+            servant=cfg.support_servant,
+            servant_ids=cfg.support_servant_ids,
+            ce=cfg.support_ce,
+            ce_ids=cfg.support_ce_ids,
+            friend=cfg.support_friend,
+        )
 
     def describe_support(self) -> str:
         """指定助战的一段人读文本（日志 / GUI）。"""
+        from agent.flow.task_support import describe_support_fields  # noqa: PLC0415
+
         cfg = self.normalized()
-        parts: list[str] = []
-        if cfg.support_servant:
-            parts.append(f"从者={cfg.support_servant}")
-        if cfg.support_ce:
-            parts.append(f"礼装={cfg.support_ce}")
-        if cfg.support_friend:
-            parts.append(f"好友={cfg.support_friend}")
-        if not parts:
-            return "指定助战：未指定（按「助战选择」页的全局设置）"
-        return "指定助战：" + "、".join(parts)
+        return describe_support_fields(
+            servant=cfg.support_servant,
+            ce=cfg.support_ce,
+            friend=cfg.support_friend,
+        )
 
     def describe(self, weekday: int | None = None) -> str:
         """给人看的一句话（日志 / GUI 预览）。"""

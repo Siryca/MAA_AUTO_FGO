@@ -185,16 +185,17 @@ class SelectSupportAction(CustomAction):
                 log.info("助战偏好：%s", preference)
             except Exception as exc:  # noqa: BLE001 - 配置坏不能阻断任务
                 log.warning("读取助战偏好失败，沿用 pipeline 候选：%s", exc)
-            # 每日任务设置里的「指定助战」（从者/礼装/好友，可都为空）插到最前；
-            # 由 select_daily_quest 在选关成功后写入，这里取走即清空，不串到别的任务。
+            # 任务级「指定助战」（每日任务设置里的从者/礼装/好友，或刷量子本
+            # 任务页右侧栏单独配的）插到最前；由选关动作在成功后写入，这里
+            # 取走即清空，不串到别的任务。
             try:
-                daily_extra = context.take_daily_support_candidates()
+                task_extra = context.take_task_support_candidates()
             except Exception as exc:  # noqa: BLE001
-                daily_extra = []
-                log.warning("读取每日任务指定助战失败：%s", exc)
-            if daily_extra:
-                candidates = _merge_candidates(daily_extra, candidates)
-                log.info("每日任务指定助战候选 %d 条已插到候选链最前", len(daily_extra))
+                task_extra = []
+                log.warning("读取任务指定助战失败：%s", exc)
+            if task_extra:
+                candidates = _merge_candidates(task_extra, candidates)
+                log.info("任务指定助战候选 %d 条已插到候选链最前", len(task_extra))
             if not candidates:
                 log.warning("未提供候选条件，退回「任意一条」")
                 candidates = [SupportCandidate()]
@@ -219,7 +220,24 @@ class SelectSupportAction(CustomAction):
             strict = [c for c in candidates if _is_strict_candidate(c)]
             loose = [c for c in candidates if not _is_strict_candidate(c)]
             primary = strict[0] if strict else None
-            fallback = strict[1:] + loose
+            # 「同一组」的严格候选（例：指定从者+礼装 与它的去礼装降级版）一起作为
+            # 主目标滚完整列找：礼装图像识别不可靠（fail-closed），不能只拿带礼装的
+            # 那条扫完整列、再把降级版丢到最后一屏碰运气（2026-12-19 实机踩到：
+            # 指定「达芬奇+万华镜+我绿方块呢」扫完 12 屏后落到默认 Caster，选错人）。
+            primary_group: list = []
+            if primary is not None:
+                group = getattr(primary, "group", "")
+                if group:
+                    primary_group = [
+                        c
+                        for c in strict
+                        if getattr(c, "group", "") == group
+                    ]
+                if primary not in primary_group:
+                    primary_group = [primary] + primary_group
+            fallback = [
+                c for c in strict if all(c is not g for g in primary_group)
+            ] + loose
             scrolled = 0
             exhausted = primary is None
             back_scrolls = 0
@@ -269,7 +287,9 @@ class SelectSupportAction(CustomAction):
                 repeated = bool(keys) and keys <= seen_keys
                 seen_keys |= keys
 
-                picked = pick_support(entries, [primary]) if not exhausted else None
+                picked = (
+                    pick_support(entries, primary_group) if not exhausted else None
+                )
                 if picked is None and not exhausted:
                     # 主目标可能在下几屏（实测「伊兰迪斯的摩根」在第 2 屏）。
                     log.info(
@@ -380,6 +400,7 @@ def _candidate_from_dict(item: dict) -> "SupportCandidate":
         player=str(item.get("player", "") or ""),
         source=str(item.get("source", "any") or "any"),
         label=str(item.get("label", "") or ""),
+        group=str(item.get("group", "") or ""),
     )
 
 

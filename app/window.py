@@ -73,6 +73,11 @@ from agent.flow.daily_config import (
     DailyQuestConfigStore,
     today_weekday,
 )
+from agent.flow.task_support import (
+    TASK_QP_ENTRY,
+    TaskSupportConfig,
+    TaskSupportStore,
+)
 from agent.infra.logging import get_logger
 from agent.infra.paths import paths as get_paths
 from agent.infra.runtime_settings import (
@@ -800,6 +805,12 @@ class TaskPage(QWidget):
         super().__init__(parent)
         self._tasks: list[TaskSpec] = []
         self._connected = False
+        self._support_store = TaskSupportStore()
+        self._support_index = _build_index()
+        self._support_entries = (
+            self._support_index.all_entries() if self._support_index is not None else []
+        )
+        self._support_ce_entries = _build_ce_entries()
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(28, 24, 28, 24)
@@ -887,6 +898,9 @@ class TaskPage(QWidget):
         region_row.addWidget(self.region, 1)
         right_layout.addLayout(region_row)
 
+        self._support_box = self._build_support_box()
+        right_layout.addWidget(self._support_box)
+
         right_layout.addStretch(1)
         self.start_btn = QPushButton("开始任务")
         self.start_btn.setObjectName("primary")
@@ -897,6 +911,189 @@ class TaskPage(QWidget):
         right_layout.addWidget(self.start_btn)
         body.addWidget(right, 2)
         outer.addLayout(body, 1)
+
+    _SUPPORT_ROLE_NAME = int(Qt.ItemDataRole.UserRole) + 2
+
+    def _build_support_box(self) -> QWidget:
+        """刷量子本的任务级「指定助战」框（从者 / 礼装 / 好友，三项均可留空）。"""
+        box = Card()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(8)
+
+        title = QLabel("刷量子本 · 指定助战")
+        title.setStyleSheet("font-size:13px;font-weight:600;")
+        layout.addWidget(title)
+
+        hint = QLabel(
+            "仅用于「刷量子本」任务；三项均可留空——留空时按「设置 → 助战选择」的全局助战执行。"
+        )
+        hint.setWordWrap(True)
+        hint.setObjectName("muted")
+        layout.addWidget(hint)
+
+        form = QFormLayout()
+        form.setSpacing(8)
+
+        self._support_servant = QComboBox()
+        self._support_servant.setEditable(True)
+        self._support_servant.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self._support_servant.setMaxVisibleItems(18)
+        self._support_servant.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self._support_servant.setMinimumContentsLength(26)
+        self._support_servant.lineEdit().setPlaceholderText("留空 = 不指定；例：摩根")
+        servant_completer = QCompleter(self._support_servant.model(), self)
+        servant_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        servant_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        servant_completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self._support_servant.setCompleter(servant_completer)
+        self._support_servant.addItem("（不指定）", None)
+        for entry in self._support_entries:
+            self._support_servant.addItem(
+                f"{entry.display_name} · {entry.class_name} · ★{entry.rarity}",
+                entry.servant_id,
+            )
+            self._support_servant.setItemData(
+                self._support_servant.count() - 1,
+                entry.display_name,
+                self._SUPPORT_ROLE_NAME,
+            )
+        form.addRow("从者", self._support_servant)
+
+        self._support_ce = QComboBox()
+        self._support_ce.setEditable(True)
+        self._support_ce.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self._support_ce.setMaxVisibleItems(18)
+        self._support_ce.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self._support_ce.setMinimumContentsLength(26)
+        self._support_ce.lineEdit().setPlaceholderText("留空 = 不指定；例：万华镜")
+        ce_completer = QCompleter(self._support_ce.model(), self)
+        ce_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        ce_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        ce_completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self._support_ce.setCompleter(ce_completer)
+        self._support_ce.addItem("（不指定）", None)
+        for ce_id, name, rarity in self._support_ce_entries:
+            label = f"{name} · ★{rarity}" if rarity else name
+            self._support_ce.addItem(label, ce_id)
+            self._support_ce.setItemData(
+                self._support_ce.count() - 1, name, self._SUPPORT_ROLE_NAME
+            )
+        form.addRow("礼装", self._support_ce)
+
+        self._support_friend = QLineEdit()
+        self._support_friend.setPlaceholderText("可选；例：伊兰迪斯")
+        form.addRow("好友", self._support_friend)
+        layout.addLayout(form)
+
+        self._support_status = QLabel("")
+        self._support_status.setObjectName("muted")
+        self._support_status.setWordWrap(True)
+        layout.addWidget(self._support_status)
+
+        self._support_servant.currentIndexChanged.connect(self._on_task_support_changed)
+        self._support_servant.lineEdit().editingFinished.connect(
+            self._on_task_support_changed
+        )
+        self._support_ce.currentIndexChanged.connect(self._on_task_support_changed)
+        self._support_ce.lineEdit().editingFinished.connect(self._on_task_support_changed)
+        self._support_friend.editingFinished.connect(self._on_task_support_changed)
+        box.setVisible(False)
+        return box
+
+    def _current_task_support(self) -> TaskSupportConfig:
+        """从右侧栏三个控件读出「刷量子本」的任务级助战设置（留空 = 不指定）。"""
+        index = self._support_servant.currentIndex()
+        servant = self._support_servant.currentText().strip()
+        ids: tuple[str, ...] = ()
+        if index == 0:
+            servant = ""
+        elif index > 0:
+            servant = str(
+                self._support_servant.itemData(index, self._SUPPORT_ROLE_NAME) or servant
+            )
+            raw_id = self._support_servant.itemData(index)
+            if raw_id is not None:
+                ids = (str(raw_id),)
+        elif servant == "（不指定）":
+            servant = ""
+
+        ce_index = self._support_ce.currentIndex()
+        ce = self._support_ce.currentText().strip()
+        ce_ids: tuple[str, ...] = ()
+        if ce_index == 0:
+            ce = ""
+        elif ce_index > 0:
+            ce = str(self._support_ce.itemData(ce_index, self._SUPPORT_ROLE_NAME) or ce)
+            raw_ce_id = self._support_ce.itemData(ce_index)
+            if raw_ce_id is not None:
+                ce_ids = (str(raw_ce_id),)
+        elif ce == "（不指定）":
+            ce = ""
+
+        return TaskSupportConfig(
+            servant=servant,
+            servant_ids=ids,
+            ce=ce,
+            ce_ids=ce_ids,
+            friend=self._support_friend.text().strip(),
+        ).normalized()
+
+    def _load_task_support(self) -> None:
+        cfg = self._support_store.load(TASK_QP_ENTRY)
+        widgets = (self._support_servant, self._support_ce, self._support_friend)
+        for widget in widgets:
+            widget.blockSignals(True)
+        try:
+            self._support_servant.setCurrentIndex(0)
+            if cfg.servant_ids and str(cfg.servant_ids[0]).isdigit():
+                found = self._support_servant.findData(int(cfg.servant_ids[0]))
+                if found >= 0:
+                    self._support_servant.setCurrentIndex(found)
+            if self._support_servant.currentIndex() <= 0 and cfg.servant:
+                self._support_servant.setEditText(cfg.servant)
+                exact = [
+                    e
+                    for e in self._support_entries
+                    if e.display_name == cfg.servant or e.name == cfg.servant
+                ]
+                if len(exact) == 1:
+                    found = self._support_servant.findData(exact[0].servant_id)
+                    if found >= 0:
+                        self._support_servant.setCurrentIndex(found)
+
+            self._support_ce.setCurrentIndex(0)
+            if cfg.ce_ids and str(cfg.ce_ids[0]).isdigit():
+                found = self._support_ce.findData(int(cfg.ce_ids[0]))
+                if found >= 0:
+                    self._support_ce.setCurrentIndex(found)
+            if self._support_ce.currentIndex() <= 0 and cfg.ce:
+                self._support_ce.setEditText(cfg.ce)
+                exact_ce = [
+                    item for item in self._support_ce_entries if item[1] == cfg.ce
+                ]
+                if len(exact_ce) == 1:
+                    found = self._support_ce.findData(exact_ce[0][0])
+                    if found >= 0:
+                        self._support_ce.setCurrentIndex(found)
+
+            self._support_friend.setText(cfg.friend)
+        finally:
+            for widget in widgets:
+                widget.blockSignals(False)
+        self._support_status.setText(f"当前：{cfg.describe()}")
+
+    def _on_task_support_changed(self, *_args) -> None:
+        if not hasattr(self, "_support_box") or self._support_box.isHidden():
+            return
+        cfg = self._support_store.set(TASK_QP_ENTRY, self._current_task_support())
+        self._support_status.setText(
+            f"已保存（仅刷量子本）：{cfg.describe() if cfg.has_support() else '未指定，使用全局助战选择'}"
+        )
 
     def load(self, tasks: list[TaskSpec]) -> None:
         self._tasks = tasks
@@ -949,6 +1146,7 @@ class TaskPage(QWidget):
             self.detail_desc.setText("Ctrl / Shift 多选；拖动任务可调整执行顺序。")
             self.entry_label.setText("—")
             self.group_label.setText("—")
+            self._support_box.setVisible(False)
             self.start_btn.setEnabled(False)
             return
         if len(tasks) == 1:
@@ -957,6 +1155,10 @@ class TaskPage(QWidget):
             self.detail_desc.setText(task.description or "无描述")
             self.entry_label.setText(task.entry)
             self.group_label.setText(task.group or "—")
+            is_qp = task.entry == TASK_QP_ENTRY
+            if is_qp:
+                self._load_task_support()
+            self._support_box.setVisible(is_qp)
         else:
             self.detail_title.setText(f"已选 {len(tasks)} 个任务")
             lines = [
@@ -966,6 +1168,7 @@ class TaskPage(QWidget):
             self.detail_desc.setText("将按列表顺序依次执行：\n" + "\n".join(lines))
             self.entry_label.setText("按队列顺序")
             self.group_label.setText("—")
+            self._support_box.setVisible(False)
         self.start_btn.setEnabled(self._connected)
 
     def set_device_connected(self, connected: bool) -> None:
@@ -983,6 +1186,8 @@ class TaskPage(QWidget):
         tasks = self.selected_tasks()
         if not tasks or not self._connected:
             return
+        if not self._support_box.isHidden():
+            self._on_task_support_changed()
         self.start_requested.emit(tasks, str(self.region.currentData()))
 
     def set_running(self, running: bool) -> None:
@@ -991,6 +1196,7 @@ class TaskPage(QWidget):
         )
         self.list.setEnabled(not running)
         self.region.setEnabled(not running)
+        self._support_box.setEnabled(not running)
 
 
 

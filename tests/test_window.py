@@ -654,3 +654,85 @@ class TestDailyConfigPage(unittest.TestCase):
             with patch.object(QMessageBox, "information", return_value=None):
                 page2._save()
             self.assertFalse(DailyQuestConfigStore(path).load().has_support())
+
+
+@needs_pyside
+class TestTaskSupportBox(unittest.TestCase):
+    """任务页右侧栏：刷量子本的单独指定助战框。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_box_only_for_qp_task_and_saves_per_task(self):
+        import tempfile
+
+        from agent.flow.task_support import TASK_QP_ENTRY, TaskSupportStore
+        from app.client import TaskSpec
+        from app.window import TaskPage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = TaskSupportStore(Path(tmp) / "task_support.json")
+            page = TaskPage()
+            page._support_store = store
+            page.load(
+                [
+                    TaskSpec(name="回主界面", label="回主界面", entry="回主界面"),
+                    TaskSpec(name="刷量子本", label="刷量子本", entry=TASK_QP_ENTRY),
+                ]
+            )
+            # 默认选中第一个（回主界面）→ 框隐藏
+            self.assertTrue(page._support_box.isHidden())
+
+            # 选中「刷量子本」→ 框显示，默认三项都为空
+            page.list.clearSelection()
+            page.list.item(1).setSelected(True)
+            self.assertFalse(page._support_box.isHidden())
+            self.assertIsNone(page._support_servant.currentData())
+            self.assertIsNone(page._support_ce.currentData())
+            self.assertEqual(page._support_friend.text(), "")
+            self.assertFalse(store.load(TASK_QP_ENTRY).has_support())
+
+            # 填三项 → 自动保存（仅刷量子本）
+            target = -1
+            for i in range(page._support_servant.count()):
+                if "阿尔托莉雅·卡斯特" in page._support_servant.itemText(i):
+                    target = i
+                    break
+            self.assertGreater(target, 0)
+            page._support_servant.setCurrentIndex(target)
+            ce_target = -1
+            for i in range(page._support_ce.count()):
+                if "万华镜" in page._support_ce.itemText(i):
+                    ce_target = i
+                    break
+            self.assertGreater(ce_target, 0)
+            page._support_ce.setCurrentIndex(ce_target)
+            page._support_friend.setText("伊兰迪斯")
+            page._on_task_support_changed()
+            cfg = store.load(TASK_QP_ENTRY)
+            self.assertEqual(cfg.servant, "阿尔托莉雅·卡斯特")
+            self.assertEqual(cfg.servant_ids, ("504500",))
+            self.assertEqual(cfg.ce, "万华镜")
+            self.assertEqual(cfg.ce_ids, ("9400340",))
+            self.assertEqual(cfg.friend, "伊兰迪斯")
+
+            # 切到别的任务 → 隐藏；切回 → 回填
+            page.list.clearSelection()
+            page.list.item(0).setSelected(True)
+            self.assertTrue(page._support_box.isHidden())
+            page.list.clearSelection()
+            page.list.item(1).setSelected(True)
+            self.assertFalse(page._support_box.isHidden())
+            self.assertEqual(page._support_servant.currentData(), 504500)
+            self.assertEqual(page._support_ce.currentData(), 9400340)
+            self.assertEqual(page._support_friend.text(), "伊兰迪斯")
+
+            # 清空三项 → 保存为「未单独指定」
+            page._support_servant.setCurrentIndex(0)
+            page._support_ce.setCurrentIndex(0)
+            page._support_friend.setText("")
+            page._on_task_support_changed()
+            self.assertFalse(store.load(TASK_QP_ENTRY).has_support())

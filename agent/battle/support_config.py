@@ -184,11 +184,16 @@ def candidate_dicts(config: SupportConfig) -> list[dict[str, object]]:
             with_ce["ce"] = config.ce
             if config.ce_ids:
                 with_ce["ce_ids"] = list(config.ce_ids)
+            # 「带礼装」和「去礼装降级」同组：select_support 会把同组候选一起当
+            # 主目标扫完整个助战列表（礼装图像识别不可靠，降到去礼装那条也能命中）。
+            with_ce["group"] = "指定助战"
             out.append(with_ce)
             # 去礼装降级：只有从者/好友名有实质条件时才加，否则空候选（只剩 source）
             # 会抢在职阶兜底前面，把兜底废掉。
             if config.servant or config.servant_ids or config.player:
-                out.append(item)
+                degraded = dict(item)
+                degraded["group"] = "指定助战"
+                out.append(degraded)
         else:
             out.append(item)
     if config.class_name:

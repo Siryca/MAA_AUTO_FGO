@@ -39,9 +39,11 @@ _support_hint: dict[int, tuple[str | None, tuple[str, ...]]] = {}
 #: 带出去，Runner 读完交给 GUI 决定是否给「继续」按钮。
 _stop_info: dict[str, object] | None = None
 
-#: 每日任务「指定助战」候选（select_daily_quest 写，select_support 取走）。
-#: 空列表 = 没配或已消费，按全局助战设置走。
-_daily_support_candidates: list[dict] = []
+#: 任务级「指定助战」候选（选关动作写，select_support 取走）。
+#: 来源：每日任务设置里的指定助战（select_daily_quest），或任务级指定助战
+#: （如刷量子本在任务页右侧栏配的，select_fixed_quest）。
+#: 空列表 = 没配或已消费，按全局「助战选择」设置走。
+_task_support_candidates: list[dict] = []
 
 
 def _chaldea_dir() -> Path | None:
@@ -205,29 +207,29 @@ def clear_support_hint() -> None:
     _support_hint = {}
 
 
-def set_daily_support_candidates(candidates: list[dict] | None) -> None:
-    """记下每日任务设置里的「指定助战」候选（select_daily_quest 选关成功后写）。
+def set_task_support_candidates(candidates: list[dict] | None) -> None:
+    """记下本次任务的「指定助战」候选（选关成功后写）。
 
     内容与 select_support 的 candidate 字典同格式（servant/servant_ids/ce/
     ce_ids/player）。空列表表示没指定。
     """
-    global _daily_support_candidates
-    _daily_support_candidates = [
+    global _task_support_candidates
+    _task_support_candidates = [
         dict(item) for item in (candidates or []) if isinstance(item, dict)
     ]
 
 
-def take_daily_support_candidates() -> list[dict]:
-    """取出并清空每日任务「指定助战」候选（select_support 调用一次即消费）。"""
-    global _daily_support_candidates
-    out = list(_daily_support_candidates)
-    _daily_support_candidates = []
+def take_task_support_candidates() -> list[dict]:
+    """取出并清空任务级「指定助战」候选（select_support 调用一次即消费）。"""
+    global _task_support_candidates
+    out = list(_task_support_candidates)
+    _task_support_candidates = []
     return out
 
 
-def clear_daily_support_candidates() -> None:
-    global _daily_support_candidates
-    _daily_support_candidates = []
+def clear_task_support_candidates() -> None:
+    global _task_support_candidates
+    _task_support_candidates = []
 
 
 def set_stop_info(

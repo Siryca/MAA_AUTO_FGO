@@ -8,9 +8,17 @@ pipeline 用法（参数写 JSON 对象，不要写字符串——见 agent/cust
       "type": "Custom",
       "param": {
         "custom_action": "select_fixed_quest",
-        "custom_action_param": {"keywords": ["宝物库", "极级"], "ap_cost": 40}
+        "custom_action_param": {
+          "keywords": ["宝物库", "极级"],
+          "ap_cost": 40,
+          "task_key": "量子本-调度"
+        }
       }
     }
+
+可选 `task_key`：该任务的**单独指定助战**（任务页右侧栏 / config/task_support.json）。
+选关成功前读出来写进任务级提示，紧随其后的 `select_support` 会取走并插到
+候选链最前；没配/留空则回退到「设置 → 助战选择」的全局助战。
 """
 
 from __future__ import annotations
@@ -23,6 +31,31 @@ from agent.custom.params import parse_param
 from agent.infra.logging import get_logger
 
 log = get_logger("select_fixed_quest")
+
+
+def _task_key(argv: CustomAction.RunArg) -> str:
+    """读 custom_action_param 里可选的 task_key（任务级指定助战的键）。"""
+    data = parse_param(getattr(argv, "custom_action_param", None))
+    raw = data.get("task_key")
+    return str(raw).strip() if isinstance(raw, str) else ""
+
+
+def _apply_task_support(task_key: str) -> None:
+    """把该任务的「单独指定助战」写进进程级提示（留空则什么都不写=走全局）。"""
+    if not task_key:
+        return
+    try:
+        from agent.flow.task_support import TaskSupportStore  # noqa: PLC0415
+
+        task_cfg = TaskSupportStore().load(task_key)
+    except Exception as exc:  # noqa: BLE001 - 配置坏不能阻断任务
+        log.warning("读取任务指定助战失败（%s），按全局助战设置继续：%s", task_key, exc)
+        return
+    if task_cfg.has_support():
+        context.set_task_support_candidates(task_cfg.candidates())
+        log.info("任务 %s 单独指定助战：%s", task_key, task_cfg.describe())
+    else:
+        log.info("任务 %s 未单独指定助战，使用全局助战选择", task_key)
 
 
 def _params(argv: CustomAction.RunArg) -> tuple[tuple[str, ...] | None, int | None]:
@@ -48,6 +81,8 @@ def _params(argv: CustomAction.RunArg) -> tuple[tuple[str, ...] | None, int | No
 
 class SelectFixedQuestAction(CustomAction):
     def run(self, context_: Context, argv: CustomAction.RunArg):
+        import time  # noqa: PLC0415
+
         try:
             from agent.flow.refill_ap import build_refill_ap  # noqa: PLC0415
             from agent.flow.select_fixed_quest import (  # noqa: PLC0415
@@ -57,8 +92,10 @@ class SelectFixedQuestAction(CustomAction):
             )
             from agent.vision.ocr import MaaFWOcr  # noqa: PLC0415
 
-            # 固定关卡流程不用每日任务的「指定助战」；清掉可能残留的提示，避免串用。
-            context.clear_daily_support_candidates()
+            # 清掉上一个任务/每日任务设置残留的「指定助战」提示，避免串用。
+            context.clear_task_support_candidates()
+            # 该任务的单独指定助战（留空则走全局「助战选择」）。
+            _apply_task_support(_task_key(argv))
 
             screencap, click = context.controller_adapters(context_)
             library = context.get_templates()
@@ -79,6 +116,7 @@ class SelectFixedQuestAction(CustomAction):
                 ap_cost=ap_cost or DEFAULT_AP_COST,
                 refill=refill.run,
                 swipe=swipe,
+                sleep=time.sleep,
             )
             result = nav.run()
             for line in result.trace:

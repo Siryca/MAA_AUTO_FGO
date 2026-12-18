@@ -204,18 +204,20 @@ class TestSupportCandidates(unittest.TestCase):
     def test_any_single_field_is_allowed(self):
         from agent.flow.daily_config import DailyQuestConfig
 
+        g = {"group": "指定助战"}
         cfg = DailyQuestConfig(support_servant="摩根")
-        self.assertEqual(cfg.support_candidates(), [{"servant": "摩根"}])
+        self.assertEqual(cfg.support_candidates(), [{"servant": "摩根", **g}])
 
         cfg = DailyQuestConfig(support_friend="伊兰迪斯")
-        self.assertEqual(cfg.support_candidates(), [{"player": "伊兰迪斯"}])
+        self.assertEqual(cfg.support_candidates(), [{"player": "伊兰迪斯", **g}])
 
         cfg = DailyQuestConfig(support_ce="万华镜")
-        self.assertEqual(cfg.support_candidates(), [{"ce": "万华镜"}])
+        self.assertEqual(cfg.support_candidates(), [{"ce": "万华镜", **g}])
 
     def test_servant_ce_friend_builds_chain_without_ce_fallback(self):
         from agent.flow.daily_config import DailyQuestConfig
 
+        g = {"group": "指定助战"}
         cfg = DailyQuestConfig(
             support_servant="阿尔托莉雅·卡斯特",
             support_servant_ids=("504500",),
@@ -233,11 +235,13 @@ class TestSupportCandidates(unittest.TestCase):
                     "player": "我绿方块呢",
                     "ce": "万华镜",
                     "ce_ids": ["9400340"],
+                    **g,
                 },
                 {
                     "servant": "阿尔托莉雅·卡斯特",
                     "servant_ids": ["504500"],
                     "player": "我绿方块呢",
+                    **g,
                 },
             ],
         )
@@ -251,7 +255,7 @@ class TestSupportCandidates(unittest.TestCase):
         cfg = DailyQuestConfig(support_ce="万华镜", support_ce_ids=("9400340",))
         self.assertEqual(
             cfg.support_candidates(),
-            [{"ce": "万华镜", "ce_ids": ["9400340"]}],
+            [{"ce": "万华镜", "ce_ids": ["9400340"], "group": "指定助战"}],
         )
 
     def test_normalized_strips_bad_ids(self):
@@ -288,20 +292,20 @@ class TestDailySupportHint(unittest.TestCase):
     def tearDown(self):
         from agent.custom import context
 
-        context.clear_daily_support_candidates()
+        context.clear_task_support_candidates()
 
     def test_set_take_and_clear(self):
         from agent.custom import context
 
-        context.clear_daily_support_candidates()
-        self.assertEqual(context.take_daily_support_candidates(), [])
-        context.set_daily_support_candidates([{"servant": "摩根"}])
-        self.assertEqual(context.take_daily_support_candidates(), [{"servant": "摩根"}])
+        context.clear_task_support_candidates()
+        self.assertEqual(context.take_task_support_candidates(), [])
+        context.set_task_support_candidates([{"servant": "摩根"}])
+        self.assertEqual(context.take_task_support_candidates(), [{"servant": "摩根"}])
         # 取走即清空，不串到下一次任务
-        self.assertEqual(context.take_daily_support_candidates(), [])
-        context.set_daily_support_candidates([{"player": "A"}])
-        context.clear_daily_support_candidates()
-        self.assertEqual(context.take_daily_support_candidates(), [])
+        self.assertEqual(context.take_task_support_candidates(), [])
+        context.set_task_support_candidates([{"player": "A"}])
+        context.clear_task_support_candidates()
+        self.assertEqual(context.take_task_support_candidates(), [])
 
 
 class TestCustomActionConfig(unittest.TestCase):
@@ -345,12 +349,12 @@ class TestSelectDailyQuestAction(unittest.TestCase):
     def setUp(self):
         from agent.custom import context
 
-        context.clear_daily_support_candidates()
+        context.clear_task_support_candidates()
 
     def tearDown(self):
         from agent.custom import context
 
-        context.clear_daily_support_candidates()
+        context.clear_task_support_candidates()
 
     def _run_action(self, param=None, *, ok=True, stored=None):
         from agent.custom import context
@@ -430,18 +434,18 @@ class TestSelectDailyQuestAction(unittest.TestCase):
         result, _captured = self._run_action(stored=stored)
         self.assertTrue(result)
         self.assertEqual(
-            context.take_daily_support_candidates(),
+            context.take_task_support_candidates(),
             stored.support_candidates(),
         )
         # 取走即清空
-        self.assertEqual(context.take_daily_support_candidates(), [])
+        self.assertEqual(context.take_task_support_candidates(), [])
 
     def test_action_leaves_hint_empty_when_no_support_configured(self):
         from agent.custom import context
 
         result, _captured = self._run_action()
         self.assertTrue(result)
-        self.assertEqual(context.take_daily_support_candidates(), [])
+        self.assertEqual(context.take_task_support_candidates(), [])
 
     def test_action_does_not_set_hint_on_failure(self):
         from agent.custom import context
@@ -450,7 +454,7 @@ class TestSelectDailyQuestAction(unittest.TestCase):
         stored = DailyQuestConfig(support_servant="摩根")
         result, _captured = self._run_action(ok=False, stored=stored)
         self.assertFalse(result)
-        self.assertEqual(context.take_daily_support_candidates(), [])
+        self.assertEqual(context.take_task_support_candidates(), [])
 
 
 class TestPipelineWiring(unittest.TestCase):

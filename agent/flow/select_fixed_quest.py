@@ -54,12 +54,18 @@ _CLICK_DY = 22
 _CLICK_X_MIN, _CLICK_X_MAX = 760, 1080
 
 #: 向下滚一屏（手指上移）的起止点：x 取列表列中部，避开行内右侧的 i 按钮。
-SWIPE_DOWN = ((1000, 560), (1000, 280))
+#: 步长 400px（约 2~3 行）：周末每日任务会同时开放多篇「搜集种火」/多个
+#: 职阶「修炼场」，列表可能有几十行，必须一路滚到底再滚回顶才能覆盖完整。
+SWIPE_DOWN = ((1000, 600), (1000, 200))
 #: 反向滚回上方的起止点。
-SWIPE_UP = ((1000, 280), (1000, 560))
+SWIPE_UP = ((1000, 200), (1000, 600))
 
 #: 判定「滚动前后是同一帧」的灰度平均差阈值（与 enter_quest 同源）。
 _SAME_FRAME_DIFF = 2.0
+
+#: 默认最多滚几屏（每方向）。滚到「帧不再变化」会提前结束；这个上限只防死循环。
+#: 2026-12-19 实机：周末列表 8 屏还没滚到底，旧的 8 屏上限漏掉整个宝物库段。
+DEFAULT_MAX_SCROLLS = 40
 
 
 class Screencap(Protocol):
@@ -178,8 +184,43 @@ def _mean_abs_diff(a, b) -> float:
         return float("inf")
 
 
+def _list_diff(a, b, roi: tuple[int, int, int, int] | None = None) -> float:
+    """只比右侧列表 ROI 的帧差：判「到底/到顶」时排除左侧立绘与动画像素。
+
+    帧尺寸不够裁 ROI（如离线单测的 8×8 假帧）时退回整帧差。
+    """
+    if roi is not None:
+        try:
+            import numpy as np  # noqa: PLC0415
+
+            ga = np.asarray(a)
+            gb = np.asarray(b)
+            if ga.ndim >= 2 and ga.shape == gb.shape:
+                x, y, w, h = (int(v) for v in roi)
+                gh, gw = ga.shape[:2]
+                if w > 0 and h > 0 and 0 <= x and 0 <= y and x + w <= gw and y + h <= gh:
+                    ga = ga[y : y + h, x : x + w]
+                    gb = gb[y : y + h, x : x + w]
+                    if ga.ndim == 3:
+                        ga = ga.mean(axis=2)
+                    if gb.ndim == 3:
+                        gb = gb.mean(axis=2)
+                    return float(
+                        np.abs(ga.astype("float32") - gb.astype("float32")).mean()
+                    )
+        except Exception:  # noqa: BLE001
+            pass
+    return _mean_abs_diff(a, b)
+
+
 class SelectFixedQuest:
-    """在每日任务列表里按关键词找固定关卡；AP 不足时先补体力。"""
+    """在每日任务列表里按关键词找固定关卡；AP 不足时先补体力。
+
+    列表查找覆盖**整个列表**：当前屏 → 一路下滚直到「不再移动（到底）」→
+    一路上滚直到「不再移动（到顶）」。每屏最多 `max_scrolls` 次（默认 40，
+    防死循环）；周末列表有几十行也不会中途放弃。判定是否滚到尽头用右侧
+    列表区域的帧差（`_list_diff`），不看左侧立绘。
+    """
 
     def __init__(
         self,
@@ -195,7 +236,7 @@ class SelectFixedQuest:
         sleep: Callable[[float], None] | None = None,
         ocr_roi: tuple[int, int, int, int] = ROI_DAILY_LIST,
         ap_roi: tuple[int, int, int, int] = ROI_AP,
-        max_scrolls: int = 8,
+        max_scrolls: int = DEFAULT_MAX_SCROLLS,
         scroll_wait_s: float = 0.9,
     ) -> None:
         self._screencap = screencap
@@ -311,7 +352,7 @@ class SelectFixedQuest:
                     trace.append(f"{phase}{step}：滚动或截图失败")
                     break
                 frame = after
-                unchanged = _mean_abs_diff(before, after) < _SAME_FRAME_DIFF
+                unchanged = _list_diff(before, after, self._ocr_roi) < _SAME_FRAME_DIFF
                 hit, summary = self._scan(frame)
                 trace.append(f"{phase}{step}：{summary or '（无文本）'}")
                 if hit is not None:
@@ -365,6 +406,7 @@ def build_select_fixed_quest(
 __all__ = [
     "DEFAULT_AP_COST",
     "DEFAULT_KEYWORDS",
+    "DEFAULT_MAX_SCROLLS",
     "QuestHit",
     "SWIPE_DOWN",
     "SWIPE_UP",

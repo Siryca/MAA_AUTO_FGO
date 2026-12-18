@@ -378,6 +378,10 @@ class SupportCandidate:
     #: "friend" 只找好友条目；"guest" 只找客将从者；"any" 都行
     source: str = "any"
     label: str = ""
+    #: 同一组候选（例如「指定从者+礼装」与它的去礼装降级版）一起当主目标扫描
+    #: 整个列表：带礼装那条认不出来时，扫到降级条件命中的条目就选它，而不是
+    #: 扫完整列后只在最后一屏碰运气找兜底。空串 = 不属于任何组。
+    group: str = ""
 
     def describe(self) -> str:
         parts = []

@@ -5,7 +5,7 @@
 - 副本类型：经验本（每日替换 搜集种火）/ 材料本（每日替换 修炼场）/ 量子本（打开宝物库之门）；
 - 难度：初级 / 中级 / 上级 / 超级 / 极级（AP 10/20/30/40/40）；
 - 指定助战（均可留空）：从者 / 礼装 / 好友——选关成功后写进进程级提示
-  （`context.set_daily_support_candidates`），紧随其后的 `select_support` 取走并
+  （`context.set_task_support_candidates`），紧随其后的 `select_support` 取走并
   插到候选链最前。
 
 选关本身复用固定关卡选择器 `SelectFixedQuest`（`agent/flow/select_fixed_quest.py`）：
@@ -70,7 +70,7 @@ class SelectDailyQuestAction(CustomAction):
             from agent.vision.ocr import MaaFWOcr  # noqa: PLC0415
 
             # 每次进选关都清掉上一次残留的「指定助战」提示（只有本次选关成功才重新写）。
-            context.clear_daily_support_candidates()
+            context.clear_task_support_candidates()
 
             screencap, click = context.controller_adapters(context_)
             library = context.get_templates()
@@ -115,7 +115,7 @@ class SelectDailyQuestAction(CustomAction):
                 candidates = cfg.support_candidates()
                 if candidates:
                     # 交给紧随其后的「助战-选择」节点（select_support 取走并插到候选链最前）
-                    context.set_daily_support_candidates(candidates)
+                    context.set_task_support_candidates(candidates)
                 return True
             log.warning("每日任务选关失败：%s", result.reason)
             return False
