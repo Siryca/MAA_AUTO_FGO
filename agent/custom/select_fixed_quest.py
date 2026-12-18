@@ -57,6 +57,9 @@ class SelectFixedQuestAction(CustomAction):
             )
             from agent.vision.ocr import MaaFWOcr  # noqa: PLC0415
 
+            # 固定关卡流程不用每日任务的「指定助战」；清掉可能残留的提示，避免串用。
+            context.clear_daily_support_candidates()
+
             screencap, click = context.controller_adapters(context_)
             library = context.get_templates()
             swipe = context.swipe_adapter(context_)

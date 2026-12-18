@@ -526,3 +526,131 @@ class TestResponsiveLayout(unittest.TestCase):
         page.resize(1100, 600)
         page._apply_responsive_layout()
         self.assertEqual(page._split.orientation(), Qt.Orientation.Horizontal)
+
+
+@needs_pyside
+class TestDailyConfigPage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_defaults_and_save(self):
+        import tempfile
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QMessageBox
+
+        from agent.flow.daily_config import DailyQuestConfigStore
+        from app.window import DailyConfigPage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "daily.json"
+            page = DailyConfigPage()
+            page._store = DailyQuestConfigStore(path)
+            page._load()
+            self.assertEqual(page._category.currentData(), "exp")
+            self.assertEqual(page._difficulty.currentData(), "中级")
+            self.assertEqual(
+                [page._difficulty.itemText(i) for i in range(page._difficulty.count())],
+                ["初级", "中级", "上级", "超级", "极级"],
+            )
+            self.assertEqual(
+                [page._category.itemData(i) for i in range(page._category.count())],
+                ["exp", "class", "qp"],
+            )
+            self.assertIn("留空", page._rotation.text())
+
+            page._category.setCurrentIndex(page._category.findData("class"))
+            page._difficulty.setCurrentIndex(page._difficulty.findData("极级"))
+            self.assertIn("材料本", page._preview.text())
+            self.assertIn("极级", page._preview.text())
+            with patch.object(QMessageBox, "information", return_value=None):
+                page._save()
+            cfg = DailyQuestConfigStore(path).load()
+            self.assertEqual(cfg.category, "class")
+            self.assertEqual(cfg.difficulty, "极级")
+
+            page2 = DailyConfigPage()
+            page2._store = DailyQuestConfigStore(path)
+            page2._load()
+            self.assertEqual(page2._category.currentData(), "class")
+            self.assertEqual(page2._difficulty.currentData(), "极级")
+
+    def test_settings_page_has_daily_tab(self):
+        from PySide6.QtWidgets import QTabWidget
+
+        from app.window import SettingsPage
+
+        page = SettingsPage()
+        tabs = page.findChild(QTabWidget)
+        self.assertIsNotNone(tabs)
+        names = [tabs.tabText(i) for i in range(tabs.count())]
+        self.assertIn("每日任务", names)
+
+    def test_support_fields_can_be_empty_and_saved(self):
+        import tempfile
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QMessageBox
+
+        from agent.flow.daily_config import DailyQuestConfigStore
+        from app.window import DailyConfigPage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "daily.json"
+            page = DailyConfigPage()
+            page._store = DailyQuestConfigStore(path)
+            page._load()
+            # 三项默认都为空
+            self.assertEqual(page._servant.currentData(), None)
+            self.assertEqual(page._ce.currentData(), None)
+            self.assertEqual(page._friend.text(), "")
+            with patch.object(QMessageBox, "information", return_value=None):
+                page._save()
+            cfg = DailyQuestConfigStore(path).load()
+            self.assertFalse(cfg.has_support())
+            self.assertEqual(cfg.support_candidates(), [])
+
+            page._category.setCurrentIndex(page._category.findData("qp"))
+            target = -1
+            for i in range(page._servant.count()):
+                if "阿尔托莉雅·卡斯特" in page._servant.itemText(i):
+                    target = i
+                    break
+            self.assertGreater(target, 0)
+            page._servant.setCurrentIndex(target)
+            ce_target = -1
+            for i in range(page._ce.count()):
+                if "万华镜" in page._ce.itemText(i):
+                    ce_target = i
+                    break
+            self.assertGreater(ce_target, 0)
+            page._ce.setCurrentIndex(ce_target)
+            page._friend.setText("伊兰迪斯")
+            self.assertIn("从者=阿尔托莉雅·卡斯特", page._preview.text())
+            with patch.object(QMessageBox, "information", return_value=None):
+                page._save()
+            cfg = DailyQuestConfigStore(path).load()
+            self.assertEqual(cfg.category, "qp")
+            self.assertEqual(cfg.support_servant, "阿尔托莉雅·卡斯特")
+            self.assertEqual(cfg.support_servant_ids, ("504500",))
+            self.assertEqual(cfg.support_ce, "万华镜")
+            self.assertEqual(cfg.support_ce_ids, ("9400340",))
+            self.assertEqual(cfg.support_friend, "伊兰迪斯")
+
+            page2 = DailyConfigPage()
+            page2._store = DailyQuestConfigStore(path)
+            page2._load()
+            self.assertEqual(page2._servant.currentData(), 504500)
+            self.assertEqual(page2._ce.currentData(), 9400340)
+            self.assertEqual(page2._friend.text(), "伊兰迪斯")
+
+            # 清空三项再保存 → 回到「都不指定」
+            page2._servant.setCurrentIndex(0)
+            page2._ce.setCurrentIndex(0)
+            page2._friend.setText("")
+            with patch.object(QMessageBox, "information", return_value=None):
+                page2._save()
+            self.assertFalse(DailyQuestConfigStore(path).load().has_support())

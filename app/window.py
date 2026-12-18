@@ -61,6 +61,18 @@ from agent.battle.support_config import (
     SupportConfig,
     SupportConfigStore,
 )
+from agent.flow.daily_config import (
+    CATEGORY_CHOICES,
+    CATEGORY_LABELS,
+    DEFAULT_CATEGORY,
+    DEFAULT_DIFFICULTY,
+    DIFFICULTIES,
+    TRAINING_GROUND_ROTATION,
+    WEEKDAY_LABELS,
+    DailyQuestConfig,
+    DailyQuestConfigStore,
+    today_weekday,
+)
 from agent.infra.logging import get_logger
 from agent.infra.paths import paths as get_paths
 from agent.infra.runtime_settings import (
@@ -1700,6 +1712,8 @@ class SettingsPage(QWidget):
         tabs = QTabWidget()
         tabs.setObjectName("settingsTabs")
         tabs.addTab(self._scroll_tab(self._general_tab()), "常规")
+        self._daily_page = DailyConfigPage(self)
+        tabs.addTab(self._scroll_tab(self._daily_page), "每日任务")
         self._support_page = SupportConfigPage(self)
         tabs.addTab(self._scroll_tab(self._support_page), "助战选择")
         tabs.addTab(self._scroll_tab(SkillConfigPage(self)), "战斗配置")
@@ -2231,6 +2245,262 @@ class SupportConfigPage(QWidget):
             target += f" · 礼装 {cfg.ce}"
         self._status.setText(f"已保存：{target}（来源 {SOURCE_LABELS.get(cfg.source, cfg.source)}）")
         QMessageBox.information(self, "已保存", "助战设置已保存，下次任务生效。")
+
+
+# ---------------------------------------------------------------------------
+# 每日任务设置页
+# ---------------------------------------------------------------------------
+
+
+class DailyConfigPage(QWidget):
+    """每日任务设置：副本类型 + 难度 + 指定助战（从者 / 礼装 / 好友，均可为空）。"""
+
+    _ROLE_NAME = int(Qt.ItemDataRole.UserRole) + 2
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._store = DailyQuestConfigStore()
+        self._index = _build_index()
+        self._entries = self._index.all_entries() if self._index is not None else []
+        self._ce_entries = _build_ce_entries()
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+
+        title = QLabel("每日任务")
+        title.setStyleSheet("font-size:15px;font-weight:600;")
+        layout.addWidget(title)
+
+        hint = QLabel(
+            "「刷每日任务」按这里的设置，到每日任务列表里找对应的关卡行并点击"
+            "（当前屏没有会自动上下滚动查找）。经验本 = 每日替换 搜集种火；"
+            "材料本 = 每日替换 修炼场（每天轮换一个职阶）；量子本 = 打开宝物库之门。"
+        )
+        hint.setWordWrap(True)
+        hint.setObjectName("muted")
+        layout.addWidget(hint)
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self._category = QComboBox()
+        for value in CATEGORY_CHOICES:
+            self._category.addItem(CATEGORY_LABELS[value], value)
+        form.addRow("副本类型", self._category)
+
+        self._difficulty = QComboBox()
+        for difficulty in DIFFICULTIES:
+            self._difficulty.addItem(difficulty, difficulty)
+        form.addRow("难度", self._difficulty)
+        layout.addLayout(form)
+
+        support_title = QLabel("指定助战（三项均可留空）")
+        support_title.setStyleSheet("font-size:13px;font-weight:600;")
+        layout.addWidget(support_title)
+        support_hint = QLabel(
+            "留空 = 按「助战选择」页的全局设置执行。填了之后每日任务会优先选这里指定的助战，"
+            "找不到时仍逐级兜底（去掉礼装 → 全局助战设置 → 客将 → 任意一条）。"
+        )
+        support_hint.setWordWrap(True)
+        support_hint.setObjectName("muted")
+        layout.addWidget(support_hint)
+
+        support_form = QFormLayout()
+        support_form.setSpacing(10)
+
+        self._servant = QComboBox()
+        self._servant.setEditable(True)
+        self._servant.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self._servant.setMaxVisibleItems(18)
+        self._servant.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self._servant.setMinimumContentsLength(36)
+        self._servant.lineEdit().setPlaceholderText(
+            "留空 = 不指定；输入名字搜索，例：阿尔托莉雅·卡斯特"
+        )
+        servant_completer = QCompleter(self._servant.model(), self)
+        servant_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        servant_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        servant_completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self._servant.setCompleter(servant_completer)
+        self._servant.addItem("（不指定）", None)
+        for entry in self._entries:
+            self._servant.addItem(
+                f"{entry.display_name} · {entry.class_name} · ★{entry.rarity}",
+                entry.servant_id,
+            )
+            self._servant.setItemData(
+                self._servant.count() - 1, entry.display_name, self._ROLE_NAME
+            )
+        support_form.addRow("指定从者", self._servant)
+
+        self._ce = QComboBox()
+        self._ce.setEditable(True)
+        self._ce.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self._ce.setMaxVisibleItems(18)
+        self._ce.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self._ce.setMinimumContentsLength(36)
+        self._ce.lineEdit().setPlaceholderText("留空 = 不指定；输入礼装名搜索，例：万华镜")
+        ce_completer = QCompleter(self._ce.model(), self)
+        ce_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        ce_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        ce_completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self._ce.setCompleter(ce_completer)
+        self._ce.addItem("（不指定）", None)
+        for ce_id, name, rarity in self._ce_entries:
+            label = f"{name} · ★{rarity}" if rarity else name
+            self._ce.addItem(label, ce_id)
+            self._ce.setItemData(self._ce.count() - 1, name, self._ROLE_NAME)
+        support_form.addRow("指定礼装", self._ce)
+
+        self._friend = QLineEdit()
+        self._friend.setPlaceholderText("可选；例：伊兰迪斯")
+        support_form.addRow("好友名", self._friend)
+        layout.addLayout(support_form)
+
+        self._preview = QLabel("")
+        self._preview.setWordWrap(True)
+        self._preview.setObjectName("muted")
+        layout.addWidget(self._preview)
+
+        self._rotation = QLabel(self._rotation_text())
+        self._rotation.setWordWrap(True)
+        self._rotation.setObjectName("muted")
+        layout.addWidget(self._rotation)
+
+        self._status = QLabel("")
+        self._status.setObjectName("muted")
+        layout.addWidget(self._status)
+
+        save = QPushButton("保存每日任务设置")
+        save.clicked.connect(self._save)
+        layout.addWidget(save)
+        layout.addStretch(1)
+
+        self._load()
+        self._category.currentIndexChanged.connect(self._refresh_preview)
+        self._difficulty.currentIndexChanged.connect(self._refresh_preview)
+        self._servant.currentIndexChanged.connect(self._refresh_preview)
+        self._servant.editTextChanged.connect(self._refresh_preview)
+        self._ce.currentIndexChanged.connect(self._refresh_preview)
+        self._ce.editTextChanged.connect(self._refresh_preview)
+        self._friend.textChanged.connect(self._refresh_preview)
+
+    @staticmethod
+    def _rotation_text() -> str:
+        filled = [
+            f"{WEEKDAY_LABELS[day]}{cls}"
+            for day, cls in sorted(TRAINING_GROUND_ROTATION.items())
+            if 0 <= day < len(WEEKDAY_LABELS) and cls
+        ]
+        if not filled:
+            return (
+                "材料本每日轮换（周几 → 开放职阶）：对照表暂时留空（尚未逐日记录），"
+                "当前只按「修炼场」+ 难度匹配当天开放的修炼场。"
+            )
+        return "材料本每日轮换：" + "、".join(filled)
+
+    def _support_fields(self) -> dict[str, object]:
+        """从三个「指定助战」控件读出字段（留空 = 不指定）。"""
+        index = self._servant.currentIndex()
+        servant = self._servant.currentText().strip()
+        ids: tuple[str, ...] = ()
+        if index == 0:
+            servant = ""
+        elif index > 0:
+            servant = str(self._servant.itemData(index, self._ROLE_NAME) or servant)
+            raw_id = self._servant.itemData(index)
+            if raw_id is not None:
+                ids = (str(raw_id),)
+        elif servant == "（不指定）":
+            servant = ""
+
+        ce_index = self._ce.currentIndex()
+        ce = self._ce.currentText().strip()
+        ce_ids: tuple[str, ...] = ()
+        if ce_index == 0:
+            ce = ""
+        elif ce_index > 0:
+            ce = str(self._ce.itemData(ce_index, self._ROLE_NAME) or ce)
+            raw_ce_id = self._ce.itemData(ce_index)
+            if raw_ce_id is not None:
+                ce_ids = (str(raw_ce_id),)
+        elif ce == "（不指定）":
+            ce = ""
+
+        return {
+            "support_servant": servant,
+            "support_servant_ids": ids,
+            "support_ce": ce,
+            "support_ce_ids": ce_ids,
+            "support_friend": self._friend.text().strip(),
+        }
+
+    def _current_config(self) -> DailyQuestConfig:
+        return DailyQuestConfig(
+            category=str(self._category.currentData() or DEFAULT_CATEGORY),
+            difficulty=str(self._difficulty.currentData() or DEFAULT_DIFFICULTY),
+            **self._support_fields(),
+        ).normalized()
+
+    def _refresh_preview(self, *_args) -> None:
+        weekday = today_weekday()
+        cfg = self._current_config()
+        self._preview.setText(
+            f"今日（{WEEKDAY_LABELS[weekday]}）将匹配：{cfg.describe(weekday)}\n"
+            f"{cfg.describe_support()}"
+        )
+
+    def _load(self) -> None:
+        cfg = self._store.load()
+        found_category = self._category.findData(cfg.category)
+        if found_category >= 0:
+            self._category.setCurrentIndex(found_category)
+        found_difficulty = self._difficulty.findData(cfg.difficulty)
+        if found_difficulty >= 0:
+            self._difficulty.setCurrentIndex(found_difficulty)
+
+        self._servant.setCurrentIndex(0)
+        if cfg.support_servant_ids and str(cfg.support_servant_ids[0]).isdigit():
+            found = self._servant.findData(int(cfg.support_servant_ids[0]))
+            if found >= 0:
+                self._servant.setCurrentIndex(found)
+        if self._servant.currentIndex() <= 0 and cfg.support_servant:
+            self._servant.setEditText(cfg.support_servant)
+            exact = [
+                e
+                for e in self._entries
+                if e.display_name == cfg.support_servant or e.name == cfg.support_servant
+            ]
+            if len(exact) == 1:
+                found = self._servant.findData(exact[0].servant_id)
+                if found >= 0:
+                    self._servant.setCurrentIndex(found)
+
+        self._ce.setCurrentIndex(0)
+        if cfg.support_ce_ids and str(cfg.support_ce_ids[0]).isdigit():
+            found = self._ce.findData(int(cfg.support_ce_ids[0]))
+            if found >= 0:
+                self._ce.setCurrentIndex(found)
+        if self._ce.currentIndex() <= 0 and cfg.support_ce:
+            self._ce.setEditText(cfg.support_ce)
+            exact_ce = [item for item in self._ce_entries if item[1] == cfg.support_ce]
+            if len(exact_ce) == 1:
+                found = self._ce.findData(exact_ce[0][0])
+                if found >= 0:
+                    self._ce.setCurrentIndex(found)
+
+        self._friend.setText(cfg.support_friend)
+        self._refresh_preview()
+
+    def _save(self) -> None:
+        cfg = self._store.set(self._current_config())
+        self._status.setText(f"已保存：{cfg.describe(today_weekday())} · {cfg.describe_support()}")
+        QMessageBox.information(self, "已保存", "每日任务设置已保存，下次任务生效。")
 
 
 # ---------------------------------------------------------------------------

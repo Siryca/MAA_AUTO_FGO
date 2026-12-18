@@ -185,6 +185,16 @@ class SelectSupportAction(CustomAction):
                 log.info("助战偏好：%s", preference)
             except Exception as exc:  # noqa: BLE001 - 配置坏不能阻断任务
                 log.warning("读取助战偏好失败，沿用 pipeline 候选：%s", exc)
+            # 每日任务设置里的「指定助战」（从者/礼装/好友，可都为空）插到最前；
+            # 由 select_daily_quest 在选关成功后写入，这里取走即清空，不串到别的任务。
+            try:
+                daily_extra = context.take_daily_support_candidates()
+            except Exception as exc:  # noqa: BLE001
+                daily_extra = []
+                log.warning("读取每日任务指定助战失败：%s", exc)
+            if daily_extra:
+                candidates = _merge_candidates(daily_extra, candidates)
+                log.info("每日任务指定助战候选 %d 条已插到候选链最前", len(daily_extra))
             if not candidates:
                 log.warning("未提供候选条件，退回「任意一条」")
                 candidates = [SupportCandidate()]
@@ -231,6 +241,15 @@ class SelectSupportAction(CustomAction):
                     ce_library=ce_library,
                 )
                 if not entries:
+                    if not exhausted and scrolled > 0:
+                        # 列表比预期短：滚过最后一屏后再滑就是空白页。不能一直「重试」——
+                        # 2026-12-18 实机：好友助战只有 2 屏且没有首选职阶，第 3 屏滚空后
+                        # 卡在重试 16 轮超时，永远走不到「客将/任意」兜底候选。
+                        log.info(
+                            "滚到列表底部后无条目（已滚 %d 屏），判为已穷尽，转用兜底候选",
+                            scrolled,
+                        )
+                        exhausted = True
                     if exhausted and back_scrolls < _MAX_BACK_SCROLLS:
                         log.info(
                             "兜底阶段当前屏没有条目，反向滑回找候选（%d/%d）",
