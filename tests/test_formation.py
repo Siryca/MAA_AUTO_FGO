@@ -11,8 +11,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 IMAGE_ROOT = ROOT / "assets" / "resource" / "base" / "image"
-FORMATION = ROOT / "captures" / "20261108-161000" / "formation.png"
-HOME = ROOT / "captures" / "20261108-161000" / "home.png"
+# 测试帧一律取自入库的 tests/fixtures/captures（不再依赖 gitignored 的 captures/）
+FIXTURES = ROOT / "tests" / "fixtures" / "captures"
+FORMATION = FIXTURES / "formation" / "06_user_team.png"
+HOME = FIXTURES / "20261108-161000" / "home.png"
+# 编队页 6 格的职阶（与 FORMATION 帧对应；第 3 格是助战位，无星行）
+FORMATION_CLASSES = ["Berserker", "Beast", "UnBeast", "Shielder", "Caster", "Rider"]
 CHALDEA = Path("G:/FGO_Auto/chaldea/userdata/game")
 
 
@@ -47,7 +51,7 @@ class TestClassIconLibrary(unittest.TestCase):
         hits = self.lib.detect(load_image(str(FORMATION)))
         self.assertEqual(len(hits), 6, "编队页必须是 6 个格子")
         classes = [h.class_name for h in hits]
-        self.assertEqual(classes, ["Beast", "Berserker", "Berserker", "Beast", "MoonCancer", "MoonCancer"])
+        self.assertEqual(classes, FORMATION_CLASSES)
 
     def test_no_false_positive_on_home(self):
         from agent.infra.imaging import load_image
@@ -78,7 +82,7 @@ class TestReadSlots(unittest.TestCase):
 
         slots = read_slots(load_image(str(FORMATION)), IMAGE_ROOT)
         self.assertEqual(len(slots), 6)
-        self.assertEqual([s.class_name for s in slots], ["Beast", "Berserker", "Berserker", "Beast", "MoonCancer", "MoonCancer"])
+        self.assertEqual([s.class_name for s in slots], FORMATION_CLASSES)
         self.assertIsNone(slots[2].rarity)
 
 
@@ -139,10 +143,20 @@ class TestCandidateConstraint(unittest.TestCase):
         cls.lib = ServantLibrary(IMAGE_ROOT, cache_dir=ROOT / "data" / "index")
 
     def _crop(self):
-        from agent.infra.imaging import load_image
+        """详情页左侧立绘的 200x200 裁切。
 
-        img = load_image(str(ROOT / ".probe" / "detail_1280.png"))
-        return img[255:455, 525:725]
+        原 `.probe/detail_1280.png` 已随临时目录清理，改用立绘库素材按实测几何
+        合成的等价详情页画面（见 tests/fake/servant_frame.py），断言不变。
+        """
+        from tests.fake.servant_frame import (
+            DETAIL_LEFT,
+            DETAIL_SIZE,
+            DETAIL_TOP,
+            synthetic_detail_canvas,
+        )
+
+        canvas = synthetic_detail_canvas(IMAGE_ROOT)
+        return canvas[DETAIL_TOP : DETAIL_TOP + DETAIL_SIZE, DETAIL_LEFT : DETAIL_LEFT + DETAIL_SIZE]
 
     def test_whitelist_excludes_non_candidates(self):
         """候选约束：正确白名单保持识别，错误白名单 fail-closed。"""

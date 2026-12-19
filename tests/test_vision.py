@@ -20,7 +20,12 @@ from tests.fake.frame_source import FakeFrameSource, ListStopToken  # noqa: E402
 
 MANIFEST = ROOT / "assets" / "resource" / "base" / "templates.json"
 IMAGE_ROOT = ROOT / "assets" / "resource"
-CAPTURES = ROOT / "captures" / "20261108-161000"
+# 测试帧一律取自入库的 tests/fixtures/captures（不再依赖 gitignored 的 captures/）
+FIXTURES = ROOT / "tests" / "fixtures" / "captures"
+CAPTURES = FIXTURES / "20261108-161000"
+# 编队页（有「开始任务」按钮）与每日任务列表的真实夹具帧
+FORMATION_FRAME = FIXTURES / "formation" / "06_user_team.png"
+DAILY_FRAME = FIXTURES / "daily" / "01_mid_done.png"
 
 
 def _has_cv2() -> bool:
@@ -174,22 +179,26 @@ class TestLibrary(unittest.TestCase):
         self.assertLess(plain, spec.threshold, "不加掩码本就该匹配不上，这正是守卫要拦的情况")
 
     def test_known_scores_match_manifest(self):
-        """清单里记录的实测值必须能复现，否则说明模板或阈值漂了。"""
+        """清单里记录的实测值必须能复现，否则说明模板或阈值漂了。
+
+        帧文件全部取自 tests/fixtures/captures（入库的真实截图）。
+        """
         from agent.infra.imaging import load_image
 
         cases = [
-            ("main_ui.png", "home", 0.95),
-            ("chaldea_gate/主界面页签-迦勒底之门.png", "home", 0.95),
-            ("chaldea_gate/日常副本.png", "quest_gate_scrolled", 0.95),
-            ("battle/开始任务.png", "formation", 0.95),
-            ("battle/scene_main_battle.png", "battle_skill", 0.98),
-            ("battle/scene_command_selection.png", "battle_card", 0.98),
+            ("main_ui.png", "20261108-161000/home.png", 0.95),
+            ("chaldea_gate/主界面页签-迦勒底之门.png", "20261108-161000/home.png", 0.95),
+            ("chaldea_gate/日常副本.png", "enter-quest/01_gate_page.png", 0.95),
+            ("chaldea_gate/scene_gate_title.png", "enter-quest/01_gate_page.png", 0.95),
+            ("battle/开始任务.png", "formation/06_user_team.png", 0.95),
+            ("battle/scene_main_battle.png", "20261108-161000/battle_skill.png", 0.98),
+            ("battle/scene_command_selection.png", "20261108-161000/battle_card.png", 0.98),
         ]
-        for name, page, threshold in cases:
+        for name, frame, threshold in cases:
             with self.subTest(template=name):
-                image = load_image(str(CAPTURES / f"{page}.png"))
+                image = load_image(str(FIXTURES / frame))
                 hit = self.lib.match(image, name)
-                self.assertGreaterEqual(hit.score, threshold, f"{name} 在 {page} 上掉分了")
+                self.assertGreaterEqual(hit.score, threshold, f"{name} 在 {frame} 上掉分了")
 
     def test_first_hit_respects_priority(self):
         """next 列表语义：先命中的先返回，而不是分值最高的。"""
@@ -296,7 +305,7 @@ class TestClassify(unittest.TestCase):
 
         cls.lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
         cls.home = load_image(str(CAPTURES / "home.png"))
-        cls.formation = load_image(str(CAPTURES / "formation.png"))
+        cls.formation = load_image(str(FORMATION_FRAME))
         cls.battle_card = load_image(str(CAPTURES / "battle_card.png"))
 
     def test_page_on_first_frame(self):
@@ -382,7 +391,7 @@ class TestScanList(unittest.TestCase):
         cls.lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
         cls.battle = load_image(str(CAPTURES / "battle_card.png"))
         cls.home = load_image(str(CAPTURES / "home.png"))
-        cls.daily = load_image(str(CAPTURES / "daily.png"))
+        cls.daily = load_image(str(DAILY_FRAME))
 
     def test_finds_target_after_swiping(self):
         from agent.vision.scan import scan_list
@@ -477,10 +486,14 @@ class TestServantLibrary(unittest.TestCase):
         self.assertIsNone(self.lib.identify_crop(blank), "纯色块不应识别出从者")
 
     def test_margin_is_meaningful(self):
-        """同图 0.92、次名 0.45：差值必须显著，否则阈值形同虚设。"""
-        from agent.infra.imaging import load_image
+        """同图近满分、次名 0.33：差值必须显著，否则阈值形同虚设。
 
-        hit = self.lib.identify_detail_panel(load_image(str(ROOT / ".probe" / "detail_1280.png")))
+        原 `.probe/detail_1280.png` 已随临时目录清理，改用立绘库素材按实测几何
+        合成的等价详情页画面（见 tests/fake/servant_frame.py），断言不变。
+        """
+        from tests.fake.servant_frame import synthetic_detail_canvas
+
+        hit = self.lib.identify_detail_panel(synthetic_detail_canvas(IMAGE_ROOT / "base" / "image"))
         self.assertIsNotNone(hit)
         self.assertEqual(hit.servant_id, "4000100")
         self.assertGreaterEqual(hit.score, 0.85)
