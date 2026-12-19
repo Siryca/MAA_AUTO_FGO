@@ -19,6 +19,16 @@
 
 ⚠ 这里只做「当前是哪一页」的判断。**不拿整屏内容当模板**——公告、活动皮肤、
 关卡列表内容天天变，整屏模板迟早过期（公告只认顶部「游戏公告」标题+×）。
+
+已知边界（`test_pages.py` 锁了 26 张真实夹具）：
+- 战后「关卡列表」夹具（`return-home/04_quest_list.png`）其实就是每日任务列表
+  （标题「每日任务」，带底部主菜单条），归 daily 是对的；
+- 战后好友申请弹窗归 battle_result（2026-12-19 把 battle_result 排到
+  support_select 之前：两页会同时命中，弹窗里也有「从者」标签）；
+- 迦勒底之门 ≠ 每日任务列表（2026-12-19 实机探针）：两页左上角是同一个
+  「关闭」按钮，所以 whitelist.json 里 daily 的锚点只用难度行「中级」，
+  不再用 chaldea_gate/daily_close_zh.png（否则 gate 页一帧同中两页，
+  按分数 daily 可能抢赢）。
 """
 
 from __future__ import annotations
@@ -67,11 +77,16 @@ PAGE_PRIORITY: dict[str, int] = {
     "friend_pool": 70,
     "gift_box": 70,
     "apple_tree": 70,
-    # 战斗 / 结算
+    # 战斗
     "battle_skill": 80,
     "battle_card": 80,
-    "battle_result": 85,
-    "battle_loot": 85,
+    # 结算链（结果标题 / 续关确认 / 好友申请 / 战利品）：
+    # ⚠ 排在 support_select 之前（数值更小）：战后「是否向提供支援的玩家发送好友申请？」
+    # 弹窗里同样有「从者」标签（support/label_servant.png 0.998），与
+    # battle/friend_request_zh.png（1.000）同时命中——那是结算弹窗，不是助战选择页。
+    # 实测真正的助战选择页不会命中 battle_result 的模板（见 test_pages）。
+    "battle_result": 55,
+    "battle_loot": 56,
 }
 
 #: 没登记的页面排在最后

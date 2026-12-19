@@ -130,7 +130,7 @@ class TestPipelineChains(unittest.TestCase):
         reach = self._reachable("主线调度")
         for expected in (
             "主线-确保主界面",
-            "进入迦勒底之门",
+            "主线-进入每日任务",
             "日常-选择可用难度",
             "助战-选择",
             "战斗-识别出战从者",

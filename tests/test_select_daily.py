@@ -243,8 +243,9 @@ class TestPipelineWiring(unittest.TestCase):
     def test_daily_list_goes_to_selector(self):
         nodes = self._nodes()
         self.assertIn("日常-选择可用难度", nodes)
+        # 2026-12-19 Phase 2：进每日任务列表改为 Custom goto_daily 节点（主线-进入每日任务）
         self.assertEqual(
-            nodes["日常-每日任务-已进入"]["next"], ["日常-选择可用难度"]
+            nodes["主线-进入每日任务"]["next"], ["日常-选择可用难度"]
         )
         param = nodes["日常-选择可用难度"]["action"]["param"]
         self.assertEqual(param["custom_action"], "select_daily_quest")

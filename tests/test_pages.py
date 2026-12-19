@@ -93,9 +93,12 @@ class TestPageRecognizer(unittest.TestCase):
             "return-home/01_result_title.png": "battle_result",
             "return-home/02_exp.png": "battle_result",
             "return-home/06_repeat_confirm.png": "battle_result",
+            "return-home/07_friend_request.png": "battle_result",
             "v3-result.png": "battle_result",
             "return-home/03_loot.png": "battle_loot",
             "return-home/08_ordeal_call_map.png": "main_story_map",
+            # 赛后「关卡列表」帧其实就是每日任务列表（标题「每日任务」+ 底部主菜单条）
+            "return-home/04_quest_list.png": "daily",
         }
         for rel, expected in cases.items():
             result = self.rec.recognize(self._frame(rel))
@@ -123,6 +126,39 @@ class TestPageRecognizer(unittest.TestCase):
         hit_pages = {h.page for h in result.hits}
         self.assertIn("home", hit_pages, "前提：main_ui 在弹窗后面仍命中")
         self.assertEqual(result.hits[0].page, "center_popup")
+
+    def test_friend_request_dialog_wins_over_support_label(self):
+        """战后好友申请弹窗：支援「从者」标签会命中 support_select，但它是结算弹窗。
+
+        2026-12-19：battle_result（friend_request_zh 1.000）排在 support_select（label_servant 0.998）之前。
+        """
+        result = self.rec.recognize(self._frame("return-home/07_friend_request.png"))
+        self.assertEqual(result.page, "battle_result")
+        hit_pages = {h.page for h in result.hits}
+        self.assertIn("support_select", hit_pages, "前提：弹窗里的「从者」标签也会命中 support_select")
+        self.assertEqual(result.hits[0].page, "battle_result")
+
+    def test_support_page_is_not_battle_result(self):
+        for rel in ("enter-quest/03_support.png", "support/01_list.png", "support/02_list.png"):
+            result = self.rec.recognize(self._frame(rel))
+            self.assertEqual(result.page, "support_select", rel)
+            self.assertNotIn("battle_result", {h.page for h in result.hits}, rel)
+
+    def test_quest_gate_is_not_daily(self):
+        """回归（2026-12-19 实机探针）：迦勒底之门页左上角也有同一个「关闭」按钮。
+
+        旧版把 chaldea_gate/daily_close_zh.png 当 daily 的锚点，一帧里同时命中
+        quest_gate 与 daily，daily 抢到判定 → goto_daily 把迦勒底之门误当每日任务列表。
+        """
+        result = self.rec.recognize(self._frame("enter-quest/01_gate_page.png"))
+        self.assertEqual(result.page, "quest_gate", result.describe())
+        self.assertNotIn("daily", {h.page for h in result.hits})
+        self.assertNotIn("chaldea_gate/daily_close_zh.png", self.rec.templates_of("daily"))
+
+    def test_daily_list_still_classified_without_close_button(self):
+        for rel in ("enter-quest/02_daily_list.png", "daily/01_mid_done.png", "return-home/04_quest_list.png"):
+            result = self.rec.recognize(self._frame(rel))
+            self.assertEqual(result.page, "daily", f"{rel}: {result.describe()}")
 
     def test_hit_evidence_present(self):
         result = self.rec.recognize(self._frame("enter-quest/04_home.png"))

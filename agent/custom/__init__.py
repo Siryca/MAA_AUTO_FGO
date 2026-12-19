@@ -10,6 +10,7 @@ pipeline 里的 custom_action 节点必须与这里的名字一致。
 
 from agent.custom.auto_battle import AutoBattleAction
 from agent.custom.ensure_home import EnsureHomeAction
+from agent.custom.goto_daily import GotoDailyAction
 from agent.custom.identify_formation import IdentifyFormationAction
 from agent.custom.launch_game import LaunchGameAction
 from agent.custom.page_recover import PageRecoverAction
@@ -20,6 +21,7 @@ from agent.custom.select_support import SelectSupportAction
 __all__ = [
     "AutoBattleAction",
     "EnsureHomeAction",
+    "GotoDailyAction",
     "IdentifyFormationAction",
     "LaunchGameAction",
     "PageRecoverAction",
@@ -34,6 +36,7 @@ def register_all(resource) -> None:
     """把所有 Custom Action 注册到 Resource。headless 加载资源后调用。"""
     resource.register_custom_action("auto_battle", AutoBattleAction())
     resource.register_custom_action("ensure_home", EnsureHomeAction())
+    resource.register_custom_action("goto_daily", GotoDailyAction())
     resource.register_custom_action("identify_formation", IdentifyFormationAction())
     resource.register_custom_action("launch_game", LaunchGameAction())
     resource.register_custom_action("page_recover", PageRecoverAction())

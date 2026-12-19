@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "description": "白名单页面：这些页面上允许正常执行流程。templates.json 里 role=page_anchor / page_indicator / phase_indicator 的模板会按 host 自动并入，本文件只补「只有点击目标、没有页面级锚点」的页面。禁止与 templates.json 各写一份同名模板；静态校验会核对每个模板都存在。",
-  "updated_at": "2026-12-17",
+  "updated_at": "2026-12-19",
   "pages": [
     {
       "page": "battle_loot",
@@ -15,8 +15,8 @@
     },
     {
       "page": "daily_quest_list",
-      "templates": ["chaldea_gate/difficulty_mid_zh.png", "chaldea_gate/daily_close_zh.png"],
-      "note": "每日任务难度列表：有难度行或左上「关闭」。"
+      "templates": ["chaldea_gate/difficulty_mid_zh.png"],
+      "note": "每日任务难度列表：只认难度行「中级」。**不要**再把 chaldea_gate/daily_close_zh.png 当锚点：左上「关闭」（带菱形图标）在「迦勒底之门」页是同一个按钮，2026-12-19 实机探针里一帧同时命中 quest_gate 和 daily，daily 因分数略高抢了判定，goto_daily 提前把迦勒底之门当成了每日任务列表。本页的正式锚点是 templates.json 的 page_anchor chaldea_gate/scene_daily_title.png（右上「每日任务」标题）。"
     },
     {
       "page": "chaldea_gate",

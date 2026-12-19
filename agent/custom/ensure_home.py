@@ -29,40 +29,52 @@ from agent.infra.logging import get_logger
 log = get_logger("ensure_home")
 
 
+def run_ensure_home(context_, *, label: str = "ensure_home", sleep=None):
+    """构建并运行 EnsureHome（含安全守卫），返回 EnsureHomeResult。
+
+    失败且属于安全停止时把停止信息写进进程级 context（供 Runner → GUI 决定
+    「继续」还是「请手动处理后重新开始」）。`agent/custom/goto_daily.py` 的
+    进本导航遇到「不是导航页」时也调这里回主界面。
+    """
+    import time  # noqa: PLC0415
+
+    from agent.flow.ensure_home import build_ensure_home  # noqa: PLC0415
+    from agent.safety.guard import (  # noqa: PLC0415
+        ENSURE_HOME_UNKNOWN_TIMEOUT_S,
+        build_guard,
+    )
+
+    screencap, click = context.controller_adapters(context_)
+    library = context.get_templates()
+    # 归位的软停阈值单独放宽：冷启动的白加载页实测 20~25s 都落在
+    # 「未识别」里，用默认 25s 会在冷启动中途误停。
+    guard = build_guard(
+        library,
+        unknown_timeout_s=ENSURE_HOME_UNKNOWN_TIMEOUT_S,
+        label=label,
+    )
+    nav = build_ensure_home(
+        screencap, click, library, sleep=sleep or time.sleep, guard=guard
+    )
+    result = nav.run()
+    if not result.ok and result.stop_kind:
+        # 把「哪一档停、截图在哪」交给 Runner → GUI，让界面能给出
+        # 「继续」（软停）或「请手动处理后重新开始」（硬停）。
+        context.set_stop_info(
+            result.stop_kind, result.reason, result.screenshot or None
+        )
+    return result
+
+
 class EnsureHomeAction(CustomAction):
     def run(self, context_: Context, argv: CustomAction.RunArg):
-        import time  # noqa: PLC0415
-
         try:
-            screencap, click = context.controller_adapters(context_)
-            library = context.get_templates()
-
-            from agent.flow.ensure_home import build_ensure_home  # noqa: PLC0415
-            from agent.safety.guard import (  # noqa: PLC0415
-                ENSURE_HOME_UNKNOWN_TIMEOUT_S,
-                build_guard,
-            )
-
-            # 归位的软停阈值单独放宽：冷启动的白加载页实测 20~25s 都落在
-            # 「未识别」里，用默认 25s 会在冷启动中途误停。
-            guard = build_guard(
-                library,
-                unknown_timeout_s=ENSURE_HOME_UNKNOWN_TIMEOUT_S,
-                label="ensure_home",
-            )
-            nav = build_ensure_home(screencap, click, library, sleep=time.sleep, guard=guard)
-            result = nav.run()
+            result = run_ensure_home(context_)
             for line in result.trace:
                 log.info("归位 %s", line)
             if result.ok:
                 log.info("已在主界面，可以进副本")
                 return True
-            if result.stop_kind:
-                # 把「哪一档停、截图在哪」交给 Runner → GUI，让界面能给出
-                # 「继续」（软停）或「请手动处理后重新开始」（硬停）。
-                context.set_stop_info(
-                    result.stop_kind, result.reason, result.screenshot or None
-                )
             log.error("归位失败：%s", result.reason)
             return False
         except Exception:  # noqa: BLE001
