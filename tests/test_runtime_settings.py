@@ -8,9 +8,11 @@ from pathlib import Path
 
 from agent.infra.runtime_settings import (
     DEFAULT_FRIEND_REQUEST,
+    DEFAULT_REGION,
     DEFAULT_UPDATE_CHANNEL,
     FRIEND_REQUEST_APPLY,
     FRIEND_REQUEST_REJECT,
+    REGION_JP,
     RuntimeSettings,
     RuntimeSettingsStore,
     UPDATE_CHANNEL_CANARY,
@@ -59,6 +61,25 @@ class TestRuntimeSettingsStore(unittest.TestCase):
     def test_corrupt_file_falls_back_to_default(self):
         self.path.write_text("{not json", encoding="utf-8")
         self.assertEqual(self.store.load().friend_request, FRIEND_REQUEST_REJECT)
+
+    def test_region_defaults_cn(self):
+        self.assertEqual(self.store.load().region, DEFAULT_REGION)
+        self.assertEqual(DEFAULT_REGION, "cn")
+
+    def test_region_persists_without_clobbering_others(self):
+        self.store.set_friend_request(FRIEND_REQUEST_APPLY)
+        self.store.set_region(REGION_JP)
+        settings = self.store.load()
+        self.assertEqual(settings.region, REGION_JP)
+        self.assertEqual(settings.friend_request, FRIEND_REQUEST_APPLY)
+        self.store.set_update_channel(UPDATE_CHANNEL_CANARY)
+        settings = self.store.load()
+        self.assertEqual(settings.region, REGION_JP)
+        self.assertEqual(settings.update_channel, UPDATE_CHANNEL_CANARY)
+
+    def test_invalid_region_falls_back(self):
+        self.store.save(RuntimeSettings(region="eu"))
+        self.assertEqual(self.store.load().region, DEFAULT_REGION)
 
 
 if __name__ == "__main__":

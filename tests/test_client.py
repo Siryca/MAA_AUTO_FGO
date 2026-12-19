@@ -9,7 +9,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agent.device.probe import DeviceInfo
-from app.client import DeviceSession, format_node_event, load_tasks, ordered_resource_packs
+from app.client import (
+    DeviceSession,
+    TaskSpec,
+    format_node_event,
+    load_tasks,
+    ordered_resource_packs,
+    task_feature_points,
+)
 
 
 class TestLoadTasks(unittest.TestCase):
@@ -39,6 +46,49 @@ class TestLoadTasks(unittest.TestCase):
         self.assertEqual(tasks[0].label, "回主界面（连通性自检）")
         self.assertEqual(tasks[0].entry, "回主界面")
         self.assertEqual(tasks[0].group, "基础")
+        self.assertEqual(tasks[0].features, ())
+
+    def test_features_loaded_and_fallback_split(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "interface.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "task": [
+                            {
+                                "name": "A",
+                                "label": "任务 A",
+                                "entry": "A",
+                                "description": "整段描述",
+                                "features": ["要点一", "  ", "要点二"],
+                            },
+                            {
+                                "name": "B",
+                                "label": "任务 B",
+                                "entry": "B",
+                                "description": "第一句。第二句；第三句",
+                            },
+                        ]
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            tasks = load_tasks(path)
+        self.assertEqual(tasks[0].features, ("要点一", "要点二"))
+        self.assertEqual(task_feature_points(tasks[0]), ["要点一", "要点二"])
+        # 没写 features → description 按句拆成要点兜底
+        self.assertEqual(tasks[1].features, ())
+        self.assertEqual(task_feature_points(tasks[1]), ["第一句", "第二句", "第三句"])
+        self.assertEqual(task_feature_points(TaskSpec(name="C", label="C", entry="C")), [])
+
+    def test_shipped_interface_has_features_for_every_task(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        tasks = load_tasks(root / "interface.json")
+        self.assertGreaterEqual(len(tasks), 5)
+        for task in tasks:
+            self.assertTrue(task.features, f"{task.name} 缺 features")
+            self.assertGreaterEqual(len(task_feature_points(task)), 2, task.name)
 
     def test_missing_file_returns_empty(self) -> None:
         self.assertEqual(load_tasks(Path("Z:/no/such/interface.json")), [])

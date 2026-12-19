@@ -8,6 +8,10 @@
 - ``update_channel``：资源热更通道。
   - ``stable``（默认）：稳定版，服务端按 rollout 比例灰度；
   - ``canary``：灰度版，优先接收新数据。
+- ``region``：区服资源包（全任务统一）。
+  - ``cn``（默认）：国服，base + cn；
+  - ``jp``：日服，base + jp；
+  - ``base``：仅 base，不加载区服覆盖。
 
 为什么单独存 JSON 而不是塞进 ``servant_skills.json``：
 前者是「界面行为」，后者是「战斗配置」，生命周期和 GUI 位置都不同。
@@ -37,6 +41,18 @@ UPDATE_CHANNEL_LABELS = {
     UPDATE_CHANNEL_CANARY: "灰度版（优先接收新数据）",
 }
 DEFAULT_UPDATE_CHANNEL = UPDATE_CHANNEL_STABLE
+
+REGION_CN = "cn"
+REGION_JP = "jp"
+REGION_BASE = "base"
+REGION_CHOICES: tuple[str, ...] = (REGION_CN, REGION_JP, REGION_BASE)
+REGION_LABELS = {
+    REGION_CN: "国服（base + cn）",
+    REGION_JP: "日服（base + jp）",
+    REGION_BASE: "仅 base",
+}
+DEFAULT_REGION = REGION_CN
+
 SCHEMA_VERSION = 1
 
 
@@ -52,6 +68,7 @@ class RuntimeSettings:
 
     friend_request: str = DEFAULT_FRIEND_REQUEST
     update_channel: str = DEFAULT_UPDATE_CHANNEL
+    region: str = DEFAULT_REGION
     schema_version: int = SCHEMA_VERSION
 
     def normalized(self) -> "RuntimeSettings":
@@ -62,9 +79,13 @@ class RuntimeSettings:
         channel = self.update_channel
         if channel not in UPDATE_CHANNEL_CHOICES:
             channel = DEFAULT_UPDATE_CHANNEL
+        region = self.region
+        if region not in REGION_CHOICES:
+            region = DEFAULT_REGION
         return RuntimeSettings(
             friend_request=friend,
             update_channel=channel,
+            region=region,
             schema_version=SCHEMA_VERSION,
         )
 
@@ -91,6 +112,7 @@ class RuntimeSettingsStore:
         return RuntimeSettings(
             friend_request=str(raw.get("friend_request", DEFAULT_FRIEND_REQUEST)),
             update_channel=str(raw.get("update_channel", DEFAULT_UPDATE_CHANNEL)),
+            region=str(raw.get("region", DEFAULT_REGION)),
         ).normalized()
 
     def save(self, settings: RuntimeSettings) -> None:
@@ -106,6 +128,7 @@ class RuntimeSettingsStore:
         settings = RuntimeSettings(
             friend_request=value,
             update_channel=current.update_channel,
+            region=current.region,
         ).normalized()
         self.save(settings)
         return settings
@@ -115,6 +138,17 @@ class RuntimeSettingsStore:
         settings = RuntimeSettings(
             friend_request=current.friend_request,
             update_channel=value,
+            region=current.region,
+        ).normalized()
+        self.save(settings)
+        return settings
+
+    def set_region(self, value: str) -> RuntimeSettings:
+        current = self.load()
+        settings = RuntimeSettings(
+            friend_request=current.friend_request,
+            update_channel=current.update_channel,
+            region=value,
         ).normalized()
         self.save(settings)
         return settings
@@ -122,11 +156,17 @@ class RuntimeSettingsStore:
 
 __all__ = [
     "DEFAULT_FRIEND_REQUEST",
+    "DEFAULT_REGION",
     "DEFAULT_UPDATE_CHANNEL",
     "FRIEND_REQUEST_APPLY",
     "FRIEND_REQUEST_CHOICES",
     "FRIEND_REQUEST_LABELS",
     "FRIEND_REQUEST_REJECT",
+    "REGION_BASE",
+    "REGION_CHOICES",
+    "REGION_CN",
+    "REGION_JP",
+    "REGION_LABELS",
     "RuntimeSettings",
     "RuntimeSettingsStore",
     "UPDATE_CHANNEL_CANARY",

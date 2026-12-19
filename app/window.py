@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QCompleter,
+    QDialog,
     QFrame,
     QFormLayout,
     QGridLayout,
@@ -85,6 +86,8 @@ from agent.infra.runtime_settings import (
     FRIEND_REQUEST_CHOICES,
     FRIEND_REQUEST_LABELS,
     FRIEND_REQUEST_REJECT,
+    REGION_CHOICES,
+    REGION_LABELS,
     RuntimeSettingsStore,
     UPDATE_CHANNEL_CHOICES,
     UPDATE_CHANNEL_LABELS,
@@ -96,6 +99,7 @@ from app.client import (
     DeviceSession,
     TaskSpec,
     load_tasks,
+    task_feature_points,
 )
 
 log = get_logger("window")
@@ -798,8 +802,112 @@ class TaskListWidget(QListWidget):
         self.order_changed.emit()
 
 
+class TaskFeaturesDialog(QDialog):
+    """功能介绍弹窗：按功能要点依次罗列（不把一整段长文直接丢给用户）。
+
+    ``blocks`` 是 ``[(任务标题, [要点, ...]), ...]``：单选一个任务就一块；
+    多选时按队列顺序每个任务一块，带序号标题。
+    """
+
+    def __init__(
+        self, blocks: list[tuple[str, list[str]]], parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("功能介绍")
+        self.setModal(True)
+        self.setMinimumWidth(520)
+        self.setMaximumWidth(640)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 20, 22, 18)
+        layout.setSpacing(12)
+
+        header = QLabel("功能介绍")
+        header.setObjectName("deviceName")
+        layout.addWidget(header)
+        if len(blocks) > 1:
+            order_hint = QLabel("已选多个任务，按执行顺序依次列出：")
+            order_hint.setObjectName("muted")
+            order_hint.setWordWrap(True)
+            layout.addWidget(order_hint)
+
+        scroll = QScrollArea()
+        scroll.setObjectName("pageScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget()
+        col = QVBoxLayout(content)
+        col.setContentsMargins(0, 0, 4, 0)
+        col.setSpacing(10)
+        self._point_labels: list[QLabel] = []
+        for block_index, (title, points) in enumerate(blocks):
+            if len(blocks) > 1:
+                head = QLabel(f"{block_index + 1}. {title}")
+                head.setObjectName("featureTitle")
+                head.setWordWrap(True)
+                col.addWidget(head)
+            if not points:
+                empty = QLabel("（暂无功能要点）")
+                empty.setObjectName("muted")
+                col.addWidget(empty)
+                continue
+            for point in points:
+                row = QHBoxLayout()
+                row.setContentsMargins(0, 0, 0, 0)
+                row.setSpacing(8)
+                bullet = QLabel("•")
+                bullet.setObjectName("featureBullet")
+                bullet.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+                bullet.setFixedWidth(12)
+                row.addWidget(bullet, 0, Qt.AlignmentFlag.AlignTop)
+                text = QLabel(point)
+                text.setObjectName("featurePoint")
+                text.setWordWrap(True)
+                text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                text.setSizePolicy(
+                    QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+                )
+                row.addWidget(text, 1)
+                col.addLayout(row)
+                self._point_labels.append(text)
+        col.addStretch(1)
+        scroll.setWidget(content)
+        scroll.setMinimumHeight(120)
+        scroll.setMaximumHeight(430)
+        layout.addWidget(scroll, 1)
+
+        footer = QHBoxLayout()
+        footer.addStretch(1)
+        close_btn = QPushButton("关闭")
+        close_btn.setObjectName("primary")
+        close_btn.setDefault(True)
+        close_btn.clicked.connect(self.accept)
+        footer.addWidget(close_btn)
+        layout.addLayout(footer)
+
+        self.setMinimumHeight(220)
+        self.resize(560, 380)
+
+    def points(self) -> list[str]:
+        """弹窗里逐条罗列的功能要点文本（测试与无障碍读取用）。"""
+        return [label.text() for label in self._point_labels]
+
+    def popup(self) -> int:
+        """居中弹在父窗口中央再模态显示。"""
+        parent = self.parentWidget()
+        if parent is not None:
+            geo = parent.window().frameGeometry()
+            self.adjustSize()
+            self.move(
+                geo.center().x() - self.width() // 2,
+                geo.center().y() - self.height() // 2,
+            )
+        return self.exec()
+
+
 class TaskPage(QWidget):
-    start_requested = Signal(object, str)  # list[TaskSpec], region
+    start_requested = Signal(object)  # list[TaskSpec]（区服在设置页统一管理）
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -820,7 +928,7 @@ class TaskPage(QWidget):
         title.setObjectName("pageTitle")
         subtitle = QLabel(
             "任务来自 interface.json。Ctrl / Shift 可多选，拖动任务可调整顺序；"
-            "开始后会按列表顺序依次执行，资源只加载一次。"
+            "开始后会按列表顺序依次执行，资源只加载一次。区服资源在「设置 → 常规」里统一选择。"
         )
         subtitle.setObjectName("muted")
         subtitle.setWordWrap(True)
@@ -869,10 +977,22 @@ class TaskPage(QWidget):
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(22, 20, 22, 20)
         right_layout.setSpacing(12)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(8)
         self.detail_title = QLabel("请选择任务")
         self.detail_title.setObjectName("deviceName")
         self.detail_title.setWordWrap(True)
-        right_layout.addWidget(self.detail_title)
+        title_row.addWidget(self.detail_title, 1)
+        # 功能简述不再铺在侧栏里：只留一个「功能介绍」按钮，点击后在中央弹窗按要点罗列
+        self.features_btn = QPushButton("功能介绍")
+        self.features_btn.setObjectName("flat")
+        self.features_btn.setToolTip("查看所选任务的功能要点")
+        self.features_btn.clicked.connect(self._open_features)
+        self.features_btn.setVisible(False)
+        title_row.addWidget(self.features_btn, 0, Qt.AlignmentFlag.AlignTop)
+        right_layout.addLayout(title_row)
+
+        # 只放操作提示 / 多选队列顺序（单任务时隐藏；功能简述在弹窗里）
         self.detail_desc = QLabel("")
         self.detail_desc.setObjectName("muted")
         self.detail_desc.setWordWrap(True)
@@ -888,15 +1008,6 @@ class TaskPage(QWidget):
             meta.addWidget(value, row, 1)
         meta.setColumnStretch(1, 1)
         right_layout.addLayout(meta)
-
-        region_row = QHBoxLayout()
-        region_row.addWidget(QLabel("区服资源"))
-        self.region = QComboBox()
-        self.region.addItem("国服（base + cn）", "cn")
-        self.region.addItem("日服（base + jp）", "jp")
-        self.region.addItem("仅 base", "base")
-        region_row.addWidget(self.region, 1)
-        right_layout.addLayout(region_row)
 
         self._support_box = self._build_support_box()
         right_layout.addWidget(self._support_box)
@@ -1101,10 +1212,9 @@ class TaskPage(QWidget):
         for task in tasks:
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, task)
-            item.setText(f"{task.label}\n{task.description or task.entry}")
-            # 描述最多 4 行中文；68px 会把第 3 行压到下一项上（0.3.0 截图复现）。
-            # 固定 112px 让标题 + 4 行描述都能落在项内，列表滚动由 QListWidget 负责。
-            item.setSizeHint(QSize(0, 112))
+            # 可用任务列表只显示任务名（功能简述在右侧栏「功能介绍」弹窗里按要点罗列）
+            item.setText(task.label)
+            item.setSizeHint(QSize(0, 44))
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsDragEnabled)
             self.list.addItem(item)
         self.count_label.setText(f"共 {len(tasks)} 个")
@@ -1113,7 +1223,8 @@ class TaskPage(QWidget):
             self._on_selection_changed()
         else:
             self.detail_title.setText("没有可执行任务")
-            self.detail_desc.setText("请检查 interface.json 的 task 列表。")
+            self._set_detail_hint("请检查 interface.json 的 task 列表。")
+            self.features_btn.setVisible(False)
             self.selected_label.setText("已选 0 个")
             self.start_btn.setEnabled(False)
 
@@ -1138,21 +1249,40 @@ class TaskPage(QWidget):
         ]
         self._on_selection_changed()
 
+    def _set_detail_hint(self, text: str) -> None:
+        """右侧栏提示行：有字才显示，避免单任务时空出一块留白。"""
+        self.detail_desc.setText(text)
+        self.detail_desc.setVisible(bool(text))
+
+    def _feature_blocks(self) -> list[tuple[str, list[str]]]:
+        """当前所选任务的功能要点块：单选 1 块；多选按队列顺序各一块。"""
+        return [
+            (task.label, task_feature_points(task)) for task in self.selected_tasks()
+        ]
+
+    def _open_features(self) -> None:
+        blocks = self._feature_blocks()
+        if not blocks:
+            return
+        TaskFeaturesDialog(blocks, self).popup()
+
     def _on_selection_changed(self) -> None:
         tasks = self.selected_tasks()
         self.selected_label.setText(f"已选 {len(tasks)} 个")
         if not tasks:
             self.detail_title.setText("请选择任务")
-            self.detail_desc.setText("Ctrl / Shift 多选；拖动任务可调整执行顺序。")
+            self._set_detail_hint("Ctrl / Shift 多选；拖动任务可调整执行顺序。")
             self.entry_label.setText("—")
             self.group_label.setText("—")
+            self.features_btn.setVisible(False)
             self._support_box.setVisible(False)
             self.start_btn.setEnabled(False)
             return
+        self.features_btn.setVisible(True)
         if len(tasks) == 1:
             task = tasks[0]
             self.detail_title.setText(task.label)
-            self.detail_desc.setText(task.description or "无描述")
+            self._set_detail_hint("")
             self.entry_label.setText(task.entry)
             self.group_label.setText(task.group or "—")
             is_qp = task.entry == TASK_QP_ENTRY
@@ -1165,7 +1295,7 @@ class TaskPage(QWidget):
                 f"{index}. {task.label}"
                 for index, task in enumerate(tasks, start=1)
             ]
-            self.detail_desc.setText("将按列表顺序依次执行：\n" + "\n".join(lines))
+            self._set_detail_hint("将按列表顺序依次执行：\n" + "\n".join(lines))
             self.entry_label.setText("按队列顺序")
             self.group_label.setText("—")
             self._support_box.setVisible(False)
@@ -1188,14 +1318,13 @@ class TaskPage(QWidget):
             return
         if not self._support_box.isHidden():
             self._on_task_support_changed()
-        self.start_requested.emit(tasks, str(self.region.currentData()))
+        self.start_requested.emit(tasks)
 
     def set_running(self, running: bool) -> None:
         self.start_btn.setEnabled(
             not running and self._connected and bool(self.selected_tasks())
         )
         self.list.setEnabled(not running)
-        self.region.setEnabled(not running)
         self._support_box.setEnabled(not running)
 
 
@@ -1996,6 +2125,30 @@ class SettingsPage(QWidget):
         friend_layout.addWidget(friend_hint)
         layout.addWidget(friend_card)
 
+        region_card = Card()
+        region_layout = QVBoxLayout(region_card)
+        region_layout.setContentsMargins(18, 16, 18, 16)
+        region_layout.setSpacing(8)
+        region_layout.addWidget(QLabel("区服资源"))
+        self.region = QComboBox()
+        for value in REGION_CHOICES:
+            self.region.addItem(REGION_LABELS.get(value, value), value)
+        current_region = self._runtime_store.load().region
+        region_index = self.region.findData(current_region)
+        if region_index >= 0:
+            self.region.setCurrentIndex(region_index)
+        self.region.currentIndexChanged.connect(self._on_region)
+        region_layout.addWidget(self.region)
+        region_hint = QLabel(
+            "所有任务统一使用的区服资源包（原来挂在任务页右侧栏，现集中在这里管理）。"
+            "国服 = base + cn，日服 = base + jp，仅 base 不加载区服覆盖。"
+            "切换后新建的任务队列生效。"
+        )
+        region_hint.setObjectName("muted")
+        region_hint.setWordWrap(True)
+        region_layout.addWidget(region_hint)
+        layout.addWidget(region_card)
+
         update_card = Card()
         update_layout = QVBoxLayout(update_card)
         update_layout.setContentsMargins(18, 16, 18, 16)
@@ -2142,6 +2295,16 @@ class SettingsPage(QWidget):
         value = self.friend_request.itemData(index)
         if value in (FRIEND_REQUEST_REJECT, FRIEND_REQUEST_APPLY):
             self._runtime_store.set_friend_request(value)
+
+    def current_region(self) -> str:
+        """当前选择的区服资源包（MainWindow 启动任务队列时读取）。"""
+        return str(self.region.currentData() or "cn")
+
+    def _on_region(self, _index: int) -> None:
+        value = self.region.currentData()
+        if value in REGION_CHOICES:
+            self._runtime_store.set_region(str(value))
+            self.region_changed.emit(str(value))
 
     def _on_interval(self, value: int) -> None:
         if value == 16:
@@ -3126,7 +3289,7 @@ class MainWindow(QMainWindow):
 
     # ---- 任务 ----
 
-    def _start_task(self, tasks: object, region: str) -> None:
+    def _start_task(self, tasks: object) -> None:
         if not self._session.connected:
             QMessageBox.warning(self, "设备未连接", "请先在“连接设备”页连接模拟器。")
             self._switch_page(0)
@@ -3140,6 +3303,8 @@ class MainWindow(QMainWindow):
             return
 
         queue = [(task.label, task.entry) for task in selected]
+        # 区服资源统一在「设置 → 常规」里管理（不再挂在任务页右侧栏）
+        region = self._settings_page.current_region()
         self._resume_queue = None
         self._start_queue(queue, region)
 
@@ -3332,6 +3497,9 @@ QPlainTextEdit#recent { font-size: 12px; }
 #atlasTags { color: #7cc4ff; font-size: 12px; }
 #atlasDesc { color: #b9c7d4; background: #11171d; border: 1px solid #222d38;
              border-radius: 8px; padding: 10px; }
+#featureTitle { font-size: 14px; font-weight: 600; color: #7cc4ff; }
+#featureBullet { color: #4da3ff; font-weight: 700; }
+#featurePoint { color: #dbe6f0; }
 QTabBar { background: transparent; }
 QTabBar::tab { background: transparent; color: #8b98a5; padding: 8px 14px; }
 QTabBar::tab:selected { color: #ffffff; border-bottom: 2px solid #1f6feb; }

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +35,26 @@ class TaskSpec:
     entry: str
     description: str = ""
     group: str = ""
+    #: 功能要点（界面「功能介绍」弹窗按条罗列；缺失时从 description 按句拆）
+    features: tuple[str, ...] = ()
+
+
+_SENTENCE_SPLIT = re.compile(r"[。；;\n]+")
+
+
+def task_feature_points(task: TaskSpec) -> list[str]:
+    """返回任务的功能要点列表。
+
+    优先用 interface.json 的 ``features`` 数组；没有就把 description 按句号 /
+    分号 / 换行拆成短句，保证「功能介绍」弹窗永远按条罗列而不是一整段文字。
+    """
+    points = [str(item).strip() for item in task.features if str(item).strip()]
+    if points:
+        return points
+    text = (task.description or "").strip()
+    if not text:
+        return []
+    return [seg.strip() for seg in _SENTENCE_SPLIT.split(text) if seg.strip()]
 
 
 def load_tasks(interface_path: Path | str) -> list[TaskSpec]:
@@ -59,6 +80,12 @@ def load_tasks(interface_path: Path | str) -> list[TaskSpec]:
             continue
         groups = item.get("group") or ()
         group = str(groups[0]) if groups else ""
+        raw_features = item.get("features") or ()
+        features: tuple[str, ...] = ()
+        if isinstance(raw_features, (list, tuple)):
+            features = tuple(
+                str(point).strip() for point in raw_features if str(point).strip()
+            )
         out.append(
             TaskSpec(
                 name=name,
@@ -66,6 +93,7 @@ def load_tasks(interface_path: Path | str) -> list[TaskSpec]:
                 entry=entry,
                 description=str(item.get("description") or ""),
                 group=group,
+                features=features,
             )
         )
     return out

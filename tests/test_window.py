@@ -126,19 +126,113 @@ class TestTaskPage(unittest.TestCase):
 
     def test_start_emits_all_selected_tasks(self):
         emitted = []
-        self.page.start_requested.connect(lambda tasks, region: emitted.append((tasks, region)))
+        self.page.start_requested.connect(lambda tasks: emitted.append(tasks))
         self.page.list.item(1).setSelected(True)
         self.page._emit_start()
         self.assertEqual(len(emitted), 1)
-        tasks, region = emitted[0]
-        self.assertEqual([task.name for task in tasks], ["A", "B"])
-        self.assertEqual(region, "cn")
+        self.assertEqual([task.name for task in emitted[0]], ["A", "B"])
 
     def test_order_changed_updates_internal_tasks(self):
         item = self.page.list.takeItem(2)
         self.page.list.insertItem(0, item)
         self.page._on_order_changed()
         self.assertEqual([task.name for task in self.page._tasks], ["C", "A", "B"])
+
+    def test_task_items_show_name_only(self):
+        """可用任务列表只显示任务名，不再附带功能简述。"""
+        from app.client import TaskSpec
+        from app.window import TaskPage
+
+        long_desc = "这是一段很长的功能简述，不应该出现在任务列表里。" * 3
+        page = TaskPage()
+        page.load(
+            [
+                TaskSpec(
+                    name="A",
+                    label="任务 A（带说明）",
+                    entry="A",
+                    description=long_desc,
+                    features=("要点一", "要点二"),
+                )
+            ]
+        )
+        item = page.list.item(0)
+        self.assertEqual(item.text(), "任务 A（带说明）")
+        self.assertNotIn("\n", item.text())
+        self.assertNotIn("功能简述", item.text())
+        # 右侧栏也不再铺功能简述（单任务时提示行为空且隐藏）
+        self.assertNotIn("功能简述", page.detail_desc.text())
+        self.assertTrue(page.detail_desc.isHidden())
+
+    def test_features_button_visibility(self):
+        """功能介绍按钮：只在选中任务时出现。"""
+        page = self.page
+        self.assertFalse(page.features_btn.isHidden())
+        page.list.clearSelection()
+        self.assertTrue(page.features_btn.isHidden())
+        page.list.item(0).setSelected(True)
+        self.assertFalse(page.features_btn.isHidden())
+
+    def test_features_dialog_lists_points_one_by_one(self):
+        """功能介绍弹窗按功能要点逐条罗列（每条一个 • 行 + 可换行文本），不是一整段文字。"""
+        from PySide6.QtWidgets import QLabel
+
+        from app.client import TaskSpec
+        from app.window import TaskFeaturesDialog, TaskPage
+
+        page = TaskPage()
+        task = TaskSpec(
+            name="A",
+            label="任务 A",
+            entry="A",
+            description="第一句。第二句；第三句",
+            features=("要点一", "要点二", "要点三"),
+        )
+        page.load([task])
+        blocks = page._feature_blocks()
+        self.assertEqual(blocks, [("任务 A", ["要点一", "要点二", "要点三"])])
+        dialog = TaskFeaturesDialog(blocks)
+        self.assertEqual(dialog.points(), ["要点一", "要点二", "要点三"])
+        labels = [label.text() for label in dialog.findChildren(QLabel)]
+        self.assertEqual(labels.count("•"), 3)
+        self.assertIn("要点一", labels)
+        self.assertNotIn("第一句。第二句；第三句", labels)
+        self.assertTrue(all(label.wordWrap() for label in dialog._point_labels))
+
+    def test_features_fallback_splits_description(self):
+        """interface.json 没写 features 时，把 description 按句拆成要点兜底。"""
+        from app.window import TaskPage
+
+        page = self.page
+        page.list.clearSelection()
+        page.load(
+            [
+                self.TaskSpec(
+                    name="A", label="任务 A", entry="A", description="第一句。第二句；第三句"
+                )
+            ]
+        )
+        self.assertEqual(page._feature_blocks(), [("任务 A", ["第一句", "第二句", "第三句"])])
+
+    def test_features_blocks_follow_queue_order_for_multi_select(self):
+        page = self.page
+        page.list.item(2).setSelected(True)
+        blocks = page._feature_blocks()
+        self.assertEqual([title for title, _ in blocks], ["任务 A", "任务 C"])
+        # 无功能要点 → 空列表（弹窗里显示占位，不会崩）
+        self.assertEqual(blocks[0][1], [])
+
+    def test_region_selector_removed_from_task_page(self):
+        """区服资源选择已移到设置页统一管理，任务页不再有区服控件。"""
+        from PySide6.QtWidgets import QComboBox
+
+        self.assertFalse(hasattr(self.page, "region"))
+        combo_texts = [
+            combo.itemText(i)
+            for combo in self.page.findChildren(QComboBox)
+            for i in range(combo.count())
+        ]
+        self.assertNotIn("国服（base + cn）", combo_texts)
 
 
 @needs_pyside
@@ -736,3 +830,46 @@ class TestTaskSupportBox(unittest.TestCase):
             page._support_friend.setText("")
             page._on_task_support_changed()
             self.assertFalse(store.load(TASK_QP_ENTRY).has_support())
+
+
+@needs_pyside
+class TestSettingsRegion(unittest.TestCase):
+    """区服资源选择已从任务页右侧栏移到「设置 → 常规」统一管理。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_region_persists_in_runtime_settings(self):
+        import tempfile
+
+        from agent.infra.runtime_settings import RuntimeSettingsStore
+        from app.window import SettingsPage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "runtime.json"
+            store = RuntimeSettingsStore(path)
+            page = SettingsPage()
+            page._runtime_store = store
+            page.region.setCurrentIndex(page.region.findData("cn"))
+            self.assertEqual(page.current_region(), "cn")
+            self.assertEqual(store.load().region, "cn")
+
+            jp_index = page.region.findData("jp")
+            self.assertGreaterEqual(jp_index, 0)
+            page.region.setCurrentIndex(jp_index)
+            self.assertEqual(page.current_region(), "jp")
+            saved = RuntimeSettingsStore(path).load()
+            self.assertEqual(saved.region, "jp")
+            # 其它设置不被区服切换覆盖
+            self.assertEqual(saved.friend_request, "reject")
+            self.assertEqual(saved.update_channel, "stable")
+
+            emitted = []
+            page.region_changed.connect(emitted.append)
+            base_index = page.region.findData("base")
+            page.region.setCurrentIndex(base_index)
+            self.assertEqual(emitted, ["base"])
+            self.assertEqual(RuntimeSettingsStore(path).load().region, "base")
