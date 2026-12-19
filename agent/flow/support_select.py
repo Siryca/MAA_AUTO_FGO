@@ -150,6 +150,37 @@ OFFSET_SERVANT_CE = (52, 25, 155, 49)
 SUPPORT_CE_MIN_SCORE = 0.80
 SUPPORT_CE_MIN_MARGIN = 0.06
 
+# ---- 助战页顶部「职阶筛选」按钮（2026-12-19 实测 1280×720，三张真实夹具帧）
+#
+# 顶部筛选栏从左到右依次是：全部(旋转徽记) 剑 弓 枪 骑 术 杀 狂 额外职阶(四格)
+# 混合(「合」)；每个按钮是约 60×60 的菱形，中心 y=128、首枚中心 x=92、
+# 相邻间距约 67.5px（01/03_list 选中狂阶=第 7 枚、02_list 选中弓阶=第 2 枚，
+# 蓝框位置与下列坐标逐一对上；表里的键是英文职阶名，与 ServantIndex 对齐）。
+CLASS_FILTER_Y = 128
+CLASS_FILTER_CENTERS: dict[str, tuple[int, int]] = {
+    "Saber": (160, CLASS_FILTER_Y),
+    "Archer": (228, CLASS_FILTER_Y),
+    "Lancer": (295, CLASS_FILTER_Y),
+    "Rider": (362, CLASS_FILTER_Y),
+    "Caster": (430, CLASS_FILTER_Y),
+    "Assassin": (498, CLASS_FILTER_Y),
+    "Berserker": (565, CLASS_FILTER_Y),
+}
+#: 额外职阶（盾 / 裁 / 仇 / 丑 / 月 / 降 / 伪 / 兽）统一用顶部「EXTRA」四格按钮筛选。
+CLASS_FILTER_EXTRA_POINT = (633, CLASS_FILTER_Y)
+CLASS_FILTER_EXTRA_CLASSES: frozenset[str] = frozenset(
+    {
+        "Shielder",
+        "Ruler",
+        "Avenger",
+        "AlterEgo",
+        "MoonCancer",
+        "Foreigner",
+        "Pretender",
+        "Beast",
+    }
+)
+
 
 # ---------------------------------------------------------------- 文本处理
 
@@ -669,6 +700,69 @@ def _class_of(ids: tuple[str, ...], servant_index: object | None) -> str | None:
     return None
 
 
+def class_filter_point(class_name: str | None) -> tuple[int, int] | None:
+    """职阶 → 助战页顶部「职阶筛选」按钮的点击中心（1280×720 坐标）。
+
+    普通七职阶各有自己的菱形按钮；额外职阶统一点「EXTRA」；未知职阶返回 None
+    （调用方不点击、保持当前筛选列表）。
+    """
+    from agent.data.servant_index import normalize_class_name  # noqa: PLC0415
+
+    name = normalize_class_name(class_name)
+    if not name:
+        return None
+    if name in CLASS_FILTER_CENTERS:
+        return CLASS_FILTER_CENTERS[name]
+    if name in CLASS_FILTER_EXTRA_CLASSES:
+        return CLASS_FILTER_EXTRA_POINT
+    return None
+
+
+def candidate_class(cand: SupportCandidate, servant_index: object | None) -> str | None:
+    """推导候选想指定的职阶——用来先把助战页的职阶筛选切到对应列表。
+
+    优先级：
+    1. 候选显式带的 ``class_name``（全局助战设置里的「职阶筛选」兜底候选）；
+    2. ``servant_ids`` 查 ServantIndex（精确，能区分同名不同职阶：
+       阿尔托莉雅·卡斯特 Caster=504500 / Berserker=704700）；
+    3. 只有从者名时按名字查索引：**只有唯一职阶才采信**；同名多职阶
+       （上面那对）返回 None，不猜、不切错列表。
+    """
+    if cand.class_name:
+        from agent.data.servant_index import normalize_class_name  # noqa: PLC0415
+
+        return normalize_class_name(cand.class_name) or cand.class_name
+    if servant_index is None:
+        return None
+    if cand.servant_ids:
+        cls = _class_of(cand.servant_ids, servant_index)
+        if cls:
+            return cls
+    if cand.servant:
+        wanted = normalize_name(cand.servant)
+        classes: set[str] = set()
+        try:
+            entries = servant_index.search(cand.servant, limit=50)  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001 - 索引不可用就不切职阶
+            entries = []
+        for entry in entries or []:
+            names = {
+                normalize_name(getattr(entry, "display_name", "") or ""),
+                normalize_name(getattr(entry, "name", "") or ""),
+            }
+            names.update(
+                normalize_name(alias)
+                for alias in (getattr(entry, "aliases", ()) or ())
+            )
+            if wanted in names:
+                cls = getattr(entry, "class_name", None)
+                if cls:
+                    classes.add(str(cls))
+        if len(classes) == 1:
+            return next(iter(classes))
+    return None
+
+
 # ---------------------------------------------------------------- 匹配
 
 
@@ -817,12 +911,16 @@ def load_ce_vocabulary(path: "str | None" = None) -> NameVocabulary:
 
 
 __all__ = [
+    "CLASS_FILTER_CENTERS",
+    "CLASS_FILTER_EXTRA_POINT",
     "NameVocabulary",
     "OFFSET_SERVANT_CE",
     "SUPPORT_CE_MIN_MARGIN",
     "SUPPORT_CE_MIN_SCORE",
     "SupportCandidate",
     "SupportEntry",
+    "candidate_class",
+    "class_filter_point",
     "servant_name_point",
     "edit_distance",
     "entry_matches",

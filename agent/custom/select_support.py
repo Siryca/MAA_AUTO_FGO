@@ -33,6 +33,13 @@ pipeline 用法：
 
 候选链按顺序逐级放宽（用户要求：只能用客将从者时用客将从者，不能卡住）：
     L1 从者 + 宝具 → L2 只要从者 → L3 职阶 → L4 客将从者 → L5 任意一条
+
+**选助战前先切职阶筛选**（2026-12-19 用户指出）：助战页顶部有一排职阶筛选
+按钮，页面会记住上次选的职阶。主目标候选（任务级指定助战 / 全局指定从者）
+只要能推导出职阶（候选自带 class_name，或从者 ID / 唯一从者名查 ServantIndex），
+就先点对应的职阶按钮（`support_select.CLASS_FILTER_CENTERS`）把列表切到该
+职阶，再滚动找「指定好友的指定从者」（候选同时带好友名时优先命中）；
+职阶切换成功后才开始扫描列表，切换失败只记日志、不中断原查找逻辑。
 """
 
 from __future__ import annotations
@@ -45,9 +52,14 @@ from agent.infra.logging import get_logger
 
 log = get_logger("select_support")
 
-#: 主循环上限。要覆盖「滚 12 屏 → 到底判空 → 反向滑 3 屏找兜底」。
+#: 最多滚几屏。助战列表一屏约 2~3 条；狂阶等热门职阶筛选后好友条目很多
+#: （2026-12-19 实机 13 屏仍未见底），上限放到 80 屏，配合「条目重复 / 空屏」
+#: 判到底自动提前结束，不再在还没找完列表时就转兜底。
+_MAX_SCROLLS = 80
+#: 主循环上限。要覆盖「整列滚到底 → 判重复 → 反向滑 3 屏找兜底」。
 #: 2026-12-12 实机 12 轮正好等于滚动次数，兜底没机会执行；15 轮又不够回滚。
-_DEFAULT_MAX_TURNS = 18
+#: 2026-12-19 实机：切到狂阶筛选后列表仍很长（约 20 屏才到底），上限同步放大。
+_DEFAULT_MAX_TURNS = _MAX_SCROLLS + 16
 
 #: 助战列表向下滚一屏（手指上移）。x 取列表中部、y 从下往上，
 #: 起点避开发呆/按钮区，避免被当成点击。
@@ -58,8 +70,6 @@ _SUPPORT_SWIPE = (640, 600, 640, 350)
 _SUPPORT_SWIPE_BACK = (640, 350, 640, 600)
 #: 最多反向滑几屏找兜底。列表总长有限，3 屏足够回到有好友条目的位置。
 _MAX_BACK_SCROLLS = 3
-#: 最多滚几屏。助战列表一屏约 2 条，10 屏≈20 条，够覆盖 30 个好友。
-_MAX_SCROLLS = 12
 _SCROLL_WAIT_S = 1.1
 #: 滑动后等列表停稳：FGO 的助战列表有惯性，扫完立刻点会点到上一屏的位置。
 #: 2026-12-12 实机：日志行 y=404，实际已滑到 453，点击落在玩家名上，
@@ -144,6 +154,46 @@ def _class_mismatch(entry, slot, cand=None) -> bool:
     if slot.class_score < _CLASS_CONFIDENCE:
         return False
     return slot.class_name != entry.class_name
+
+
+def _target_class(candidates, servant_index) -> str | None:
+    """候选组里第一个能确定职阶的候选 → 英文职阶名（决定先切哪个职阶筛选列表）。
+
+    每日任务/刷量子本的任务级指定助战候选只带从者名 + 从者 ID + 好友名，
+    职阶由 ``candidate_class`` 用 ID 查 ServantIndex 得到（能区分同名不同职阶）。
+    """
+    from agent.flow.support_select import candidate_class  # noqa: PLC0415
+
+    for cand in candidates or ():
+        cls = candidate_class(cand, servant_index)
+        if cls:
+            return cls
+    return None
+
+
+def _apply_class_filter(
+    class_name: str, click, screencap, sleep
+) -> tuple[bool, tuple[int, int] | None]:
+    """先点助战页顶部的「职阶筛选」按钮，把列表切到指定从者所在的职阶。
+
+    为什么必须先切：FGO 的助战选择页会记住上次选的职阶筛选（可能停在骑阶 /
+    上次任务用的职阶）；不切的话只会在错误的职阶列表里翻到底，既找不到指定
+    从者、也找不到指定好友的指定从者（2026-12-19 实机复现）。
+
+    返回 ``(是否点击成功, 点击点)``；该职阶没有对应按钮返回 ``(False, None)``。
+    点成功后先等列表刷新稳定（``_settle_frame``）再让调用方读条目。
+    """
+    from agent.flow.support_select import class_filter_point  # noqa: PLC0415
+
+    point = class_filter_point(class_name)
+    if point is None:
+        return False, None
+    if not bool(click(*point)):
+        return False, point
+    sleep(0.8)
+    _settle_frame(screencap, sleep)
+    sleep(0.4)
+    return True, point
 
 
 class SelectSupportAction(CustomAction):
@@ -253,6 +303,32 @@ class SelectSupportAction(CustomAction):
             # 不用帧差——实测在 custom action 里滚动后的帧差判据会误报
             # （第 2 屏就判到底，实际还有 10 屏），而条目重复是确定性的。
             seen_keys: set[tuple[str, str, str]] = set()
+
+            # 优先切到「指定从者」的职阶筛选列表，再在该列表里找
+            # 「指定好友的指定从者」（candidate 同时带从者 ID + 好友名）。
+            # 页面会记住上次选的职阶（2026-12-19 实机停在骑阶列表，指定从者是
+            # 狂阶 阿尔托莉雅·卡斯特，翻 13 屏找不到，兜底错选骑阶欧罗巴）。
+            target_class = _target_class(primary_group, index)
+            if target_class:
+                switched, filter_point = _apply_class_filter(
+                    target_class, click, screencap, time.sleep
+                )
+                if switched:
+                    log.info(
+                        "已按指定从者职阶切换助战筛选列表：%s（点职阶按钮 %s）",
+                        target_class,
+                        filter_point,
+                    )
+                elif filter_point is None:
+                    log.info("职阶 %s 没有对应的助战筛选按钮，保持当前列表", target_class)
+                else:
+                    log.warning(
+                        "点击职阶筛选按钮失败：%s @ %s（保持当前列表继续找）",
+                        target_class,
+                        filter_point,
+                    )
+            elif primary_group:
+                log.info("无法从指定助战候选推导职阶（缺 ID/职阶），保持当前筛选列表")
 
             for turn in range(_DEFAULT_MAX_TURNS):
                 frame = screencap()
