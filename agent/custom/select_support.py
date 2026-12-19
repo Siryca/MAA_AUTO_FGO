@@ -52,14 +52,18 @@ from agent.infra.logging import get_logger
 
 log = get_logger("select_support")
 
+#: 整列找不到指定助战时，点「列表更新」刷新列表后从头再找的最大次数。
+#: 有时好友的从者刷不出来（列表缓存/好友刚换助战），刷新一次就能出现；
+#: 用户要求刷 3 次仍找不到才走全局助战 / 职阶 / 客将 / 任意兜底。
+_MAX_LIST_REFRESHES = 3
 #: 最多滚几屏。助战列表一屏约 2~3 条；狂阶等热门职阶筛选后好友条目很多
 #: （2026-12-19 实机 13 屏仍未见底），上限放到 80 屏，配合「条目重复 / 空屏」
 #: 判到底自动提前结束，不再在还没找完列表时就转兜底。
 _MAX_SCROLLS = 80
-#: 主循环上限。要覆盖「整列滚到底 → 判重复 → 反向滑 3 屏找兜底」。
+#: 主循环上限。要覆盖「整列滚到底 → 刷新重扫（最多 3 次）→ 反向滑找兜底」。
 #: 2026-12-12 实机 12 轮正好等于滚动次数，兜底没机会执行；15 轮又不够回滚。
 #: 2026-12-19 实机：切到狂阶筛选后列表仍很长（约 20 屏才到底），上限同步放大。
-_DEFAULT_MAX_TURNS = _MAX_SCROLLS + 16
+_DEFAULT_MAX_TURNS = _MAX_SCROLLS * (1 + _MAX_LIST_REFRESHES) + 16
 
 #: 助战列表向下滚一屏（手指上移）。x 取列表中部、y 从下往上，
 #: 起点避开发呆/按钮区，避免被当成点击。
@@ -196,6 +200,54 @@ def _apply_class_filter(
     return True, point
 
 
+def _refresh_support_list(click, screencap, sleep, ocr=None) -> bool:
+    """点助战页右上角「列表更新」按钮 → 在确认框点「是」→ 等列表刷新稳定。
+
+    实机（2026-12-19）点「列表更新」后会弹确认框：
+    「将更新「助战选择」界面的成员列表。是否确认执行？」下方「否 / 是」。
+    传入 ``ocr`` 时先用 OCR 确认弹窗标题出现才点「是」（fail-closed，避免弹窗
+    没出来时把 (838,565) 盲点到列表卡片上）；离线单测可不传 ``ocr``。
+    返回是否完成刷新。刷新会重新拉取好友助战列表（有时好友刚换助战或列表
+    缓存里暂时刷不出来，刷新后才会出现）；调用方随后把扫描进度清零、从
+    第一屏重新扫一遍。
+    """
+    from agent.flow.support_select import (  # noqa: PLC0415
+        SUPPORT_REFRESH_CONFIRM_POINT,
+        SUPPORT_REFRESH_DIALOG_ROI,
+        SUPPORT_REFRESH_POINT,
+        bind_ocr_frame,
+    )
+
+    if not bool(click(*SUPPORT_REFRESH_POINT)):
+        return False
+    if ocr is None:
+        sleep(0.9)
+    else:
+        dialog_seen = False
+        for _ in range(3):
+            sleep(0.5)
+            frame = screencap()
+            if frame is None:
+                continue
+            try:
+                text = bind_ocr_frame(ocr, frame)(SUPPORT_REFRESH_DIALOG_ROI) or ""
+            except Exception:  # noqa: BLE001 - OCR 失败按没看到弹窗处理
+                text = ""
+            if "更新" in text or "列表" in text:
+                dialog_seen = True
+                break
+        if not dialog_seen:
+            log.warning("点了「列表更新」但没识别到确认弹窗（不盲点「是」），放弃刷新")
+            return False
+    if not bool(click(*SUPPORT_REFRESH_CONFIRM_POINT)):
+        log.warning("点击「列表更新」确认框「是」失败")
+        return False
+    sleep(0.9)
+    _settle_frame(screencap, sleep)
+    sleep(0.4)
+    return True
+
+
 class SelectSupportAction(CustomAction):
     def run(self, context_: Context, argv: CustomAction.RunArg):
         import time  # noqa: PLC0415
@@ -330,6 +382,33 @@ class SelectSupportAction(CustomAction):
             elif primary_group:
                 log.info("无法从指定助战候选推导职阶（缺 ID/职阶），保持当前筛选列表")
 
+            refresh_attempts = 0
+
+            def _try_refresh(reason: str) -> bool:
+                """整列没找到主目标 → 点「列表更新」刷新列表，清零进度从头再扫。
+
+                最多刷新 ``_MAX_LIST_REFRESHES`` 次；用尽后返回 False，调用方转用
+                全局助战 / 职阶 / 客将 / 任意兜底。没有主目标（primary 为空）时不刷新。
+                """
+                nonlocal refresh_attempts, scrolled, exhausted, back_scrolls, seen_keys
+                if primary is None or refresh_attempts >= _MAX_LIST_REFRESHES:
+                    return False
+                refresh_attempts += 1
+                log.info(
+                    "%s → 点「列表更新」刷新助战列表后从头再找（第 %d/%d 次）",
+                    reason,
+                    refresh_attempts,
+                    _MAX_LIST_REFRESHES,
+                )
+                if not _refresh_support_list(click, screencap, time.sleep, ocr=ocr):
+                    log.warning("刷新助战列表未生效，转用兜底候选")
+                    return False
+                scrolled = 0
+                exhausted = False
+                back_scrolls = 0
+                seen_keys = set()
+                return True
+
             for turn in range(_DEFAULT_MAX_TURNS):
                 frame = screencap()
                 if frame is None:
@@ -348,10 +427,14 @@ class SelectSupportAction(CustomAction):
                         # 2026-12-18 实机：好友助战只有 2 屏且没有首选职阶，第 3 屏滚空后
                         # 卡在重试 16 轮超时，永远走不到「客将/任意」兜底候选。
                         log.info(
-                            "滚到列表底部后无条目（已滚 %d 屏），判为已穷尽，转用兜底候选",
+                            "滚到列表底部后无条目（已滚 %d 屏），判为已穷尽",
                             scrolled,
                         )
                         exhausted = True
+                    if exhausted and _try_refresh(
+                        f"滚到列表底部后无条目（已滚 {scrolled} 屏）仍未找到「{primary.describe() if primary else '主目标'}」"
+                    ):
+                        continue
                     if exhausted and back_scrolls < _MAX_BACK_SCROLLS:
                         log.info(
                             "兜底阶段当前屏没有条目，反向滑回找候选（%d/%d）",
@@ -384,11 +467,18 @@ class SelectSupportAction(CustomAction):
                         "；".join(e.describe() for e in entries),
                     )
                     if repeated:
-                        log.info("助战列表已滚到底（%d 屏，条目开始重复），转用兜底候选", scrolled)
-                        exhausted = True
-                        continue
-                    if scrolled >= _MAX_SCROLLS:
-                        log.warning("已滚动 %d 屏仍未找到，转用兜底候选", scrolled)
+                        reason = f"助战列表已滚到底（{scrolled} 屏，条目开始重复）仍未找到「{primary.describe()}」"
+                    elif scrolled >= _MAX_SCROLLS:
+                        reason = f"已滚动 {scrolled} 屏仍未找到「{primary.describe()}」"
+                    else:
+                        reason = ""
+                    if reason:
+                        if _try_refresh(reason):
+                            continue
+                        if repeated:
+                            log.info("助战列表已滚到底（%d 屏，条目开始重复），转用兜底候选", scrolled)
+                        else:
+                            log.warning("已滚动 %d 屏仍未找到，转用兜底候选", scrolled)
                         exhausted = True
                         continue
                     before = frame

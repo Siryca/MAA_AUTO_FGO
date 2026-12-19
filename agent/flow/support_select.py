@@ -180,6 +180,16 @@ CLASS_FILTER_EXTRA_CLASSES: frozenset[str] = frozenset(
         "Beast",
     }
 )
+#: 助战页顶栏「列表更新」按钮中心（1280×720；与职阶筛选同一排右侧的蓝色按钮，
+#: 01/02/03_list 三张真实帧实测按钮框 (891, 101, 78, 58)，中心 (930, 130)）。
+#: 整列找不到指定助战时点它刷新助战列表（好友刚换助战/列表缓存未刷新时重找）。
+SUPPORT_REFRESH_POINT = (930, 130)
+#: 点「列表更新」后弹出的确认框里的「是」按钮中心（2026-12-19 实机帧
+#: `06_refresh_confirm.png`：弹窗「将更新「助战选择」界面的成员列表。是否确认执行？」
+#: 下方右侧白色按钮，按钮框约 (710, 531, 254, 64)，中心取 (838, 565)）。
+SUPPORT_REFRESH_CONFIRM_POINT = (838, 565)
+#: 刷新确认弹窗标题「列表更新」的 OCR ROI（只用来确认弹窗确实出现，避免盲点「是」）。
+SUPPORT_REFRESH_DIALOG_ROI = (540, 105, 220, 65)
 
 
 # ---------------------------------------------------------------- 文本处理
@@ -925,6 +935,8 @@ def load_ce_vocabulary(path: "str | None" = None) -> NameVocabulary:
 __all__ = [
     "CLASS_FILTER_CENTERS",
     "CLASS_FILTER_EXTRA_POINT",
+    "SUPPORT_REFRESH_CONFIRM_POINT",
+    "SUPPORT_REFRESH_POINT",
     "NameVocabulary",
     "OFFSET_SERVANT_CE",
     "SUPPORT_CE_MIN_MARGIN",
