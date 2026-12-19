@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-18T10:31:02+00:00",
+  "generated_at": "2026-12-19T10:00:20+00:00",
   "chaldea_dir": "chaldea/userdata/game",
-  "data_version": "2026-12-18T09:06:59",
+  "data_version": "2026-12-19T09:06:52",
   "servant_count": 477,
   "class_counts": {
     "Saber": 59,
@@ -21,9 +21,53 @@
     "Pretender": 14,
     "Beast": 3
   },
-  "cn_name_count": 474,
+  "cn_name_count": 476,
   "added": [],
   "removed": [],
-  "changed": [],
-  "warnings": []
+  "changed": [
+    {
+      "id": 306500,
+      "name": "贞德·Alter·Santa",
+      "diff": {
+        "name_cn": {
+          "old": "",
+          "new": "贞德·Alter·Santa"
+        },
+        "aliases": {
+          "old": [
+            "ジャンヌ・ダルク・オルタ・サンタ",
+            "ジャンヌ"
+          ],
+          "new": [
+            "贞德·Alter·Santa",
+            "Alter",
+            "Santa"
+          ]
+        }
+      }
+    },
+    {
+      "id": 506100,
+      "name": "天草四郎〔圣诞〕",
+      "diff": {
+        "name_cn": {
+          "old": "",
+          "new": "天草四郎〔圣诞〕"
+        },
+        "aliases": {
+          "old": [
+            "天草四郎〔サンタ〕",
+            "天草四郎"
+          ],
+          "new": [
+            "天草四郎〔圣诞〕",
+            "天草四郎"
+          ]
+        }
+      }
+    }
+  ],
+  "warnings": [
+    "2 名从者字段发生变化（名字/职阶/星级）"
+  ]
 }

@@ -3,8 +3,8 @@
   "meta": {
     "schema_version": 2,
     "game": {
-      "timestamp": 1797584819,
-      "utc": "2026-12-18T09:06:59",
+      "timestamp": 1797671212,
+      "utc": "2026-12-19T09:06:52",
       "minimal_app": "2.5.22"
     },
     "source": "chaldea",
@@ -15,7 +15,7 @@
       "servants.4.json": "d52603ecc386ccf84373e7f0b6627f69",
       "servants.5.json": "8f50eeee01595416b4548c8ffa47a595"
     },
-    "cn_name_count": 474,
+    "cn_name_count": 476,
     "servant_count": 477,
     "class_counts": {
       "Saber": 59,
@@ -34,9 +34,9 @@
       "Pretender": 14,
       "Beast": 3
     },
-    "built_at": "2026-12-18T10:31:02+00:00",
-    "data_version": "2026-12-18T09:06:59",
-    "checksum": "adce8a70b88ecd343e335af0842168907d235d26ec5e7c78869174da96b09cff"
+    "built_at": "2026-12-19T10:00:20+00:00",
+    "data_version": "2026-12-19T09:06:52",
+    "checksum": "30e2b1eebde3b8367cb119fd78d1624aeca685660094ae8ca6c3d9305a634320"
   },
   "servants": [
     {
@@ -9212,10 +9212,11 @@
       "id": 306500,
       "no": 488,
       "name": "ジャンヌ・ダルク・オルタ・サンタ",
-      "name_cn": "",
+      "name_cn": "贞德·Alter·Santa",
       "aliases": [
-        "ジャンヌ・ダルク・オルタ・サンタ",
-        "ジャンヌ"
+        "贞德·Alter·Santa",
+        "Alter",
+        "Santa"
       ],
       "class": "Lancer",
       "rarity": 5,
@@ -9232,9 +9233,9 @@
       "id": 506100,
       "no": 489,
       "name": "天草四郎〔サンタ〕",
-      "name_cn": "",
+      "name_cn": "天草四郎〔圣诞〕",
       "aliases": [
-        "天草四郎〔サンタ〕",
+        "天草四郎〔圣诞〕",
         "天草四郎"
       ],
       "class": "Caster",
