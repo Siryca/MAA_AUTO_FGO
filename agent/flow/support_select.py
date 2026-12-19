@@ -645,12 +645,18 @@ def has_friend_marks(ocr, label_y: int) -> bool:
 
 
 def read_player_name(ocr, label_y: int) -> str:
-    """读某一条目的好友名。
+    """读某一条目的**御主名**（好友名）。
 
-    做法：在「从者」标签上方的搜索带里让 OCR 做**文本检测**，
-    取离标签最近、且不像固定标签的那一段。
+    做法：在「从者」标签上方的搜索带里让 OCR 做**文本检测**，取最上方一行
+    且不像固定标签的那一段。
 
-    不用固定偏移——实测偏移量在 -73 ~ -141 之间浮动，写死会读到上一条的宝具行。
+    ⚠ 不能取「离从者标签最近」的一段：好友条目在御主名下方还有一行**御主留言**
+    （例：御主名「炒肉师傅看见了光明」的留言是「我绿方块呢」），留言紧贴
+    「从者」标签上方，比御主名更近。旧逻辑按最近距离取，把留言误当成了
+    好友名（2026-12-19 实机：指定好友明明在第 2 条，却识别成「我绿方块呢」，
+    扫描全列也找不到）。御主名在留言上方（离标签更远），所以改取搜索带里
+    最上方的一行；距离上限仍防住上一条目宝具行串进来。
+
     OCR 实现不支持 `items()`（离线替身）时返回空串（fail-closed，不影响按从者选）。
     """
     items_fn = getattr(ocr, "items", None)
@@ -663,16 +669,22 @@ def read_player_name(ocr, label_y: int) -> str:
     except Exception:  # noqa: BLE001 - 读不到就当没有
         return ""
 
-    best: tuple[int, str] | None = None
+    candidates: list[tuple[int, int, str]] = []  # (离标签距离, 文本长度, 原文)
     for text, box in found:
         if not _looks_like_player(text):
             continue
         distance = label_y - int(box[1])
         if not (PLAYER_DIST_MIN <= distance <= PLAYER_DIST_MAX):
             continue
-        if best is None or distance < best[0]:
-            best = (distance, text)
-    return clean_player_name(best[1]) if best else ""
+        candidates.append((distance, len(clean_player_name(text)), text))
+    if not candidates:
+        return ""
+    # 最上方（离标签最远）的一行是御主名；若同一行被 OCR 拆成多段（距离差
+    # ≤12px 视为同一行），取最长的一段。
+    top_distance = max(dist for dist, _n, _t in candidates)
+    same_row = [item for item in candidates if top_distance - item[0] <= 12]
+    best = max(same_row, key=lambda item: (item[1], item[0]))
+    return clean_player_name(best[2])
 
 
 def bind_ocr_frame(ocr, frame):

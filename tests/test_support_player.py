@@ -59,6 +59,11 @@ class _FakeOcr:
                 name_y = ly - 90
                 if player and y <= name_y <= y + h:
                     out.append((player, (236, name_y, 300, 30)))
+                # 可选的御主留言行：在御主名下方、紧贴「从者」标签上方。
+                comment = row.get("comment", "")
+                comment_y = ly - 43
+                if comment and y <= comment_y <= y + h:
+                    out.append((comment, (236, comment_y, 300, 22)))
             elif x == 600:
                 level = row.get("level", "")
                 lv_y = ly - 92
@@ -136,6 +141,36 @@ class TestReadEntriesPlayer(unittest.TestCase):
         ])
         self.assertTrue(entries[0].is_guest)
         self.assertEqual(entries[0].player_name, "")
+
+    def test_comment_line_not_taken_as_player_name(self):
+        """御主名下方有一行「御主留言」紧贴「从者」标签：必须取最上方御主名。
+
+        2026-12-19 实机截图第 2 条：御主名「炒肉师傅看见了光明」，
+        留言「我绿方块呢」；旧逻辑取离标签最近的留言，误认成好友「我绿方块呢」，
+        导致指定好友怎么扫都找不到。
+        """
+        entries = _read([
+            {"label_y": 283, "player": "三岁", "level": "等级165",
+             "servant": "阿尔托莉雅·卡斯特", "treasure": "承继宿愿希望之剑"},
+            {"label_y": 497, "player": "炒肉师傅看见了光明", "comment": "我绿方块呢",
+             "level": "等级190", "servant": "阿尔托莉雅·卡斯特",
+             "treasure": "承继宿愿希望之剑"},
+            {"label_y": 702, "player": "伽蓝之心",
+             "comment": "你们都去迎所长，我终于能把政哥哥请回来了",
+             "level": "等级159", "servant": "赫拉克勒斯", "treasure": "射杀百头"},
+        ])
+        self.assertEqual(entries[0].player_name, "三岁")
+        self.assertEqual(entries[1].player_name, "炒肉师傅看见了光明")
+        self.assertEqual(entries[2].player_name, "伽蓝之心", "长留言也不能被当成好友名")
+
+    def test_comment_line_with_decorated_player_name(self):
+        """御主名带装饰符号 + 留言行：还原成纯文字御主名。"""
+        entries = _read([
+            {"label_y": 497, "player": "🌙炒肉师傅看见了光明✨", "comment": "我绿方块呢",
+             "level": "等级190", "servant": "阿尔托莉雅·卡斯特",
+             "treasure": "承继宿愿希望之剑"},
+        ])
+        self.assertEqual(entries[0].player_name, "炒肉师傅看见了光明")
 
 
 class TestMatchByPlayer(unittest.TestCase):
