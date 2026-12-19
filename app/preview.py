@@ -23,7 +23,7 @@ log = get_logger("preview")
 _HTML = """<!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<title>MAA_AUTO_FGO 预览</title>
+<title>Trismegistus 预览</title>
 <style>
   body{margin:0;background:#111;color:#ddd;font:14px/1.5 system-ui,sans-serif;
        display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px}

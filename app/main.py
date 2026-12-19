@@ -52,7 +52,10 @@ def _ensure_utf8_console() -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="MAA_AUTO_FGO", description="FGO 自动化助手")
+    parser = argparse.ArgumentParser(
+        prog="Trismegistus",
+        description="Spiritron Calculation Engine: Trismegistus — FGO 自动化助手",
+    )
     parser.add_argument("--headless", action="store_true", help="不启动 GUI")
     parser.add_argument("--selftest", action="store_true", help="运行自检并退出")
     parser.add_argument("--with-device", action="store_true", help="自检时包含设备连接")

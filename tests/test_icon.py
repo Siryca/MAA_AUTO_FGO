@@ -35,7 +35,7 @@ class TestProjectIcon(unittest.TestCase):
     def test_readme_header_icon(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("assets/icon/trismegistus_icon_256.png", readme)
-        self.assertIn('<h1 align="center">MAA_AUTO_FGO</h1>', readme)
+        self.assertIn('<h1 align="center">Trismegistus</h1>', readme)
 
     def test_png_is_square_with_transparent_corners(self):
         from PIL import Image
@@ -55,7 +55,7 @@ class TestProjectIcon(unittest.TestCase):
             self.assertIn(need, sizes, f"ICO 缺少 {need[0]}px 尺寸")
 
     def test_spec_embeds_icon(self):
-        spec = (ROOT / "MAA_AUTO_FGO.spec").read_text(encoding="utf-8")
+        spec = (ROOT / "Trismegistus.spec").read_text(encoding="utf-8")
         self.assertIn('icon="assets/icon/trismegistus.ico"', spec)
 
     def test_window_sets_icon(self):

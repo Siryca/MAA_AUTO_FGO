@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DIST = ROOT / "dist" / "MAA_AUTO_FGO"
+DIST = ROOT / "dist" / "Trismegistus"
 BUILD = ROOT / "build"
 
 # 从者卡面与立绘库。**必需**，不是可裁项。
@@ -122,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--skip-smoke", action="store_true")
     parser.add_argument("--clean", action="store_true", help="先删除 build 与 dist")
-    parser.add_argument("--dist", help="产物目录（默认 dist/MAA_AUTO_FGO；可指向备用目录避免覆盖运行中的 exe）")
+    parser.add_argument("--dist", help="产物目录（默认 dist/Trismegistus；可指向备用目录避免覆盖运行中的 exe）")
     parser.add_argument("--with-device", action="store_true",
                         help="冒烟时连接模拟器（验证冻结态的 dll/adb 链路）")
     parser.add_argument("--trim-servant-art", action="store_true",
@@ -164,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
             "--noconfirm",
             "--distpath",
             str(DIST.parent),
-            str(ROOT / "MAA_AUTO_FGO.spec"),
+            str(ROOT / "Trismegistus.spec"),
         ],
         cwd=str(ROOT),
     )
@@ -242,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     if internal.is_dir():
         _sync_vc_runtime(internal)
 
-    exe = DIST / "MAA_AUTO_FGO.exe"
+    exe = DIST / "Trismegistus.exe"
     if not exe.is_file():
         print(f"未找到 exe: {exe}")
         return 1

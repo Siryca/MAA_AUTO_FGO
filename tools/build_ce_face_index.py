@@ -50,7 +50,7 @@ def _fetch(url: str, timeout: float = 20.0, retries: int = 3) -> bytes | None:
     for attempt in range(retries):
         try:
             request = urllib.request.Request(
-                url, headers={"User-Agent": "MAA_AUTO_FGO/ce-index"}
+                url, headers={"User-Agent": "Trismegistus/ce-index"}
             )
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 data = response.read()

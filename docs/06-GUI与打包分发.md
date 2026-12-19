@@ -96,13 +96,13 @@
 | onefile | 慢（每次解压 3–5 s） | 多 | 可作便携版附加 |
 | 安装包（Inno Setup 包 onedir） | 快 | 少 | ✅ 可选，方便创建快捷方式 |
 
-「以 .exe 执行」在 onedir 下依然成立：用户双击 `MAA_AUTO_FGO.exe` 即可，只是它旁边有一堆依赖文件。
+「以 .exe 执行」在 onedir 下依然成立：用户双击 `Trismegistus.exe` 即可，只是它旁边有一堆依赖文件。
 
 ### 3.2 发布目录布局
 
 ```
-MAA_AUTO_FGO/
-├── MAA_AUTO_FGO.exe          # 入口
+Trismegistus/
+├── Trismegistus.exe          # 入口
 ├── _internal/                # PyInstaller 运行时（Python + Qt）
 │   ├── python312.dll
 │   ├── PySide6/
@@ -191,13 +191,13 @@ python tools/build_index.py --offline      # 用本地 raw 构建兜底索引
 
 pyinstaller --clean --noconfirm build.spec
 
-Copy-Item "deps"      "dist/MAA_AUTO_FGO/deps"      -Recurse -Force
-Copy-Item "assets"    "dist/MAA_AUTO_FGO/assets"    -Recurse -Force
-Copy-Item "data/index" "dist/MAA_AUTO_FGO/data/index" -Recurse -Force
-Copy-Item "使用说明.txt" "dist/MAA_AUTO_FGO/"        -Force
+Copy-Item "deps"      "dist/Trismegistus/deps"      -Recurse -Force
+Copy-Item "assets"    "dist/Trismegistus/assets"    -Recurse -Force
+Copy-Item "data/index" "dist/Trismegistus/data/index" -Recurse -Force
+Copy-Item "使用说明.txt" "dist/Trismegistus/"        -Force
 
-Compress-Archive "dist/MAA_AUTO_FGO/*" "dist/MAA_AUTO_FGO-$Version-win64.zip" -Force
-Get-FileHash "dist/MAA_AUTO_FGO-$Version-win64.zip" -Algorithm SHA256 |
+Compress-Archive "dist/Trismegistus/*" "dist/Trismegistus-$Version-win64.zip" -Force
+Get-FileHash "dist/Trismegistus-$Version-win64.zip" -Algorithm SHA256 |
     Out-File "dist/SHA256SUMS.txt"
 ```
 

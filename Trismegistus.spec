@@ -80,7 +80,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="MAA_AUTO_FGO",
+    name="Trismegistus",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -100,5 +100,5 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="MAA_AUTO_FGO",
+    name="Trismegistus",
 )

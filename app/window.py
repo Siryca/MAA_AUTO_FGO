@@ -1622,7 +1622,7 @@ class AtlasImageLoader(QObject):
         if url in self._pending:
             return
         request = QNetworkRequest(QUrl(url))
-        request.setRawHeader(b"User-Agent", b"MAA_AUTO_FGO/atlas")
+        request.setRawHeader(b"User-Agent", b"Trismegistus/atlas")
         reply = self._manager.get(request)
         self._pending[url] = reply
         reply.finished.connect(lambda r=reply, u=url, c=cached: self._finish(r, u, c))
@@ -2462,7 +2462,9 @@ class SettingsPage(QWidget):
         about_layout = QVBoxLayout(about)
         about_layout.setContentsMargins(18, 16, 18, 16)
         about_layout.setSpacing(6)
-        about_layout.addWidget(QLabel(f"MAA_AUTO_FGO  v{APP_VERSION}"))
+        about_layout.addWidget(QLabel(f"Trismegistus  v{APP_VERSION}"))
+        about_layout.addWidget(QLabel("Spiritron Calculation Engine: Trismegistus"))
+        about_layout.addWidget(QLabel("致敬紫苑与特里斯墨吉斯忒斯Ⅱ"))
         about_layout.addWidget(QLabel("MaaFramework 5.14 · PySide6 桌面客户端"))
         for label in about_layout.findChildren(QLabel):
             label.setObjectName("muted")
@@ -3045,7 +3047,7 @@ def _scroll_page(page: QWidget) -> QScrollArea:
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("MAA_AUTO_FGO · FGO 自动化控制台")
+        self.setWindowTitle("Trismegistus · FGO 自动化控制台")
         self._sidebar: QWidget | None = None
         self._brand: QLabel | None = None
         self._fit_to_screen()
@@ -3127,8 +3129,10 @@ class MainWindow(QMainWindow):
         if self._sidebar.width() != target:
             self._sidebar.setFixedWidth(target)
         if self._brand is not None:
-            size = 24 if target >= 208 else 22 if target >= 190 else 20 if target >= 174 else 18
-            self._brand.setStyleSheet(f"font-size:{size}px; letter-spacing:{1 if size >= 22 else 0}px;")
+            # Trismegistus 比旧的 FGO AUTO 长，字号整体降一档并取消字距，
+            # 保证最窄侧栏（156px，内容宽约 124px）也不会把品牌名裁掉。
+            size = 22 if target >= 208 else 20 if target >= 190 else 18 if target >= 174 else 16
+            self._brand.setStyleSheet(f"font-size:{size}px; letter-spacing:0px;")
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802
         super().changeEvent(event)
@@ -3166,13 +3170,13 @@ class MainWindow(QMainWindow):
         logo.setToolTip("灵子演算装置·特里斯墨吉斯忒斯")
         layout.addWidget(logo)
 
-        brand = QLabel("FGO  <span style='color:#4da3ff'>AUTO</span>")
+        brand = QLabel("Tris<span style='color:#4da3ff'>megistus</span>")
         brand.setObjectName("brand")
         brand.setTextFormat(Qt.TextFormat.RichText)
         brand.setMinimumWidth(0)
         self._brand = brand
         layout.addWidget(brand)
-        sub = QLabel("MAA 自动化控制台")
+        sub = QLabel("FGO 自动化控制台")
         sub.setObjectName("brandSub")
         layout.addWidget(sub)
         layout.addSpacing(22)
@@ -3568,7 +3572,7 @@ def _apply_window_icon(app: QApplication) -> None:
 def run_window() -> int:
     """GUI 入口（app/gui.py 调用）。"""
     app = QApplication(sys.argv)
-    app.setApplicationName("MAA_AUTO_FGO")
+    app.setApplicationName("Trismegistus")
     _apply_window_icon(app)
     app.setFont(QFont("Microsoft YaHei UI", 10))
     app.setStyleSheet(_QSS)

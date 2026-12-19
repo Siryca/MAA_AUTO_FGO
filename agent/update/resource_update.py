@@ -53,12 +53,12 @@ CHANNEL_CANARY = "canary"
 CHANNELS: tuple[str, ...] = (CHANNEL_STABLE, CHANNEL_CANARY)
 DEFAULT_CHANNEL = CHANNEL_STABLE
 
-_RAW_BASE = "https://raw.githubusercontent.com/Siryca/MAA_AUTO_FGO/update"
-_CDN_BASE = "https://cdn.jsdelivr.net/gh/Siryca/MAA_AUTO_FGO@update"
+_RAW_BASE = "https://raw.githubusercontent.com/Siryca/Trismegistus/update"
+_CDN_BASE = "https://cdn.jsdelivr.net/gh/Siryca/Trismegistus@update"
 #: 兼容旧版单通道路径；新发布使用 stable/、canary/ 子目录。
 _LEGACY_MANIFEST_URLS: tuple[str, ...] = (
-    "https://raw.githubusercontent.com/Siryca/MAA_AUTO_FGO/main/update/manifest.json",
-    "https://cdn.jsdelivr.net/gh/Siryca/MAA_AUTO_FGO@main/update/manifest.json",
+    "https://raw.githubusercontent.com/Siryca/Trismegistus/main/update/manifest.json",
+    "https://cdn.jsdelivr.net/gh/Siryca/Trismegistus@main/update/manifest.json",
 )
 
 
@@ -327,7 +327,7 @@ class ResourceUpdater:
                 return self._opener(url)
         request = urllib.request.Request(
             url,
-            headers={"User-Agent": f"MAA_AUTO_FGO/{self.app_version}"},
+            headers={"User-Agent": f"Trismegistus/{self.app_version}"},
         )
         return urllib.request.urlopen(request, timeout=self._timeout)  # noqa: S310
 

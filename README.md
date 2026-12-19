@@ -1,16 +1,22 @@
 <p align="center">
-  <img src="assets/icon/trismegistus_icon_256.png" width="180" alt="MAA_AUTO_FGO 项目图标：灵子演算装置·特里斯墨吉斯忒斯">
+  <img src="assets/icon/trismegistus_icon_256.png" width="180" alt="Trismegistus 项目图标：灵子演算装置·特里斯墨吉斯忒斯">
 </p>
 
-<h1 align="center">MAA_AUTO_FGO</h1>
+<h1 align="center">Trismegistus</h1>
 
-<p align="center">基于 <a href="https://github.com/MaaXYZ/MaaFramework">MaaFramework</a> 的 <strong>Fate/Grand Order（FGO）自动化助手</strong>（实验性）</p>
+<p align="center">
+  <strong>Spiritron Calculation Engine: Trismegistus</strong><br>
+  命名致敬紫苑（Sion Eltnam Sokaris）与她的「特里斯墨吉斯忒斯Ⅱ」
+</p>
 
-- **当前版本**：`0.14.5`
+<p align="center">基于 <a href="https://github.com/MaaXYZ/MaaFramework">MaaFramework</a> 的 <strong>Fate/Grand Order（FGO）自动化助手</strong>（实验性）· 简称 <strong>Tris</strong></p>
+
+- **当前版本**：`0.15.0`
+- **代码仓库**：`https://github.com/Siryca/Trismegistus`
 - **项目图标**：`assets/icon/trismegistus_icon_256.png`（特里斯墨吉斯忒斯方形图标，1024 PNG + 16~256 多尺寸 ICO）
 - **运行环境**：Windows · 横屏 16:9（推荐 1280×720）· 已实机验证 MuMu 12
-- **质量状态**：全量单元测试 **705 条通过（1 跳过）**；`tools/validate_pipeline.py --strict` 0 error / 0 warning；打包产物冻结态自检通过
-- **分发产物**：`dist/MAA_AUTO_FGO/MAA_AUTO_FGO.exe`（PyInstaller onedir，约 640.6 MB）
+- **质量状态**：全量单元测试 **711 条通过（1 跳过）**；`tools/validate_pipeline.py --strict` 0 error / 0 warning；打包产物冻结态自检通过
+- **分发产物**：`dist/Trismegistus/Trismegistus.exe`（PyInstaller onedir，约 642.4 MB）
 
 项目通过**截图识别 + 模拟点击**操作游戏，不修改游戏文件、不注入进程、不读写内存；不自动消耗圣晶石、令咒等付费资源。
 
@@ -84,9 +90,10 @@
 ## 二、代码结构
 
 ```text
-MAA_AUTO_FGO/
+Trismegistus/
 ├── interface.json           任务清单（ProjectInterface V2：5 个任务、描述与功能要点）
 ├── run.py                   CLI / GUI 统一入口
+├── sion.py                  内部 CLI 别名（等价 run.py，致敬紫苑；不参与打包）
 ├── agent/                   核心业务代码
 │   ├── version.py           程序版本与语义化比较
 │   ├── infra/               基础设施（零框架、可单测）
@@ -170,12 +177,12 @@ MAA_AUTO_FGO/
 ├── docs/                    设计文档、ADR、QA、UI 草图
 ├── tools/                   数据构建 / 校验 / 打包 / 探针工具
 ├── tests/                   无设备单元测试 + fixtures 夹具帧
-├── MAA_AUTO_FGO.spec        PyInstaller 配置
+├── Trismegistus.spec        PyInstaller 配置
 ├── requirements.txt
 └── LICENSE / THIRD_PARTY.md
 ```
 
-> 运行时用户数据不在仓库内，位于 `%LOCALAPPDATA%\MAA_AUTO_FGO\`：`config/`（用户配置）、`logs/`（应用与 MaaFW 日志）、`hot/`（热更资源）、`data/`、`cache/`。
+> 运行时用户数据不在仓库内，位于 `%LOCALAPPDATA%\MAA_AUTO_FGO\`：`config/`（用户配置）、`logs/`（应用与 MaaFW 日志）、`hot/`（热更资源）、`data/`、`cache/`。这是改名前的**兼容目录名**，为保留已有配置/缓存而保持不变。
 
 ---
 
@@ -228,7 +235,7 @@ MAA_AUTO_FGO/
 - **资源热更**：stable / canary 双通道 + rollout 灰度、manifest 多源、sha256、staging、回滚；设置页可检查并安装。
 - **无界面模式**：`--headless --selftest`（无设备自检）、`--headless`（设备诊断）、`--headless --task <入口>` 执行任务。
 - **页面校验与自动回退**：选关/助战/进本导航入口先过页面识别；失败经「页面回退」回任务起点重来（每任务最多 2 次）。
-- **打包分发**：PyInstaller onedir，`console=False`，产物约 640.6 MB，构建后自动运行冻结态自检。
+- **打包分发**：PyInstaller onedir，`console=False`，产物约 642.4 MB，构建后自动运行冻结态自检。
 
 ### 6. 当前限制
 
@@ -260,6 +267,7 @@ MAA_AUTO_FGO/
 
 | 版本 | 主要变更 |
 |---|---|
+| **0.15.0** | 项目更名为 **Trismegistus**（全称 *Spiritron Calculation Engine: Trismegistus*，简称 Tris）：GitHub 仓库迁至 `Siryca/Trismegistus`，程序改名 `Trismegistus.exe`（产物目录 `dist/Trismegistus`）；窗口/侧栏/关于页/CLI 品牌同步更新，README/关于页加入「致敬紫苑与特里斯墨吉斯忒斯Ⅱ」；新增内部 CLI 别名 `sion.py`；热更与 User-Agent 同步新仓库名；保留用户数据目录 `%LOCALAPPDATA%\MAA_AUTO_FGO` 兼容 |
 | **0.14.5** | 侧边栏左上角加入项目图标（84px 特里斯墨吉斯忒斯徽标）；README 顶部改为居中项目图标 + 标题（参照 MaaFramework）；刷新资源管理器 exe 图标缓存 |
 | **0.14.4** | 项目图标定为特里斯墨吉斯忒斯方形图标（`assets/icon/trismegistus.ico` + 1024 PNG），接入 exe 图标与 PySide6 窗口/任务栏图标 |
 | **0.14.3** | 选助战整列找不到时点「列表更新」→ OCR 校验确认弹窗 → 确认刷新回顶重扫，最多 3 次才走兜底 |
@@ -289,6 +297,9 @@ MAA_AUTO_FGO/
 ```bash
 # 桌面客户端（PySide6；未安装时回退浏览器预览）
 python run.py
+
+# 内部 CLI 别名（等价于 run.py，开发/调试用；正式程序仍是 Trismegistus.exe）
+python sion.py --headless --selftest
 
 # 无设备自检 / 设备诊断
 python run.py --headless --selftest
@@ -324,7 +335,7 @@ python tools/build_exe.py
 
 - **MuMu 12 加速**：`AdbController` 需显式配置 `extras.mumu.enable / path / index` 才能启用 EmulatorExtras 截图（约 10 ms/帧）；未配置会回退普通 ADB（约 328 ms/帧）。已在 `agent/device/controller.py::build_extras_config` 处理。
 - **EmulatorExtras 输入**：MaaFW 5.14.3 在 rotation=90 下 EmulatorExtras 输入有坐标旋转问题，当前只用于截图，输入位标志固定 `1|2|4`。
-- **目录**：仓库 `config/` 仅占位；实际用户配置与日志位于 `%LOCALAPPDATA%\MAA_AUTO_FGO\`。
+- **目录**：仓库 `config/` 仅占位；实际用户配置与日志位于 `%LOCALAPPDATA%\MAA_AUTO_FGO\`（兼容旧目录名，不随显示名更改）。
 
 ---
 
