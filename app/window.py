@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QFont, QImage, QPixmap
+from PySide6.QtGui import QFont, QIcon, QImage, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -3538,10 +3538,18 @@ QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0;
 """
 
 
+def _apply_window_icon(app: QApplication) -> None:
+    """给应用和所有窗口设置项目图标（特里斯墨吉斯忒斯机设图标）。"""
+    icon_path = get_paths().assets / "icon" / "trismegistus.ico"
+    if icon_path.is_file():
+        app.setWindowIcon(QIcon(str(icon_path)))
+
+
 def run_window() -> int:
     """GUI 入口（app/gui.py 调用）。"""
     app = QApplication(sys.argv)
     app.setApplicationName("MAA_AUTO_FGO")
+    _apply_window_icon(app)
     app.setFont(QFont("Microsoft YaHei UI", 10))
     app.setStyleSheet(_QSS)
     window = MainWindow()
