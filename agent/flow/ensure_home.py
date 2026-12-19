@@ -47,6 +47,12 @@ ROI_TITLE = (480, 555, 320, 100)
 TPL_CLEAR_CACHE = "login/清除缓存.png"
 ROI_CLEAR_CACHE = (0, 540, 240, 90)
 
+#: 公告页（「游戏公告」全屏页）顶部标题文字：固定 UI，轮播图/正文天天变，
+#: **不拿内容做匹配**；与右上角「×」一起构成公告页的判据（用户 2026-12-19：
+#: 公告页只需要识别顶部「游戏公告」的名字和关闭按钮，内容会经常换）。
+TPL_ANN_TITLE = "login/公告标题.png"
+ROI_ANN_TITLE = (480, 0, 320, 70)
+
 #: 公告/弹窗右上角的关闭按钮
 TPL_CLOSE = "login/公告关闭.png"
 #: 网页活动弹窗（游玩指引/最新情报）右上角的「×」——**另一个视觉变体**
@@ -134,6 +140,8 @@ class EnsureHome:
         sleep: Callable[[float], None] | None = None,
         max_steps: int = 45,
         step_wait_s: float = 1.5,
+        confirm_main_frames: int = 2,
+        confirm_main_wait_s: float = 1.5,
         guard: Any | None = None,
     ) -> None:
         self._screencap = screencap
@@ -142,6 +150,13 @@ class EnsureHome:
         self._sleep = sleep or (lambda _s: None)
         self._max_steps = max_steps
         self._step_wait_s = step_wait_s
+        #: 主界面「稳定确认」：2026-12-19 14:51 实机，归位看到主界面的同一秒就返回
+        #: 「已在主界面」，0.5s 后游戏才把「游戏公告」弹出来——后续的确认节点只认
+        #: main_ui 连续 20s 全部 miss（公告页上 main_ui 只有 0.31）→ 任务失败。
+        #: 所以看到主界面后先隔 confirm_main_wait_s 再复核一帧，连续
+        #: confirm_main_frames 次仍在主界面才算归位完成；期间弹出公告/弹窗就继续关。
+        self._confirm_main_frames = max(1, int(confirm_main_frames))
+        self._confirm_main_wait_s = max(0.0, float(confirm_main_wait_s))
         #: 可选的安全守卫（ADR-003）。它只负责「停不停」，导航仍由 _decide 决定：
         #: 守卫命中危险模板 → 硬停；连续认不出超时 → 软停并落截图。
         self._guard = guard
@@ -196,8 +211,18 @@ class EnsureHome:
         if self._hit(frame, TPL_MAIN_UI, ROI_MAIN_UI).matched:
             return "done", None
 
-        # 3) 弹窗关闭（公告/回归奖励/补偿/网页活动……内容天天变，× 按钮固定）
-        #    两个视觉变体都要试：公告弹窗 / 网页活动弹窗
+        # 3) 公告页（「游戏公告」全屏页）：只认顶部固定标题 + 右上角「×」关闭按钮，
+        #    轮播图/正文天天变，不参与匹配。
+        if self._hit(frame, TPL_ANN_TITLE, ROI_ANN_TITLE).matched:
+            for tag, tpl in (("close_popup", TPL_CLOSE), ("close_web_popup", TPL_CLOSE_WEB)):
+                close = self._hit(frame, tpl, ROI_CLOSE)
+                if close.matched:
+                    return tag, close.center
+            # 标题在（确实是公告页）但找不到关闭按钮 → fail-closed，不乱点
+            return "unknown", None
+
+        # 3b) 其他带右上角「×」的弹窗（网页活动 / 回归奖励 / 补偿……内容天天变，
+        #     × 按钮固定）。两个视觉变体都要试：公告弹窗 / 网页活动弹窗
         for tag, tpl in (("close_popup", TPL_CLOSE), ("close_web_popup", TPL_CLOSE_WEB)):
             close = self._hit(frame, tpl, ROI_CLOSE)
             if close.matched:
@@ -240,6 +265,7 @@ class EnsureHome:
         trace: list[str] = []
         last_page: str | None = None
         unknown_in_a_row = 0
+        done_streak = 0
         # 45 步 × 1.5s ≈ 67s：冷启动的白加载页就要 ≈20~25s（实测抓帧），
         # 加上「蓝色从者信息页 → 标题页 → 公告」三次点击的等待，30 步只剩几秒余量，太紧。
         for step in range(1, self._max_steps + 1):
@@ -275,8 +301,19 @@ class EnsureHome:
 
             action, point = self._decide(frame)
             if action == "done":
-                trace.append(f"[{step}] 已在主界面")
-                return EnsureHomeResult(True, step, "已在主界面", trace)
+                done_streak += 1
+                if done_streak >= self._confirm_main_frames:
+                    trace.append(f"[{step}] 已在主界面")
+                    return EnsureHomeResult(True, step, "已在主界面", trace)
+                # 2026-12-19 实机：主界面出现后约 0.5s 才弹出「游戏公告」。看到主界面
+                # 先别收工——隔一下再抓一帧复核；弹出了公告就接着关，然后重新确认。
+                trace.append(
+                    f"[{step}] 看到主界面，{self._confirm_main_wait_s:g}s 后复核"
+                    "（防登录后公告延迟弹出）"
+                )
+                self._sleep(self._confirm_main_wait_s)
+                continue
+            done_streak = 0
             if action == "unknown":
                 unknown_in_a_row += 1
                 note = ""
@@ -307,9 +344,20 @@ def build_ensure_home(
     library: TemplateLibrary,
     sleep: Callable[[float], None] | None = None,
     guard: Any | None = None,
+    *,
+    confirm_main_frames: int = 2,
+    confirm_main_wait_s: float = 1.5,
 ) -> EnsureHome:
     """构造归位器。生产与工具共用同一套逻辑。"""
-    return EnsureHome(screencap, click, library, sleep=sleep, guard=guard)
+    return EnsureHome(
+        screencap,
+        click,
+        library,
+        sleep=sleep,
+        guard=guard,
+        confirm_main_frames=confirm_main_frames,
+        confirm_main_wait_s=confirm_main_wait_s,
+    )
 
 
 __all__ = [

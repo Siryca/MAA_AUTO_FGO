@@ -741,6 +741,38 @@
       "green_mask": false,
       "method": "ccoeff"
     },
+    "login/公告标题.png": {
+      "layer": "cn",
+      "content": "公告页顶部标题「游戏公告」（固定 UI；轮播图/正文天天变，不参与匹配）",
+      "role": "page_anchor",
+      "host": [
+        "announcement"
+      ],
+      "anchor": [
+        548,
+        18,
+        184,
+        44
+      ],
+      "roi": [
+        480,
+        0,
+        320,
+        70
+      ],
+      "measured": {
+        "hit": 0.9992,
+        "hit_page": "游戏公告页（2026-12-19 实机抓帧「终章开幕」公告，内容与 2026-11-07 夹具完全不同仍 0.9992；2026-11-07 夹具 1.0000）",
+        "noise_floor": 0.171,
+        "noise_page": "其它 52 张夹具 ROI 内最高 0.1710（support/04_formation.png）；全帧搜最高 0.2858"
+      },
+      "threshold": 0.9,
+      "status": "verified",
+      "note": "公告内容/轮播图天天变（11-07「全世界1亿下载」→ 12-18「终章开幕」），但顶部「游戏公告」标题文字和右上角「×」是固定 UI。按用户 2026-12-19 要求：公告页只识别顶部标题 + 关闭按钮，不拿正文做匹配。标题模板取自 2026-11-07 夹具 login/01_announcement.png 的标题文字紧裁（184×44），2026-12-19 实机新公告上实测 0.9992（命中框与 anchor 完全一致）。",
+      "green_ratio": 0.0,
+      "green_mask": false,
+      "method": "ccoeff"
+    },
     "daily/召唤十连.png": {
       "layer": "cn",
       "content": "「召唤×10次」按钮（友情点 10 连）",

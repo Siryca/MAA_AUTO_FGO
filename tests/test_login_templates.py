@@ -137,6 +137,36 @@ class TestLoginTemplates(unittest.TestCase):
             score = self._score("login/公告关闭.png", frame, (1180, 0, 100, 80))
             self.assertLess(score, 0.7, f"{name} 不该命中「×」关闭按钮（实测 {score:.4f}）")
 
+    # ---- 公告页顶部标题「游戏公告」+ 关闭按钮（2026-12-19）----
+
+    def test_announcement_title_hits_old_and_new_content(self):
+        """公告内容天天换（11-07「1亿下载」→ 12-18「终章开幕」），标题+× 固定 UI 都要命中。"""
+        for name in ("login/01_announcement.png", "login/07_announcement_20261219.png"):
+            frame = self._frame(*name.split("/"))
+            score = self._score("login/公告标题.png", frame, (480, 0, 320, 70))
+            self.assertGreaterEqual(score, 0.95, f"{name} 应命中「游戏公告」标题（实测 {score:.4f}）")
+            close = self._score("login/公告关闭.png", frame, (1180, 0, 100, 80))
+            self.assertGreaterEqual(close, 0.95, f"{name} 应命中公告「×」（实测 {close:.4f}）")
+
+    def test_announcement_title_negative_samples(self):
+        """其它页面不能命中「游戏公告」标题（否则会在普通页面误判成公告页）。"""
+        for name in ("enter-quest/04_home.png", "support/02_list.png",
+                     "return-home/02_exp.png", "login/05_login_bonus.png",
+                     "login/04_web_popup.png", "20261108-200224/battle_skill.png"):
+            frame = self._frame(*name.split("/"))
+            score = self._score("login/公告标题.png", frame, (480, 0, 320, 70))
+            self.assertLess(score, 0.6, f"{name} 不该命中「游戏公告」标题（实测 {score:.4f}）")
+
+    def test_main_ui_does_not_match_announcement_page(self):
+        """公告页上 main_ui 必须不命中：否则「主界面出现后延迟弹公告」会误判已归位。
+
+        2026-12-19 14:51 实机：公告页 main_ui 只有 0.31（MaaFW 实测 0.3065）。
+        """
+        for name in ("login/01_announcement.png", "login/07_announcement_20261219.png"):
+            frame = self._frame(*name.split("/"))
+            score = self._score("main_ui.png", frame, (40, 0, 140, 90))
+            self.assertLess(score, 0.6, f"{name} 不该命中主界面锚点（实测 {score:.4f}）")
+
     # ---- 终端居中弹窗底部「关闭」（登录奖励 / 风暴罐上限提示……）----
 
     def test_center_popup_close_hits_bonus_popups(self):
@@ -173,6 +203,7 @@ class TestLoginTemplates(unittest.TestCase):
         manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
         for name in ("login/点击屏幕.png", "login/清除缓存.png",
                      "login/请点击游戏界面.png", "login/公告关闭.png",
+                     "login/公告标题.png",
                      "login/弹窗关闭_底部.png", "back_zh.png"):
             spec = manifest["templates"][name]
             self.assertEqual(spec.get("layer"), "cn", f"{name} 必须走 cn 资源包")

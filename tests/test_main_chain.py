@@ -195,7 +195,13 @@ class TestEnsureHome(unittest.TestCase):
         sleeps: list[float] = []
 
         def screencap():
-            return frames.pop(0) if frames else None
+            # 最后一帧重复返回：主界面要「复核」一帧才算归位完成（confirm_main_frames=2），
+            # 其余用例的末帧都是主界面，不重复的话复核那步会拿到 None（截图失败）。
+            if not frames:
+                return None
+            if len(frames) > 1:
+                return frames.pop(0)
+            return frames[0]
 
         def click(x, y):
             clicked.append((x, y))
@@ -287,7 +293,7 @@ class TestEnsureHome(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(len(clicked), 1)
         self.assertTrue(any("stamina_exchange_cancel" in line for line in result.trace))
-        self.assertEqual(result.trace[-1], "[2] 已在主界面")
+        self.assertEqual(result.trace[-1], "[3] 已在主界面")
 
     def test_center_popup_dialog_wins_over_main_ui_anchor(self):
         """终端居中弹窗（登录奖励等）也盖在终端上（左上「通知」仍可见），不能误判已归位。
@@ -305,7 +311,7 @@ class TestEnsureHome(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(len(clicked), 1)
         self.assertTrue(any("center_popup_close" in line for line in result.trace))
-        self.assertEqual(result.trace[-1], "[2] 已在主界面")
+        self.assertEqual(result.trace[-1], "[3] 已在主界面")
 
     def test_center_popup_real_frames(self):
         """真实帧回归：登录奖励弹窗帧先点「关闭」，再在主界面帧结束。"""
@@ -318,7 +324,7 @@ class TestEnsureHome(unittest.TestCase):
         ]
         clicked: list[tuple[int, int]] = []
         nav = EnsureHome(
-            lambda: frames.pop(0) if frames else None,
+            lambda: frames[0] if len(frames) == 1 else (frames.pop(0) if frames else None),
             lambda x, y: clicked.append((x, y)) or True,
             _real_library(),
             sleep=lambda _s: None,
@@ -328,7 +334,63 @@ class TestEnsureHome(unittest.TestCase):
         self.assertTrue(result.ok, result.reason)
         self.assertEqual(len(clicked), 1, f"应点一次居中弹窗「关闭」: {clicked}")
         self.assertTrue(any("center_popup_close" in line for line in result.trace))
-        self.assertEqual(result.trace[-1], "[2] 已在主界面")
+        self.assertEqual(result.trace[-1], "[3] 已在主界面")
+
+    def test_announcement_popping_after_main_ui_is_closed_then_confirmed(self):
+        """实机回归（2026-12-19 14:51）：「游戏公告」在主界面出现后才延迟弹出 0.5s。
+
+        旧版 EnsureHome 看到一帧主界面就返回，0.5s 后公告才弹出来，后续
+        「确认主界面」节点只认 main_ui 连续 20s 全 miss（公告页 0.31）→ 任务失败。
+        现在看到主界面要隔 1.5s 复核：弹出了公告就点 ×，然后重新确认主界面。
+        """
+        nav, clicked, _ = self._nav(
+            [
+                _FakeFrame(main_ui=True),
+                _FakeFrame(ann_title=True, close=True),
+                _FakeFrame(main_ui=True),
+            ]
+        )
+        result = nav.run()
+        self.assertTrue(result.ok, result.trace)
+        self.assertEqual(len(clicked), 1, f"应点一次公告「×」: {clicked}")
+        self.assertTrue(any("复核" in line for line in result.trace), result.trace)
+        self.assertTrue(any("close_popup" in line for line in result.trace), result.trace)
+        self.assertEqual(result.trace[-1], "[4] 已在主界面")
+
+    def test_announcement_title_without_close_button_does_not_click(self):
+        """公告页标题在、但找不到关闭按钮 → fail-closed，不乱点。"""
+        nav, clicked, _ = self._nav([_FakeFrame(ann_title=True)])
+        result = nav.run()
+        self.assertFalse(result.ok)
+        self.assertEqual(clicked, [])
+        self.assertTrue(any("未识别" in line for line in result.trace))
+
+    def test_announcement_real_frame_is_closed_then_confirmed(self):
+        """真实帧回归（2026-12-19 实机抓帧「终章开幕」公告，内容与 11-07 夹具完全不同）。
+
+        主界面帧 → 新公告帧（只认标题+×）→ 点 × @ (1241,32) → 主界面复核完成。
+        """
+        from agent.flow.ensure_home import EnsureHome
+        from agent.infra.imaging import load_image
+
+        home = load_image(str(ROOT / "tests/fixtures/captures/enter-quest/04_home.png"))
+        ann = load_image(
+            str(ROOT / "tests/fixtures/captures/login/07_announcement_20261219.png")
+        )
+        frames = [home, ann, home]
+        clicked: list[tuple[int, int]] = []
+        nav = EnsureHome(
+            lambda: frames[0] if len(frames) == 1 else frames.pop(0),
+            lambda x, y: clicked.append((x, y)) or True,
+            _real_library(),
+            sleep=lambda _s: None,
+            max_steps=6,
+        )
+        result = nav.run()
+        self.assertTrue(result.ok, result.reason + " " + " | ".join(result.trace))
+        self.assertEqual(len(clicked), 1, f"应点一次公告「×」: {clicked}")
+        self.assertTrue(any("close_popup" in line for line in result.trace), result.trace)
+        self.assertEqual(result.trace[-1], "[4] 已在主界面")
 
     def test_unknown_frame_does_not_click(self):
         """认不出的画面**不点**（fail-closed）。"""
@@ -373,6 +435,7 @@ class _FakeFrame:
         stamina_cancel=False,
         stamina_recover=False,
         center_popup=False,
+        ann_title=False,
     ):
         self.main_ui = main_ui
         self.title = title
@@ -385,6 +448,7 @@ class _FakeFrame:
         self.stamina_cancel = stamina_cancel
         self.stamina_recover = stamina_recover
         self.center_popup = center_popup
+        self.ann_title = ann_title
 
 
 class _FakeHit:
@@ -418,6 +482,8 @@ class _FakeLibrary:
             return _FakeHit(bool(getattr(frame, "stamina_recover", False)))
         if tpl == eh.TPL_CENTER_POPUP_CLOSE:
             return _FakeHit(bool(getattr(frame, "center_popup", False)))
+        if tpl == eh.TPL_ANN_TITLE:
+            return _FakeHit(bool(getattr(frame, "ann_title", False)))
         if tpl == eh.TPL_SPLASH:
             return _FakeHit(bool(getattr(frame, "splash", False)))
         if tpl == eh.TPL_CLEAR_CACHE:
