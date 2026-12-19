@@ -1,11 +1,15 @@
-# MAA_AUTO_FGO
+<p align="center">
+  <img src="assets/icon/trismegistus_icon_256.png" width="180" alt="MAA_AUTO_FGO 项目图标：灵子演算装置·特里斯墨吉斯忒斯">
+</p>
 
-基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 的 **Fate/Grand Order（FGO）自动化助手**（实验性）。
+<h1 align="center">MAA_AUTO_FGO</h1>
 
-- **当前版本**：`0.14.4`
-- **项目图标**：`assets/icon/trismegistus.ico`（特里斯墨吉斯忒斯方形图标，1024 PNG + 16~256 多尺寸 ICO）
+<p align="center">基于 <a href="https://github.com/MaaXYZ/MaaFramework">MaaFramework</a> 的 <strong>Fate/Grand Order（FGO）自动化助手</strong>（实验性）</p>
+
+- **当前版本**：`0.14.5`
+- **项目图标**：`assets/icon/trismegistus_icon_256.png`（特里斯墨吉斯忒斯方形图标，1024 PNG + 16~256 多尺寸 ICO）
 - **运行环境**：Windows · 横屏 16:9（推荐 1280×720）· 已实机验证 MuMu 12
-- **质量状态**：全量单元测试 **702 条通过（1 跳过）**；`tools/validate_pipeline.py --strict` 0 error / 0 warning；打包产物冻结态自检通过
+- **质量状态**：全量单元测试 **705 条通过（1 跳过）**；`tools/validate_pipeline.py --strict` 0 error / 0 warning；打包产物冻结态自检通过
 - **分发产物**：`dist/MAA_AUTO_FGO/MAA_AUTO_FGO.exe`（PyInstaller onedir，约 640.6 MB）
 
 项目通过**截图识别 + 模拟点击**操作游戏，不修改游戏文件、不注入进程、不读写内存；不自动消耗圣晶石、令咒等付费资源。
@@ -155,7 +159,7 @@ MAA_AUTO_FGO/
 │   ├── preview.py           简单预览/回退
 │   └── main.py              入口辅助
 ├── assets/                  静态资源
-│   ├── icon/                项目图标（特里斯墨吉斯忒斯 1024 PNG + 多尺寸 ICO）
+│   ├── icon/                项目图标（特里斯墨吉斯忒斯 1024/256 PNG + 多尺寸 ICO）
 │   ├── resource/base/       Pipeline JSON、模板图、词表 JSON、OCR 模型
 │   ├── resource/cn|jp/      区服覆盖包
 │   ├── safety/              forbidden / whitelist 安全画面清单
@@ -243,7 +247,7 @@ MAA_AUTO_FGO/
 
 | 里程碑 | 状态 | 说明 |
 |---|---|---|
-| M0 连通骨架 | ✅ | 探测 / 连接 / 截图 / 打包链路验证；2026-12-19 0.14.4 重打产物并通过冻结态自检 |
+| M0 连通骨架 | ✅ | 探测 / 连接 / 截图 / 打包链路验证；2026-12-19 0.14.5 重打产物并通过冻结态自检 |
 | M1 登录与日常 | 🟡 | 冷启动归位可用；已固化为任务「启动游戏」，公告延迟弹出已处理；日常子任务导航未标定 |
 | M2 战斗引擎 | 🟡 | 3T 编队校验、感知/决策/执行闭环、战败 OCR 早停、换人动作已实现；敌方感知、御主技能待补 |
 | M2.5 资源热更 | ✅ | 客户端 + stable/canary + rollout 灰度；GitHub Actions 自动发布已跑通 |
@@ -256,6 +260,7 @@ MAA_AUTO_FGO/
 
 | 版本 | 主要变更 |
 |---|---|
+| **0.14.5** | 侧边栏左上角加入项目图标（84px 特里斯墨吉斯忒斯徽标）；README 顶部改为居中项目图标 + 标题（参照 MaaFramework）；刷新资源管理器 exe 图标缓存 |
 | **0.14.4** | 项目图标定为特里斯墨吉斯忒斯方形图标（`assets/icon/trismegistus.ico` + 1024 PNG），接入 exe 图标与 PySide6 窗口/任务栏图标 |
 | **0.14.3** | 选助战整列找不到时点「列表更新」→ OCR 校验确认弹窗 → 确认刷新回顶重扫，最多 3 次才走兜底 |
 | 0.14.2 | 修复助战好友名误读为「御主留言」：改为取条目最上方御主名；实机命中好友「炒肉师傅看见了光明」的狂阶阿尔托莉雅·卡斯特 |

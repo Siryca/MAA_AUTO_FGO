@@ -12,11 +12,30 @@ ICON_DIR = ROOT / "assets" / "icon"
 class TestProjectIcon(unittest.TestCase):
     def test_icon_files_exist(self):
         png = ICON_DIR / "trismegistus_icon.png"
+        png256 = ICON_DIR / "trismegistus_icon_256.png"
         ico = ICON_DIR / "trismegistus.ico"
         self.assertTrue(png.is_file(), "缺少方形 PNG 图标")
+        self.assertTrue(png256.is_file(), "缺少 README/侧栏用 256px 图标")
         self.assertTrue(ico.is_file(), "缺少 Windows ICO 图标")
         self.assertGreater(png.stat().st_size, 10_000)
         self.assertGreater(ico.stat().st_size, 10_000)
+
+    def test_256_icon_size(self):
+        from PIL import Image
+
+        with Image.open(ICON_DIR / "trismegistus_icon_256.png") as im:
+            self.assertEqual(im.size, (256, 256))
+            self.assertEqual(im.mode, "RGBA")
+
+    def test_sidebar_logo_wired(self):
+        code = (ROOT / "app" / "window.py").read_text(encoding="utf-8")
+        self.assertIn('setObjectName("brandLogo")', code)
+        self.assertIn('"trismegistus_icon_256.png"', code)
+
+    def test_readme_header_icon(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("assets/icon/trismegistus_icon_256.png", readme)
+        self.assertIn('<h1 align="center">MAA_AUTO_FGO</h1>', readme)
 
     def test_png_is_square_with_transparent_corners(self):
         from PIL import Image

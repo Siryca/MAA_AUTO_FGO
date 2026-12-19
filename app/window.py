@@ -3147,6 +3147,25 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(16, 22, 16, 18)
         layout.setSpacing(6)
 
+        logo = QLabel()
+        logo.setObjectName("brandLogo")
+        logo_path = get_paths().assets / "icon" / "trismegistus_icon_256.png"
+        pix = QPixmap(str(logo_path))
+        if not pix.isNull():
+            target = 84
+            logo.setPixmap(
+                pix.scaled(
+                    target,
+                    target,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+            logo.setFixedSize(target, target)
+        logo.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        logo.setToolTip("灵子演算装置·特里斯墨吉斯忒斯")
+        layout.addWidget(logo)
+
         brand = QLabel("FGO  <span style='color:#4da3ff'>AUTO</span>")
         brand.setObjectName("brand")
         brand.setTextFormat(Qt.TextFormat.RichText)
@@ -3451,6 +3470,7 @@ _QSS = """
 QMainWindow, QWidget { background: #0f1419; color: #e6edf3; }
 QLabel { background: transparent; }
 #sidebar { background: #121820; border-right: 1px solid #222d38; }
+#brandLogo { background: transparent; }
 #brand { font-size: 24px; font-weight: 700; color: #ffffff; letter-spacing: 1px; }
 #brandSub { color: #6f7f90; font-size: 11px; }
 #pageTitle { font-size: 24px; font-weight: 700; color: #ffffff; }
