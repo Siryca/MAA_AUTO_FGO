@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "channel": "canary",
+  "resource_version": 202612191000,
+  "min_app_version": "0.13.0",
+  "released_at": "2026-12-19T10:00:22+00:00",
+  "rollout": 100,
+  "rollout_salt": "maa-fgo",
+  "notes": "canary: chaldea 数据自动更新",
+  "files": {
+    "resource/base/ce_names_cn.json": {
+      "sha256": "9f87fbb63cafa8ba9a557d75d4e274ece7f4d5941c0dbe3a73a18b5684887664",
+      "size": 96836
+    },
+    "resource/base/np_types.json": {
+      "sha256": "2ab7952d4281adb3a62788e37865e3fb9745313e4eb7fdff8523265e9e50e453",
+      "size": 51785
+    },
+    "resource/base/numeric.json": {
+      "sha256": "9f1fcad3aa0335d17d99f4af692907f994e8c6352447b603294db18177d5f700",
+      "size": 6049
+    },
+    "resource/base/pipeline/00_common.json": {
+      "sha256": "6427c76ce3c14f4ce35782b027cbd411466dfb213ba485937637106d4618d35b",
+      "size": 7584
+    },
+    "resource/base/pipeline/05_main.json": {
+      "sha256": "9163270819aa247b9632c81621e1301eaba7652bb252ba30ee8479588c24df83",
+      "size": 3987
+    },
+    "resource/base/pipeline/10_login.json": {
+      "sha256": "35504bc8bf1ecd58a7fc2519d571a9073597887b413f1e702aadb0fbe271193e",
+      "size": 5066
+    },
+    "resource/base/pipeline/20_battle.json": {
+      "sha256": "764bffe9f3417ab679e043615991e0b3210b29c30c56336fe6b27672f090893e",
+      "size": 6459
+    },
+    "resource/base/pipeline/30_daily.json": {
+      "sha256": "14ba92816439c0d599bc60670056427e516ece38af9fdd88785793061eaf9289",
+      "size": 6043
+    },
+    "resource/base/pipeline/40_return_home.json": {
+      "sha256": "c79665bcb9560a30e8b681401e8a7ae1048b5ed697b10b64396d2d917cc8c5cb",
+      "size": 4591
+    },
+    "resource/base/pipeline/50_stamina.json": {
+      "sha256": "91ec326624f02568bbbfe6041c3c530b45dac1a65a4293faebea6153fde899df",
+      "size": 8321
+    },
+    "resource/base/pipeline/60_qp_quest.json": {
+      "sha256": "410ad13bf00d57b9631b13b107ac939bca7a96629366c771cd7a1a960fbc1763",
+      "size": 5202
+    },
+    "resource/base/pipeline/70_launch.json": {
+      "sha256": "adb3d1085b387d82b8d7d78c194696827a80ec409c0efd75e1e5ce153e509594",
+      "size": 3996
+    },
+    "resource/base/servant_names_cn.json": {
+      "sha256": "95a6f23a99f5b75ef4383a6e97502a0af63a7748ac70000877d8fbae4ec1a4e2",
+      "size": 15013
+    },
+    "resource/base/templates.json": {
+      "sha256": "9c56b4c77bd91e27af074de83a77197d206162840f27b538da1934e3667a51c5",
+      "size": 60353
+    },
+    "resource/base/treasure_names_cn.json": {
+      "sha256": "1878192ea4f22d4e14458226e2db11a649e4e51d71dc2eec7917f547865b772c",
+      "size": 37471
+    },
+    "data/index/servant_index.json": {
+      "sha256": "0e66a9bc43d0f2a301fc7d27af8d80caa51b1879c16bbbe8410c741476ee2d82",
+      "size": 175854
+    },
+    "data/index/atlas_index.json": {
+      "sha256": "88b1409c096f1c7d0ce7a797161b5bbf759656770d8ad68846acb3c925293adc",
+      "size": 6512575
+    },
+    "data/index/ce_face_index.npz": {
+      "sha256": "4c66ceff50020b6c13831547f6667ab7b0ea49fc2e3fdd3b5a3a2c67dcbe0a26",
+      "size": 7876425
+    }
+  }
+}
