@@ -370,6 +370,9 @@ class AutomationRunner:
         battle_ctx.clear_servant_map()
         # 上一次的停止信息不能留到下一场，否则「继续」按钮会误判。
         battle_ctx.clear_stop_info()
+        # 页面回退（page_gate）计数与失败标记按任务清零。
+        battle_ctx.clear_page_recover()
+        battle_ctx.clear_page_gate()
         self._last_stop = None
 
         safe, reason = self.preflight()

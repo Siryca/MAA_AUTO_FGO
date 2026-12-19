@@ -385,6 +385,7 @@ class TestSelectDailyQuestAction(unittest.TestCase):
         )
         cfg = stored or DailyQuestConfig(category="class", difficulty="初级")
         with (
+            mock.patch("agent.custom.page_gate.enter_page", return_value=None),
             mock.patch.object(context, "controller_adapters", return_value=(lambda: None, lambda x, y: True)),
             mock.patch.object(context, "get_templates", return_value=object()),
             mock.patch.object(context, "swipe_adapter", return_value=lambda *a, **k: True),

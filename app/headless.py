@@ -146,6 +146,9 @@ def _run_task(task: str, region: str = "cn") -> int:
     from agent.custom import register_all  # noqa: PLC0415
 
     battle_ctx.clear_servant_map()
+    # 页面回退（page_gate）的计数与失败标记按任务清零，避免上一次的残留影响本场
+    battle_ctx.clear_page_recover()
+    battle_ctx.clear_page_gate()
     register_all(resource)
 
     tasker = Tasker()

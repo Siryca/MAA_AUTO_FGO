@@ -25,6 +25,7 @@ from agent.infra.paths import paths as _get_paths
 
 _library = None
 _templates = None
+_pages = None
 _index = None
 _skill_config = None
 _face_library = None
@@ -78,6 +79,19 @@ def get_templates():
             overlay_manifest=app.hot_resource / "base" / "templates.json",
         )
     return _templates
+
+
+def get_pages():
+    """PageRecognizer 单例（统一页面识别库：一帧 → 哪一页）。
+
+    与 `get_templates()` 同样在热更后清缓存（`reload_after_update`）。
+    """
+    global _pages
+    if _pages is None:
+        from agent.vision.pages import PageRecognizer  # noqa: PLC0415
+
+        _pages = PageRecognizer(get_templates())
+    return _pages
 
 
 def get_library():
@@ -150,6 +164,7 @@ def reload_after_update() -> None:
     """
     global _templates, _index, _library, _face_library, _ce_library
     _templates = None
+    _pages = None
     _index = None
     _library = None
     _face_library = None
@@ -253,6 +268,51 @@ def get_stop_info() -> dict[str, object] | None:
 def clear_stop_info() -> None:
     global _stop_info
     _stop_info = None
+
+
+# ---- 页面校验门（page_gate）的进程级状态 ----
+
+#: 任务入口 → 已自动「回主界面重来」的次数（每次任务开跑前清零）
+_page_recover_counts: dict[str, int] = {}
+#: 最近一次页面校验失败的类型：{"kind": "recover"|"blocked", "detail": ...}
+_page_gate_flag: dict[str, str] | None = None
+
+
+def bump_page_recover(key: str) -> int:
+    """记一次页面回退尝试，返回这是第几次（从 1 开始）。上限由调用方判断。"""
+    _page_recover_counts[key] = _page_recover_counts.get(key, 0) + 1
+    return _page_recover_counts[key]
+
+
+def page_recover_count(key: str) -> int:
+    return _page_recover_counts.get(key, 0)
+
+
+def clear_page_recover(key: str | None = None) -> None:
+    """清零页面回退计数（任务开始前调一次；不给 key 清全部）。"""
+    if key is None:
+        _page_recover_counts.clear()
+    else:
+        _page_recover_counts.pop(key, None)
+
+
+def set_page_gate(kind: str, detail: str = "") -> None:
+    """记下最近一次页面校验失败的类型（"recover" / "blocked"）与详情。"""
+    global _page_gate_flag
+    _page_gate_flag = {"kind": str(kind), "detail": str(detail or "")}
+
+
+def take_page_gate() -> dict[str, str] | None:
+    """取出并清空页面校验失败标记（page_recover 消费一次即清）。"""
+    global _page_gate_flag
+    out = _page_gate_flag
+    _page_gate_flag = None
+    return dict(out) if out is not None else None
+
+
+def clear_page_gate() -> None:
+    global _page_gate_flag
+    _page_gate_flag = None
 
 
 def controller_adapters(context):

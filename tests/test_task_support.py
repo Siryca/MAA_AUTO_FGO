@@ -171,6 +171,7 @@ class TestSelectFixedQuestActionSupport(unittest.TestCase):
 
         fake_ctx = SimpleNamespace(tasker=SimpleNamespace(controller=object()))
         with (
+            mock.patch("agent.custom.page_gate.enter_page", return_value=None),
             mock.patch.object(
                 context,
                 "controller_adapters",

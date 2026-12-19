@@ -363,6 +363,19 @@
     "next": [
       "助战-选择",
       "战斗-识别出战从者"
+    ],
+    "on_error": [
+      "页面回退"
     ]
+  },
+  "页面回退": {
+    "doc": "导航类节点的 on_error 兜底（Custom page_recover，逻辑在 agent/custom/page_recover.py + agent/flow/page_gate.py）：上一个节点入口「页面校验」没通过——当前画面不是这一步该在的页面（用户手动点走 / 游戏卡顿 / 延迟弹窗）——或者它的 next 超时没等到下一屏时，由本节点接手：用 override_next 把本节点的 next 动态指到本次任务的「重来起点」（page_gate.TASK_RESTART_NODE：主线调度 → 主线-确保主界面、量子本-调度 → 量子本-归位、日常调度 → 日常-归位、体力合成 → 体力合成-归位、启动游戏 → 启动游戏-归位），即回主界面后重新走一遍任务流程。同一任务一次运行最多自动回退 2 次（计数在 agent.custom.context，每次任务开跑前清零）；页面校验结论是「认不出」（fail-closed）时不会回退，直接失败交人工。next 留空：实际指向由 page_recover 在运行时用 override_next 覆盖（override 失败就返回 False 直接失败，不会空转）。",
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "page_recover"
+      }
+    },
+    "next": []
   }
 }

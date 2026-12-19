@@ -72,6 +72,14 @@ class SelectDailyQuestAction(CustomAction):
             # 每次进选关都清掉上一次残留的「指定助战」提示（只有本次选关成功才重新写）。
             context.clear_task_support_candidates()
 
+            # 页面校验：不在每日任务列表就不往下干（节点 on_error → 页面回退 接手）。
+            from agent.custom.page_gate import enter_page  # noqa: PLC0415
+            from agent.flow.page_gate import EXPECT_DAILY  # noqa: PLC0415
+
+            gate = enter_page(context_, argv, EXPECT_DAILY, logger=log)
+            if gate is not None:
+                return gate
+
             screencap, click = context.controller_adapters(context_)
             library = context.get_templates()
             swipe = context.swipe_adapter(context_)

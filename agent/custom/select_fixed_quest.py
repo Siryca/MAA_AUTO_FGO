@@ -94,6 +94,15 @@ class SelectFixedQuestAction(CustomAction):
 
             # 清掉上一个任务/每日任务设置残留的「指定助战」提示，避免串用。
             context.clear_task_support_candidates()
+
+            # 页面校验：不在每日任务列表就不往下干（节点 on_error → 页面回退 接手）。
+            from agent.custom.page_gate import enter_page  # noqa: PLC0415
+            from agent.flow.page_gate import EXPECT_DAILY  # noqa: PLC0415
+
+            gate = enter_page(context_, argv, EXPECT_DAILY, logger=log)
+            if gate is not None:
+                return gate
+
             # 该任务的单独指定助战（留空则走全局「助战选择」）。
             _apply_task_support(_task_key(argv))
 

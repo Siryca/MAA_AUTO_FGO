@@ -150,6 +150,13 @@ class SelectSupportAction(CustomAction):
         import time  # noqa: PLC0415
 
         try:
+            from agent.custom.page_gate import enter_page  # noqa: PLC0415
+            from agent.flow.page_gate import EXPECT_SUPPORT  # noqa: PLC0415
+
+            # 页面校验：不是助战选择页就不往下干（回退由节点 on_error → 页面回退 接手）。
+            gate = enter_page(context_, argv, EXPECT_SUPPORT, logger=log)
+            if gate is not None:
+                return gate
             context.clear_support_hint()
             screencap, click = context.controller_adapters(context_)
             library = context.get_templates()

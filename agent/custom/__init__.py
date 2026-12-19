@@ -12,6 +12,7 @@ from agent.custom.auto_battle import AutoBattleAction
 from agent.custom.ensure_home import EnsureHomeAction
 from agent.custom.identify_formation import IdentifyFormationAction
 from agent.custom.launch_game import LaunchGameAction
+from agent.custom.page_recover import PageRecoverAction
 from agent.custom.select_daily import SelectDailyQuestAction
 from agent.custom.select_fixed_quest import SelectFixedQuestAction
 from agent.custom.select_support import SelectSupportAction
@@ -21,6 +22,7 @@ __all__ = [
     "EnsureHomeAction",
     "IdentifyFormationAction",
     "LaunchGameAction",
+    "PageRecoverAction",
     "SelectDailyQuestAction",
     "SelectFixedQuestAction",
     "SelectSupportAction",
@@ -34,6 +36,7 @@ def register_all(resource) -> None:
     resource.register_custom_action("ensure_home", EnsureHomeAction())
     resource.register_custom_action("identify_formation", IdentifyFormationAction())
     resource.register_custom_action("launch_game", LaunchGameAction())
+    resource.register_custom_action("page_recover", PageRecoverAction())
     resource.register_custom_action("select_daily_quest", SelectDailyQuestAction())
     resource.register_custom_action("select_fixed_quest", SelectFixedQuestAction())
     resource.register_custom_action("select_support", SelectSupportAction())
