@@ -778,31 +778,32 @@ def _resource_file(relative: str):
     return paths().resource_file(relative)
 
 
+def _load_name_vocabulary(filename: str, path: "str | None") -> NameVocabulary:
+    """读「中文名 → 标识集合」JSON 词表（三个 load_*_vocabulary 共用的实现）。
+
+    词表 JSON 形如 ``{"名字": "id", ...}``（同名词条以列表/逗号拼接过，原样转成
+    ``NameVocabulary``）；热更目录有同名文件时 ``_resource_file`` 优先取热更版本。
+    """
+    import json  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    target = Path(path) if path else _resource_file(f"base/{filename}")
+    data = json.loads(target.read_text(encoding="utf-8"))
+    return NameVocabulary({str(k): str(v) for k, v in data.items()})
+
+
 def load_servant_vocabulary(path: "str | None" = None) -> NameVocabulary:
     """从者词表（中文名 → servantId 集合）。
 
     默认读 ``base/servant_names_cn.json``（由数据管线从 chaldea 生成）；
     热更目录有同名文件时优先用热更版本。
     """
-    import json  # noqa: PLC0415
-    from pathlib import Path  # noqa: PLC0415
-
-    target = Path(path) if path else _resource_file("base/servant_names_cn.json")
-    data = json.loads(target.read_text(encoding="utf-8"))
-    return NameVocabulary({str(k): str(v) for k, v in data.items()})
+    return _load_name_vocabulary("servant_names_cn.json", path)
 
 
 def load_treasure_vocabulary(path: "str | None" = None) -> NameVocabulary:
-    """宝具名表（中文名 → 宝具标识集合）。
-
-    默认读 ``base/treasure_names_cn.json``（694 条）。
-    """
-    import json  # noqa: PLC0415
-    from pathlib import Path  # noqa: PLC0415
-
-    target = Path(path) if path else _resource_file("base/treasure_names_cn.json")
-    data = json.loads(target.read_text(encoding="utf-8"))
-    return NameVocabulary({str(k): str(v) for k, v in data.items()})
+    """宝具名表（中文名 → 宝具标识集合）。默认读 ``base/treasure_names_cn.json``（694 条）。"""
+    return _load_name_vocabulary("treasure_names_cn.json", path)
 
 
 def load_ce_vocabulary(path: "str | None" = None) -> NameVocabulary:
@@ -812,12 +813,7 @@ def load_ce_vocabulary(path: "str | None" = None) -> NameVocabulary:
     这张表用于编队页与助站设置（GUI 选礼装名 / 查礼装 ID）；
     助战条目的礼装靠 `identify_support_ce` 的图像识别，不走这张词表。
     """
-    import json  # noqa: PLC0415
-    from pathlib import Path  # noqa: PLC0415
-
-    target = Path(path) if path else _resource_file("base/ce_names_cn.json")
-    data = json.loads(target.read_text(encoding="utf-8"))
-    return NameVocabulary({str(k): str(v) for k, v in data.items()})
+    return _load_name_vocabulary("ce_names_cn.json", path)
 
 
 __all__ = [

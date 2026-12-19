@@ -25,7 +25,15 @@ log = get_logger("goto_daily")
 
 
 class GotoDailyAction(CustomAction):
+    """MaaFW 胶水：把 Context 适配成 GotoDaily 需要的 screencap / click / library / recognizer / swipe。
+
+    返回 True = 已到每日任务列表（pipeline 继续下一个节点）；返回 False 由节点的
+    ``on_error``（页面回退）接手；异常一律吞掉记日志后返回 False——MaaFW Custom
+    Action 只认 True/False，异常穿透会把整条任务栈打崩。
+    """
+
     def run(self, context_: Context, argv: CustomAction.RunArg):
+        """执行一次「任意画面 → 每日任务列表」的路由导航；返回是否到达。"""
         import time  # noqa: PLC0415
 
         try:
@@ -37,6 +45,7 @@ class GotoDailyAction(CustomAction):
             swipe = context.swipe_adapter(context_)
 
             def ensure_home() -> bool:
+                """遇到非导航页（弹窗/登录页/编队…）时复用归位状态机回主界面，并转记归位 trace。"""
                 res = run_ensure_home(context_, label="goto_daily")
                 for line in res.trace:
                     log.info("归位 %s", line)

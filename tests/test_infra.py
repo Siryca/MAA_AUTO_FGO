@@ -16,17 +16,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from agent.infra import (  # noqa: E402
-    BattlePhase,
-    BattleResult,
     Frame,
     ManualStop,
-    Page,
     SafetyStop,
     SoftStop,
     reset_paths,
 )
 from agent.infra.paths import paths  # noqa: E402
-from agent.infra.timeouts import Timeouts  # noqa: E402
 
 
 class TestPaths(unittest.TestCase):
@@ -45,23 +41,6 @@ class TestPaths(unittest.TestCase):
         self.assertEqual(p.root, ROOT.resolve())
         self.assertEqual(p.config, p.userdata / "config")
         reset_paths()  # 复原
-
-
-class TestPageEnums(unittest.TestCase):
-    def test_page_has_exactly_five_members(self) -> None:
-        # PD-2：新增页面必须同时改 assert_never 分支，这里锁住基线
-        self.assertEqual(
-            {p.value for p in Page},
-            {"map", "quest_list", "formation", "battle", "result"},
-        )
-
-    def test_defeat_dialog_is_separate_phase(self) -> None:
-        # 战败弹窗必须独立，否则会落进 unknown 被通用兜底处理
-        self.assertIn("defeat_dialog", {p.value for p in BattlePhase})
-        self.assertNotIn(BattlePhase.DEFEAT_DIALOG, {BattlePhase.UNKNOWN})
-
-    def test_battle_result_covers_four_outcomes(self) -> None:
-        self.assertEqual({r.value for r in BattleResult}, {"win", "lose", "timeout", "aborted"})
 
 
 class TestStopToken(unittest.TestCase):
@@ -109,18 +88,6 @@ class TestSafetyExceptions(unittest.TestCase):
         self.assertNotIsInstance(SoftStop("未知界面"), SafetyStop)
 
 
-class TestTimeouts(unittest.TestCase):
-    def test_battle_animation_longer_than_runtime_unknown(self) -> None:
-        t = Timeouts()
-        self.assertGreater(t.battle_animation, t.runtime_unknown)
-        self.assertGreater(t.startup_unknown, t.runtime_unknown)
-
-    def test_all_values_positive(self) -> None:
-        t = Timeouts()
-        for name in ("startup_unknown", "runtime_unknown", "battle_animation", "heartbeat_gap"):
-            self.assertGreater(getattr(t, name), 0, name)
-
-
 class TestInfraIsFrameworkFree(unittest.TestCase):
     def test_importing_infra_does_not_load_frameworks(self) -> None:
         """M0-10：infra 必须能脱离 MaaFW / Qt 使用，否则纯内存测试全部退化。"""
@@ -128,7 +95,7 @@ class TestInfraIsFrameworkFree(unittest.TestCase):
             "import sys;"
             f"sys.path.insert(0, {str(ROOT)!r});"
             "import agent.infra;"
-            "from agent.infra import page_driver, stop_token, frame_source;"
+            "from agent.infra import stop_token, frame_source, imaging;"
             "bad = {'maa','PySide6','onnx'} & set(sys.modules);"
             "print('LEAKED:' + ','.join(sorted(bad)) if bad else 'clean')"
         )

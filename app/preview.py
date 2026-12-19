@@ -49,12 +49,16 @@ setInterval(() => {
 
 
 class _Handler(BaseHTTPRequestHandler):
+    """预览 HTTP 请求处理器：/ 预览页、/frame.jpg 单帧、/health 健康检查（只读）。"""
+
     framer: Callable[[], bytes | None]
 
     def log_message(self, fmt: str, *args: Any) -> None:  # noqa: A003
+        """压掉 BaseHTTPRequestHandler 默认的 stderr 输出，改走应用日志 debug。"""
         log.debug("preview %s", fmt % args)
 
     def do_GET(self) -> None:  # noqa: N802
+        """按路径分发 GET：拿不到帧返回 503，其余未知路径 404。"""
         path = self.path.split("?", 1)[0]
         if path == "/":
             self._send(200, "text/html; charset=utf-8", _HTML.encode("utf-8"))
@@ -70,6 +74,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(404, "text/plain", b"not found")
 
     def _send(self, code: int, ctype: str, body: bytes) -> None:
+        """发一个完整的 HTTP 响应（Content-Length + no-store，避免浏览器缓存旧帧）。"""
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -82,6 +87,7 @@ class PreviewServer:
     """后台线程跑的预览服务。"""
 
     def __init__(self, framer: Callable[[], bytes | None], port: int = 0) -> None:
+        """framer 每次返回一帧 JPEG 字节（失败返回 None）；port=0 表示由系统分配随机端口。"""
         self._framer = framer
         self._port = port
         self._server: ThreadingHTTPServer | None = None
@@ -89,10 +95,12 @@ class PreviewServer:
 
     @property
     def url(self) -> str:
+        """服务地址（只绑本机回环 127.0.0.1，随机端口在 start() 后才确定）。"""
         port = self._server.server_address[1] if self._server else self._port
         return f"http://127.0.0.1:{port}/"
 
     def start(self) -> str:
+        """启动后台线程 HTTP 服务并返回 URL（只监听本机回环）。"""
         handler = type("Handler", (_Handler,), {"framer": staticmethod(self._framer)})
         self._server = ThreadingHTTPServer(("127.0.0.1", self._port), handler)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
@@ -101,6 +109,7 @@ class PreviewServer:
         return self.url
 
     def stop(self) -> None:
+        """关闭服务并等待后台线程退出（最多 3 秒）。"""
         if self._server is not None:
             self._server.shutdown()
             self._server.server_close()

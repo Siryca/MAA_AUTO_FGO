@@ -27,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from agent.flow.page_gate import FRAME_DIFF_MOVING, mean_abs_diff
+from agent.infra.imaging import FRAME_DIFF_THRESHOLD, mean_abs_diff
 
 #: 主界面右侧列表里的「迦勒底之门」页签（点击目标；页面判定由 recognizer 做 home）
 TPL_GATE_TAB = "chaldea_gate/主界面页签-迦勒底之门.png"
@@ -51,6 +51,8 @@ TARGET_DAILY = "daily"
 
 @dataclass
 class GotoResult:
+    """一次进本导航的结果：``ok`` 是否到达每日任务列表，``steps`` 用了几步，``trace`` 每步日志。"""
+
     ok: bool
     steps: int
     reason: str = ""
@@ -77,6 +79,7 @@ class GotoDaily:
         max_gate_scrolls: int = 8,
         max_unknown: int = 20,
     ) -> None:
+        """注入 IO（screencap / click / swipe / ensure_home）与页面识别器；各参数即对应步骤的预算。"""
         self._screencap = screencap
         self._click = click
         self._library = library
@@ -92,6 +95,12 @@ class GotoDaily:
         self._max_unknown = max_unknown
 
     def run(self) -> GotoResult:
+        """主循环：每轮截图 → 识别当前页 → 按页面路由（路由表见模块 docstring）。
+
+        预算：最多 ``max_steps`` 轮；``home`` 找不到页签最多上滑 ``max_home_scrolls`` 次；
+        ``quest_gate`` 找不到入口最多下滚 ``max_gate_scrolls`` 次；认不出画面最多连续
+        ``max_unknown`` 帧（期间只等待、不点击）→ 超限 fail-closed。
+        """
         trace: list[str] = []
         unknown = 0
         home_scrolls = 0
@@ -117,7 +126,7 @@ class GotoDaily:
                 # 现在认不出一律先等（全程不点击），连续 max_unknown 帧仍认不出才 fail-closed。
                 # 2026-12-19 16:31 实机第二次：点开每日任务后慢加载 ~13s（静止 loading 帧），
                 # 10 帧预算刚好不够 → 默认预算提到 20 帧（约 25s）。
-                moving = last is not None and mean_abs_diff(last, frame) >= FRAME_DIFF_MOVING
+                moving = last is not None and mean_abs_diff(last, frame) >= FRAME_DIFF_THRESHOLD
                 unknown += 1
                 if last is None:
                     state = "首帧，先等一帧看是否在动"

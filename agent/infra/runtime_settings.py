@@ -21,8 +21,10 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+
+from agent.infra.fileio import atomic_write_json
 
 FRIEND_REQUEST_REJECT = "reject"
 FRIEND_REQUEST_APPLY = "apply"
@@ -116,42 +118,27 @@ class RuntimeSettingsStore:
         ).normalized()
 
     def save(self, settings: RuntimeSettings) -> None:
+        """规范化后原子写入（写一半崩溃不会留下半截 JSON）。"""
         settings = settings.normalized()
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(asdict(settings), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        atomic_write_json(self._path, asdict(settings))
+
+    def _update(self, **changes: str) -> RuntimeSettings:
+        """读当前设置 → 只改 ``changes`` 里的字段 → 保存并返回新设置。
+
+        三个 ``set_*`` 共用：改一个开关不会把另外两个冲回默认值。
+        """
+        settings = replace(self.load(), **changes).normalized()
+        self.save(settings)
+        return settings
 
     def set_friend_request(self, value: str) -> RuntimeSettings:
-        current = self.load()
-        settings = RuntimeSettings(
-            friend_request=value,
-            update_channel=current.update_channel,
-            region=current.region,
-        ).normalized()
-        self.save(settings)
-        return settings
+        return self._update(friend_request=value)
 
     def set_update_channel(self, value: str) -> RuntimeSettings:
-        current = self.load()
-        settings = RuntimeSettings(
-            friend_request=current.friend_request,
-            update_channel=value,
-            region=current.region,
-        ).normalized()
-        self.save(settings)
-        return settings
+        return self._update(update_channel=value)
 
     def set_region(self, value: str) -> RuntimeSettings:
-        current = self.load()
-        settings = RuntimeSettings(
-            friend_request=current.friend_request,
-            update_channel=current.update_channel,
-            region=value,
-        ).normalized()
-        self.save(settings)
-        return settings
+        return self._update(region=value)
 
 
 __all__ = [

@@ -160,7 +160,10 @@ def _describe_with_names(
 
 
 class IdentifyFormationAction(CustomAction):
+    """Custom Action：识别编队 6 格的出战从者（+ 礼装），结果写入进程级 map 供自动战斗使用。"""
+
     def run(self, context_: Context, argv: CustomAction.RunArg):
+        """按 method 参数选识别方式（avatar 头像 / longpress 长按看详情），成功后 set_servant_map。"""
         import time  # noqa: PLC0415
 
         try:

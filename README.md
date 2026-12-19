@@ -2,7 +2,7 @@
 
 基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 的 FGO 自动助手（实验性）。当前已打通一条完整闭环：主界面 → 迦勒底之门 → 每日任务 → **按设置选择副本类型（经验本/材料本/量子本）与难度（初级…极级），遍历整个每日任务列表逐屏 OCR 识别关卡名称定位**（AP 不足时可用黄金果实补一次）→ **可指定助战（从者/礼装/好友；刷本站点可选任务级指定助战，留空走全局「助战选择」）** → **编队 6 格从者/礼装识别** → 3T 战斗 → 结算 → 回主界面。桌面客户端（PySide6）已可用，并完成**窄窗口自适应布局**；**资源/数据热更（stable/canary 双通道 + rollout 灰度）**、**GitHub Actions 自动发布**、**职阶+从者名下拉选择**与**基于 chaldea 的数据资源图鉴（含礼装效果）**已落地，主线章节推进尚未完成。
 
-> 当前状态：**M2 战斗闭环 + 桌面客户端（实验性）**，3T 实测 3 回合通关；M2 验收语料仍未达标（verified 11/40、battle 5/25）。任务入口为「启动游戏（冷启动到终端）」「回主界面」「刷每日任务（按设置选副本与难度）」「刷量子本（宝库之门 极级 · 固定流程）」「体力合成」；任务页支持多选、拖动排序和顺序队列执行。设置页新增「每日任务」页（副本类型 经验本/材料本/量子本 + 难度 初级/中级/上级/超级/极级 + 可留空的指定助战 从者/礼装/好友）。2026-12-12 实机已从主界面完整跑通「每日任务 → 选关 → 助战 → 编队 → 战斗 → 好友申请/结算 → 回主界面」，退出码 0。设置页另有「战后好友申请：自动拒绝/自动申请（默认拒绝）」和「助战选择：职阶筛选 + 可搜索从者下拉 / 指定礼装 / 好友名 / 职阶兜底 / 来源」。体力合成已实机跑通完整成功链路：AP 169 时一次兑换 4 个（最大），AP 9 收尾。战败画面在模板标定前先用 OCR 读中央「战斗不能」标题，命中即按 `lose` 结束，不再空等到卡死超时。左侧栏新增「数据资源图鉴」，可直接浏览 chaldea 导出的从者、概念礼装、指令纹章、道具、魔术礼装与关卡；窗口缩到 820×560 时各页通过侧栏收缩、滚动兜底与图鉴上下排列保持完整可操作。M2 换人已从「未实现」推进到可执行：方案里的 `order_change` 会开御主技能面板、点换人服 3 号技能、选首发/候补并决定；坐标参考 MaaFgo，首次实机需复核落点。安全停止两档已落地：硬停（危险模板）→ 白名单页面 → 软停（未知超过时长并落截图），归位状态机与任务开跑前都接了这道门。2026-12-17 实机完整冷启动（关游戏 → 从者信息页 → 标题页 → 公告/网页活动 → 终端）26 步 44.4s 到主界面；并补上「终端居中弹窗（登录奖励 / 风暴罐上限提示等）盖住主界面时 main_ui 仍命中」的归位缺口（`login/弹窗关闭_底部.png` + `EnsureHome` 在 main_ui 之前先关它）。2026-12-19 0.9.0：选关改为遍历整个每日任务列表（周末 22+ 屏逐屏 OCR 识别关卡名，不记固定点位）；任务页「刷量子本」右侧栏新增只对该任务生效的「指定助战」（从者/礼装/好友可空，留空走设置页全局助战），实机验证全表遍历命中「打开宝物库之门 极级」并选中指定好友的达芬奇。2026-12-19 0.9.1：修复「启动游戏」卡在游戏公告页——实为登录后主界面出现约 0.5s 后公告才弹出的竞态（归位看到一帧主界面就返回、确认节点 20s 全 miss）；归位改为主界面连续复核 2 次（间隔 1.5s），并新增公告页标题锚点「游戏公告」+ 右上角 ×（不匹配天天换的公告内容），实机 27 步回主界面、退出码 0。2026-12-19 0.10.0：新增统一页面识别库 `agent/vision/pages.py`（一帧 → 当前页面）与「页面校验门」——选关 / 助战等导航步骤入口先认页，不符合就经 `on_error → 页面回退` 回主界面从任务起点重来（每任务最多 2 次），画面认不出时 fail-closed 直接失败；实机探针验证 home≠daily → 自动回退重来成功。2026-12-19 0.11.0（Phase 2）：进本导航（主界面 → 迦勒底之门 → 每日任务列表）从 18 个单一模板节点换成按统一页面识别库的页面判定逐页路由的 `goto_daily`（home 点页签 / quest_gate 找并点每日任务入口 / 其它已知页先归位 / 战斗结算页与连续 20 帧认不出 fail-closed 不点击），体力合成 10 个导航节点补 `on_error → 页面回退`；修两处页面分类（战后好友申请弹窗归 battle_result、迦勒底之门不再被「关闭」按钮误认成每日任务列表）；实机探针一次走通 + 完整「刷量子本」退出码 0。2026-12-19 0.12.0：任务页 UI 优化——可用任务列表只显示任务名；功能简述收进右侧栏「功能介绍」按钮，点击后在中央弹窗按功能要点逐条罗列（`interface.json` 每个任务新增 `features` 要点数组，缺失时按句拆兜底）；区服资源选择从任务页右侧栏移到「设置 → 常规」统一管理（`runtime.json` 新增 `region`，全任务共享）。
+> 当前状态：**M2 战斗闭环 + 桌面客户端（实验性）**，3T 实测 3 回合通关；M2 验收语料仍未达标（verified 11/40、battle 5/25）。任务入口为「启动游戏（冷启动到终端）」「回主界面」「刷每日任务（按设置选副本与难度）」「刷量子本（宝库之门 极级 · 固定流程）」「体力合成」；任务页支持多选、拖动排序和顺序队列执行。设置页新增「每日任务」页（副本类型 经验本/材料本/量子本 + 难度 初级/中级/上级/超级/极级 + 可留空的指定助战 从者/礼装/好友）。2026-12-12 实机已从主界面完整跑通「每日任务 → 选关 → 助战 → 编队 → 战斗 → 好友申请/结算 → 回主界面」，退出码 0。设置页另有「战后好友申请：自动拒绝/自动申请（默认拒绝）」和「助战选择：职阶筛选 + 可搜索从者下拉 / 指定礼装 / 好友名 / 职阶兜底 / 来源」。体力合成已实机跑通完整成功链路：AP 169 时一次兑换 4 个（最大），AP 9 收尾。战败画面在模板标定前先用 OCR 读中央「战斗不能」标题，命中即按 `lose` 结束，不再空等到卡死超时。左侧栏新增「数据资源图鉴」，可直接浏览 chaldea 导出的从者、概念礼装、指令纹章、道具、魔术礼装与关卡；窗口缩到 820×560 时各页通过侧栏收缩、滚动兜底与图鉴上下排列保持完整可操作。M2 换人已从「未实现」推进到可执行：方案里的 `order_change` 会开御主技能面板、点换人服 3 号技能、选首发/候补并决定；坐标参考 MaaFgo，首次实机需复核落点。安全停止两档已落地：硬停（危险模板）→ 白名单页面 → 软停（未知超过时长并落截图），归位状态机与任务开跑前都接了这道门。2026-12-17 实机完整冷启动（关游戏 → 从者信息页 → 标题页 → 公告/网页活动 → 终端）26 步 44.4s 到主界面；并补上「终端居中弹窗（登录奖励 / 风暴罐上限提示等）盖住主界面时 main_ui 仍命中」的归位缺口（`login/弹窗关闭_底部.png` + `EnsureHome` 在 main_ui 之前先关它）。2026-12-19 0.9.0：选关改为遍历整个每日任务列表（周末 22+ 屏逐屏 OCR 识别关卡名，不记固定点位）；任务页「刷量子本」右侧栏新增只对该任务生效的「指定助战」（从者/礼装/好友可空，留空走设置页全局助战），实机验证全表遍历命中「打开宝物库之门 极级」并选中指定好友的达芬奇。2026-12-19 0.9.1：修复「启动游戏」卡在游戏公告页——实为登录后主界面出现约 0.5s 后公告才弹出的竞态（归位看到一帧主界面就返回、确认节点 20s 全 miss）；归位改为主界面连续复核 2 次（间隔 1.5s），并新增公告页标题锚点「游戏公告」+ 右上角 ×（不匹配天天换的公告内容），实机 27 步回主界面、退出码 0。2026-12-19 0.10.0：新增统一页面识别库 `agent/vision/pages.py`（一帧 → 当前页面）与「页面校验门」——选关 / 助战等导航步骤入口先认页，不符合就经 `on_error → 页面回退` 回主界面从任务起点重来（每任务最多 2 次），画面认不出时 fail-closed 直接失败；实机探针验证 home≠daily → 自动回退重来成功。2026-12-19 0.11.0（Phase 2）：进本导航（主界面 → 迦勒底之门 → 每日任务列表）从 18 个单一模板节点换成按统一页面识别库的页面判定逐页路由的 `goto_daily`（home 点页签 / quest_gate 找并点每日任务入口 / 其它已知页先归位 / 战斗结算页与连续 20 帧认不出 fail-closed 不点击），体力合成 10 个导航节点补 `on_error → 页面回退`；修两处页面分类（战后好友申请弹窗归 battle_result、迦勒底之门不再被「关闭」按钮误认成每日任务列表）；实机探针一次走通 + 完整「刷量子本」退出码 0。2026-12-19 0.12.0：任务页 UI 优化——可用任务列表只显示任务名；功能简述收进右侧栏「功能介绍」按钮，点击后在中央弹窗按功能要点逐条罗列（`interface.json` 每个任务新增 `features` 要点数组，缺失时按句拆兜底）；区服资源选择从任务页右侧栏移到「设置 → 常规」统一管理（`runtime.json` 新增 `region`，全任务共享）。2026-12-19 0.13.0：代码审查与清理——删掉约 2100 行过期/无效代码（旧 `enter_quest` 模板链、`SelectDailyQuest`、`agent/tasks`、`infra/{page,page_driver,timeouts,circuit_breaker}`、`battle/settle`）；帧差 / 原子写 JSON / 资源包顺序 / 助战词表等多份重复实现收敛为单份；5 个用户配置文件改为原子写；核心 16 个功能文件补齐详细 docstring 注释；查清 24 GB 体积主要来自 `dist/prev-*` 38 份历史打包（≈20.8 GB），并列出可删除清单。
 
 ---
 
@@ -10,7 +10,7 @@
 
 | 里程碑 | 状态 | 说明 |
 |---|---|---|
-| M0 连通骨架 | ✅ | 探测/连接/截图/打包链路验证；`dist` 已于 2026-12-19 重打 0.12.0 并通过冻结态自检 |
+| M0 连通骨架 | ✅ | 探测/连接/截图/打包链路验证；`dist` 已于 2026-12-19 重打 0.13.0 并通过冻结态自检 |
 | M1 登录与日常 | 🟡 | 冷启动归位可用（2026-12-17 实机 force-stop → 冷启动 → 终端 26 步 44.4s，含居中弹窗多层关闭）；2026-12-18 固化为任务入口「启动游戏」（pipeline `70_launch.json`，实机 headless 一次通过）；日常三个子任务导航未标定，暂不挂任务入口 |
 | M2 战斗引擎 | 🟡 | 实机 3T 通关（3 回合 / 战斗 136s）；语料验收 1/3；战败 OCR 早停已加（模板待标定）；换人动作已实现（坐标参考 MaaFgo，待首次实机复核）；安全停止两档已接线（判定器 + 白名单 + 归位 + 开跑前硬停），敌方感知未完成 |
 | M2.5 资源热更 | ✅ | 客户端 + stable/canary 双通道 + rollout 灰度；GitHub Actions 每日自动发布已首次实跑通过（202612130945，stable 20% / canary 100%）；CDN/更多通道待接 |
@@ -30,9 +30,33 @@ M0 历史验收明细（2026-11-08）：
 | M0-6 设备连接 | ✅ | MuMu 12 实例 2，127.0.0.1:16448（客户端会枚举所有实例并默认选中 ADB 就绪的那个；实例号随启动顺序变化） |
 | M0-7 实时画面 | ✅ | 1280×720 横屏 16:9，**单帧 10 ms**（EmulatorExtras 已启用） |
 | M0-9 headless 无 Qt | ✅ | 源码态 `sys.modules` 无 PySide6；冻结态 GUI 构建由 PyInstaller 的 PySide6 runtime hook 预加载 Qt，自检按“冻结态 GUI 构建”放行 |
-| M0-10 infra 零框架 | ✅ | 全量 unittest 685 条通过（1 跳过：缺付费弹窗截图） |
+| M0-10 infra 零框架 | ✅ | 全量 unittest 651 条通过（1 跳过：缺付费弹窗截图；0.13.0 删掉 44 条旧流程/旧脚手架用例、新增 10 条） |
 | M0-8 回主界面 | ✅ | 真机往返验证：主界面 → 迦勒底之门 → 每日任务 → 主界面，4 步全 PASS；已在主界面时 0 点击；2026-12-12 补章节地图「管理室」与终章地球地图「管理室」两个变体 |
-| M0-1 打包产物 | ✅ | PyInstaller 6.22.3 onedir；2026-12-19 0.12.0 重打，`console=False`、640.4 MB，冻结态 `--headless --selftest` 6 项 OK、退出码 0 |
+| M0-1 打包产物 | ✅ | PyInstaller 6.22.3 onedir；2026-12-19 0.13.0 重打，`console=False`、640.4 MB，冻结态 `--headless --selftest` 6 项 OK、退出码 0 |
+
+### 2026-12-19 代码审查与清理：注释 / 去重 / 删过期代码 / 体积排查（0.13.0）
+
+- **为什么做**（用户提出 5 点）：① 核心功能代码补详细注释；② 审查结构、去重，考虑可扩展 / 安全 / 性能；③ 不影响功能地删掉过期无效代码；④ 查清项目为什么 24 GB；⑤ 列出可删除内容。
+- **删除的过期 / 无效代码**（生产链路从未引用，或被新实现取代）：
+  - `agent/flow/enter_quest.py`（330 行，旧的模板链「主界面→迦勒底之门→每日任务→助战页」，已被 `goto_daily` + `select_fixed_quest` 取代）+ `tests/test_enter_quest_scroll.py` + `test_battle.py::TestEnterDailyQuest`（其中「助战选择界面标记」模板测试移到 `TestSupportMarkerTemplate` 保留）；
+  - `agent/flow/select_daily.py` 的「按 AP 自动挑可打难度」`SelectDailyQuest` / `SelectDailyResult` / `DailyRow` / `parse_rows` 等 370 行（0.8.0 起任务不再调用）；其中仍被共用的 ROI 与 `parse_ap` 收敛到新 `agent/flow/daily_roi.py`（新增 `read_ap` 合并原先两处一样的宽/窄 ROI 兜底逻辑），`tests/test_select_daily.py` 重写为 `tests/test_daily_roi.py`；
+  - `agent/tasks/`（`daily.py` 147 行 + `__init__.py`：M1 的日常编排，引用的 pipeline 入口「登录调度 / 每日一抽 / 友情十连 / 种树 / 礼物盒整理」早已不存在）+ `tests/test_tasks.py`；
+  - `agent/infra/{page,page_driver,timeouts,circuit_breaker}.py`（M3 主线推进脚手架：`Page` / `PageDriver` / `Timeouts` / `CircuitBreaker`，生产代码零引用；`Page` 里的 `BattlePhase` 还与 `agent/battle/perception.py` 重复）+ `tests/fake/{page_driver,stop_token}.py` + `test_safety.py::TestPageDriverFake` + `test_infra.py` 的 Page / Timeouts 用例；
+  - `agent/battle/settle.py`（画面静止等待 `FrameFreezeSettler` / `ContextFreezeSettler`，ADR-013 已撤回、未接线）+ `test_battle.py::TestFreezeSettle`。
+  - 合计删 13 个文件、约 2100 行（含旧测试），`agent/infra` 模块 13 → 9。
+- **去重与结构化**（行为不变）：
+  - **帧差**：三份 `_mean_abs_diff`（page_gate / select_fixed_quest / enter_quest）合并为 `agent/infra/imaging.py::mean_abs_diff(a, b, roi=None)` + `FRAME_DIFF_THRESHOLD`（唯一实现，支持只比 ROI；`page_gate.mean_abs_diff` / `FRAME_DIFF_MOVING` 保留为兼容导出，`goto_daily` / `select_support` 改直连 imaging）；
+  - **原子写 JSON**：三份 `_atomic_write_json`（atlas_index / servant_index / resource_update）收敛到新 `agent/infra/fileio.py::atomic_write_json`；并把 5 个用户配置写盘（`runtime.json` / `daily.json` / `support.json` / `servant_skills.json` / `task_support.json`）都改成原子写（原来 `write_text` 写一半崩溃会留下半截 JSON，轻则配置回落默认、重则丢任务级助战指定）；
+  - **资源包顺序**：`app/headless.py::_ordered_packs` 是 `app/client.py::ordered_resource_packs` 的拷贝 → headless 改为直接调用 client 的那份（规则只留一处）；
+  - **助战词表**：`support_select.py` 三个 `load_*_vocabulary` 相同的读 JSON 逻辑收敛到 `_load_name_vocabulary(filename, path)`；
+  - `RuntimeSettingsStore` 三个 `set_*` 改走统一的 `_update(**changes)`（`dataclasses.replace`，不再各自手抄三个字段）；
+  - `app/window.py` 的 `_scroll_page` / `SettingsPage._scroll_tab` 合并为 `_make_scroll_area(page, object_name)`。
+  - 扩展性 / 安全 / 性能：分层（infra 零框架 → flow 纯逻辑可离线测 → custom 胶水 → app）保持；安全侧统一原子写消除配置截断风险，危险模板 / 点击拦截与 fail-closed 未动；性能侧去重后的帧差仍是一次 numpy 运算（未增加截图 / OCR），旧模块的 import 被移除。
+- **详细注释**：给 16 个核心功能文件补齐缺失的类 / 函数 docstring 与关键行内注释（`agent/custom/{goto_daily,page_recover,ensure_home,select_daily,select_fixed_quest,identify_formation,auto_battle}.py`、`agent/flow/{goto_daily,launch_game,refill_ap,task_support}.py`、`agent/device/{frame_source,controller}.py`、`app/{client,preview,gui}.py` 等，约 70 处 docstring）；新模块 `daily_roi.py` / `fileio.py` 自带完整说明；同步修掉 `00_common.json` 里 `日常-选择可用难度` 过时的 doc（还写着「各最多 8 屏」「agent/flow/select_daily.py」）。
+- **存储体积排查（为什么 24 GB）**：实测 `G:\FGO_Auto\MAA_AUTO_FGO` 24.0 GB / 51 万文件，其中 **`dist/` 21.45 GB（占 ~90%，49 万文件）**——`dist/MAA_AUTO_FGO`（当前 0.63 GB）+ **38 份历史打包 `dist/prev-1 … prev-38`（≈20.8 GB，每份 ≈0.6 GB，其中 `prev-13` / `prev-18` 是当年残缺旧包）**；其次 `captures/` 1.41 GB（实机截图 / 探针，gitignored）、`.git/` 0.42 GB（资产历史 pack）、`.probe/` 0.37 GB（早期探针脚本 + 截图，gitignored）、`assets/` 0.22 GB（模板图片，需保留）、`tests/` 0.08 GB（夹具帧）、`build/` 0.02 GB（PyInstaller 缓存）、`data/` + `update/` 0.05 GB、空目录 `dist_063` / `dist_063b`。
+- **可删除清单（未动，等确认）**：① `dist/prev-*`（38 个旧包 ≈20.8 GB，保留当前 `dist/MAA_AUTO_FGO` 即可，最多留最近 1~2 个回滚）② `captures/`（1.41 GB，注意 `tests/fixtures/` 不在其中、别删）③ `.probe/`（0.37 GB）④ `build/`（0.02 GB）⑤ 空目录 `dist_063`、`dist_063b` ⑥ 可选：`git gc --aggressive` 压缩 `.git`、模板 `chaldea_gate/daily_completed_zh.png`（随旧选择器一起退役，仅在 templates.json / 图片里，暂未删）。**不要删**：`assets/`、`data/`、`update/`、`tests/fixtures/`、`.git/`。
+- **测试**：全量 **651 条通过（1 跳过）**（旧 685 − 删除的 44 条旧流程 / 旧脚手架用例 + 新增 10 条：`test_fileio.py` 5 条原子写 JSON & 帧差 ROI，`test_daily_roi.py` 5 条 parse_ap / read_ap / 选关接线）；`validate_pipeline.py --strict` 0 error / 0 warning；`run.py --headless --selftest` 6 项 OK。
+- **打包**：0.13.0 产物 640.4 MB（`interface` 5 个任务，pipeline 9 个文件，`interface.json` / `agent/version.py` 版本 0.13.0），冻结态 `--headless --selftest` 6 项 OK、退出码 0；上一版 0.12.0 旧包在 `dist/prev-38`。
 
 ### 2026-12-19 任务页 UI 优化：任务名列表 / 功能介绍弹窗 / 区服移到设置（0.12.0）
 

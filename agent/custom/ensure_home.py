@@ -67,7 +67,10 @@ def run_ensure_home(context_, *, label: str = "ensure_home", sleep=None):
 
 
 class EnsureHomeAction(CustomAction):
+    """Custom Action 入口：跑归位状态机（含安全守卫），成功/失败各记一条日志。"""
+
     def run(self, context_: Context, argv: CustomAction.RunArg):
+        """执行归位；返回 True=已确认在主界面，False=失败（安全停止信息已写入进程级 context）。"""
         try:
             result = run_ensure_home(context_)
             for line in result.trace:

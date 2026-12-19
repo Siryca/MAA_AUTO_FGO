@@ -1,14 +1,13 @@
 """固定关卡选择：在每日任务列表里按关键词找到**指定**关卡行并点击。
 
-「刷每日任务」是按 AP 自动挑当前可打的难度（`agent/flow/select_daily.py`）；
-「刷量子本」这类**固定流程任务**则相反：不管今天其他档完没完成，只打
-「打开宝物库之门 极级」（AP 40、术阶敌人），所以这里按关卡名关键词定位。
+「刷每日任务」（按设置选的副本类型 + 难度）与「刷量子本」（只要「打开宝物库之门
+极级」）都走这一套引擎：不管今天其他档完没完成，只按关卡名关键词定位。
 
 流程：
 
-1. 先读当前行动力（与 `select_daily` 同一套 ROI / 解析），
-   **AP < 关卡消耗** 时通过注入的 `refill(required)` 回调补体力（默认实现
-   是黄金果实，见 `agent/flow/refill_ap.py`），补完再读一次确认；
+1. 先读当前行动力（与 `agent/flow/refill_ap.py` 共用 `agent/flow/daily_roi.py`
+   的 ROI / 解析），**AP < 关卡消耗** 时通过注入的 `refill(required)` 回调补体力
+   （默认实现是黄金果实，见 `agent/flow/refill_ap.py`），补完再读一次确认；
 2. 用 OCR 读右侧列表，把所有**同时包含全部关键词**的文本行当作候选，
    取最靠上的那行——关键词默认 `("宝物库", "极级")`，即
    「打开宝物库之门 极级」；
@@ -39,7 +38,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol, Sequence
 
-from agent.flow.select_daily import ROI_AP, ROI_AP_TIGHT, ROI_DAILY_LIST, parse_ap
+from agent.flow.daily_roi import ROI_AP, ROI_DAILY_LIST, read_ap
+from agent.infra.imaging import FRAME_DIFF_THRESHOLD, mean_abs_diff
 from agent.vision.matcher import TemplateLibrary
 
 #: 默认关卡关键词：每日任务行标题「打开宝物库之门 极级」。
@@ -60,8 +60,8 @@ SWIPE_DOWN = ((1000, 600), (1000, 200))
 #: 反向滚回上方的起止点。
 SWIPE_UP = ((1000, 200), (1000, 600))
 
-#: 判定「滚动前后是同一帧」的灰度平均差阈值（与 enter_quest 同源）。
-_SAME_FRAME_DIFF = 2.0
+#: 判定「滚动前后是同一帧」的灰度平均差阈值（全项目统一值，见 imaging）。
+_SAME_FRAME_DIFF = FRAME_DIFF_THRESHOLD
 
 #: 默认最多滚几屏（每方向）。滚到「帧不再变化」会提前结束；这个上限只防死循环。
 #: 2026-12-19 实机：周末列表 8 屏还没滚到底，旧的 8 屏上限漏掉整个宝物库段。
@@ -167,50 +167,12 @@ def find_quest(
     return None
 
 
-def _mean_abs_diff(a, b) -> float:
-    try:
-        import numpy as np  # noqa: PLC0415
-
-        ga = np.asarray(a)
-        gb = np.asarray(b)
-        if ga.shape != gb.shape:
-            return float("inf")
-        if ga.ndim == 3:
-            ga = ga.mean(axis=2)
-        if gb.ndim == 3:
-            gb = gb.mean(axis=2)
-        return float(np.abs(ga.astype("float32") - gb.astype("float32")).mean())
-    except Exception:  # noqa: BLE001
-        return float("inf")
-
-
 def _list_diff(a, b, roi: tuple[int, int, int, int] | None = None) -> float:
     """只比右侧列表 ROI 的帧差：判「到底/到顶」时排除左侧立绘与动画像素。
 
-    帧尺寸不够裁 ROI（如离线单测的 8×8 假帧）时退回整帧差。
+    薄封装：真正的算法在 `agent.infra.imaging.mean_abs_diff`（带 ROI 参数）。
     """
-    if roi is not None:
-        try:
-            import numpy as np  # noqa: PLC0415
-
-            ga = np.asarray(a)
-            gb = np.asarray(b)
-            if ga.ndim >= 2 and ga.shape == gb.shape:
-                x, y, w, h = (int(v) for v in roi)
-                gh, gw = ga.shape[:2]
-                if w > 0 and h > 0 and 0 <= x and 0 <= y and x + w <= gw and y + h <= gh:
-                    ga = ga[y : y + h, x : x + w]
-                    gb = gb[y : y + h, x : x + w]
-                    if ga.ndim == 3:
-                        ga = ga.mean(axis=2)
-                    if gb.ndim == 3:
-                        gb = gb.mean(axis=2)
-                    return float(
-                        np.abs(ga.astype("float32") - gb.astype("float32")).mean()
-                    )
-        except Exception:  # noqa: BLE001
-            pass
-    return _mean_abs_diff(a, b)
+    return mean_abs_diff(a, b, roi)
 
 
 class SelectFixedQuest:
@@ -255,17 +217,8 @@ class SelectFixedQuest:
 
     # ------------------------------------------------------------ AP
     def _read_ap(self, frame: Any) -> int | None:
-        rois = [self._ap_roi]
-        if self._ap_roi != ROI_AP_TIGHT:
-            rois.append(ROI_AP_TIGHT)
-        for roi in rois:
-            try:
-                ap = parse_ap(self._ocr(frame, roi))
-            except Exception:  # noqa: BLE001
-                continue
-            if ap is not None:
-                return ap
-        return None
+        """读当前 AP（宽 ROI 失败退窄 ROI），实现见 `agent.flow.daily_roi.read_ap`。"""
+        return read_ap(self._ocr, frame, self._ap_roi)
 
     # ------------------------------------------------------------ 找关卡
     def _scan(self, frame: Any) -> tuple[QuestHit | None, str]:

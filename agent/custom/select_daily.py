@@ -58,7 +58,10 @@ def _config_from(argv: CustomAction.RunArg):
 
 
 class SelectDailyQuestAction(CustomAction):
+    """Custom Action：读「每日任务」设置（副本类型 + 难度），在每日任务列表里 OCR 找对应关卡行并点击。"""
+
     def run(self, context_: Context, argv: CustomAction.RunArg):
+        """入口页校验 → 读设置 → SelectFixedQuest 找关卡（AP 不足先补体力）→ 写任务级指定助战提示。"""
         import time  # noqa: PLC0415
 
         try:
@@ -85,6 +88,7 @@ class SelectDailyQuestAction(CustomAction):
             swipe = context.swipe_adapter(context_)
 
             def ocr(frame, roi):
+                """把 MaaFW OCR 绑到指定帧上再读 ROI（每帧新建一个绑帧 OCR 实例）。"""
                 # MaaFWOcr 必须绑定当前帧；不绑帧会静默返回空串（ADR-018）。
                 return MaaFWOcr(context_).with_frame(frame).items(roi)
 

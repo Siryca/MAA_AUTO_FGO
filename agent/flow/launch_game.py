@@ -74,6 +74,7 @@ class LaunchGame:
         wait_before_launch_s: float = DEFAULT_WAIT_BEFORE_LAUNCH_S,
         wait_after_launch_s: float = DEFAULT_WAIT_AFTER_LAUNCH_S,
     ) -> None:
+        """注入 start_app / stop_app 回调与启动前后等待秒数（等待用 sleep，单测可替换）。"""
         self._start_app = start_app
         self._stop_app = stop_app
         self._sleep = sleep
@@ -85,6 +86,11 @@ class LaunchGame:
         package: str = DEFAULT_PACKAGE,
         restart: bool = False,
     ) -> LaunchGameResult:
+        """拉起 ``package``；``restart=True`` 时先 force-stop 再启动（保证冷启动）。
+
+        只做「（可选）强杀 → 等待 → 启动 → 等待」，不判断画面；登录流程交给下一个
+        ensure_home 节点。stop_app 未注入时跳过强杀并在 trace 里注明。
+        """
         trace: list[str] = []
         pkg = (package or "").strip()
         if not pkg:

@@ -122,16 +122,19 @@ class MaaDevice:
     """一个已连接或待连接的设备。生命周期：connect() → 使用 → disconnect()。"""
 
     def __init__(self, info: DeviceInfo) -> None:
+        """记录待连接设备信息；控制器对象在 connect() 里才创建。"""
         self.info = info
         self._controller: Any = None
         self._connected = False
 
     @property
     def connected(self) -> bool:
+        """是否已成功 connect() 且尚未 disconnect()。"""
         return self._connected
 
     @property
     def controller(self) -> Any:
+        """底层 MaaFW AdbController；未连接时抛 DeviceError（调用方需先 connect）。"""
         if self._controller is None:
             raise DeviceError("控制器尚未创建，请先调用 connect()")
         return self._controller
@@ -197,6 +200,7 @@ class MaaDevice:
         return image
 
     def click(self, x: int, y: int) -> bool:
+        """在 1280×720 坐标系下点击一次；返回底层任务是否成功。"""
         job = self.controller.post_click(int(x), int(y)).wait()
         return bool(getattr(job.status, "succeeded", False))
 
@@ -208,10 +212,12 @@ class MaaDevice:
         return bool(getattr(job.status, "succeeded", False))
 
     def start_app(self, package: str) -> bool:
+        """通过 ADB 拉起 ``package``（供「启动游戏」任务的 launch_game 动作注入）。"""
         job = self.controller.post_start_app(package).wait()
         return bool(getattr(job.status, "succeeded", False))
 
     def stop_app(self, package: str) -> bool:
+        """force-stop ``package``（restart=true 时先杀后启，保证冷启动）。"""
         job = self.controller.post_stop_app(package).wait()
         return bool(getattr(job.status, "succeeded", False))
 
@@ -230,5 +236,6 @@ class MaaDevice:
         return (time.perf_counter() - start) * 1000 / rounds
 
     def disconnect(self) -> None:
+        """释放控制器引用并标记未连接（MaaFW 控制器随对象回收关闭连接）。"""
         self._controller = None
         self._connected = False

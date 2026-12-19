@@ -42,7 +42,10 @@ def _log_event(ev) -> None:
 
 
 class AutoBattleAction(CustomAction):
+    """Custom Action：驱动 BattleRuntime 打完一整场（技能 / 宝具 / 出卡 / 目标选择），并收尾回主界面。"""
+
     def run(self, context_: Context, argv: CustomAction.RunArg):
+        """组装 BattleRuntime（HUD 波次 / 宝具 OCR / 战败探针 / 事件日志 / 收尾），跑完按结果返回成败。"""
         import time  # noqa: PLC0415
 
         max_turns = _parse_max_turns(argv.custom_action_param)

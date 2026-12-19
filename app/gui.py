@@ -17,6 +17,7 @@ log = get_logger("gui")
 
 
 def _has_pyside() -> bool:
+    """当前环境是否装有 PySide6（决定走完整桌面客户端还是浏览器预览兜底）。"""
     try:
         import PySide6  # noqa: F401, PLC0415
 
@@ -44,6 +45,7 @@ def _run_preview_fallback() -> int:
     last: dict[str, object] = {"jpeg": None}
 
     def framer() -> bytes | None:
+        """预览服务每帧回调：截图失败时沿用上一帧 JPEG，避免页面显示「取帧失败」闪断。"""
         try:
             image = device.screencap()
         except Exception:  # noqa: BLE001
@@ -71,6 +73,7 @@ def _run_preview_fallback() -> int:
 
 
 def run_gui() -> int:
+    """GUI 入口：有 PySide6 走完整窗口，否则退回浏览器预览并打印提示。"""
     if _has_pyside():
         from app.window import run_window  # noqa: PLC0415
 

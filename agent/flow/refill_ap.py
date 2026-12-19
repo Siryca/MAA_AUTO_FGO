@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol, Sequence
 
-from agent.flow.select_daily import ROI_AP, parse_ap
+from agent.flow.daily_roi import ROI_AP, parse_ap
 from agent.vision.matcher import TemplateLibrary
 
 #: 行动力条左侧的「+」
@@ -45,14 +45,20 @@ RECOVER_CLOSE = (640, 616)
 
 
 class Screencap(Protocol):
+    """截图：返回一帧 ndarray，设备断开返回 None。"""
+
     def __call__(self) -> Any | None: ...
 
 
 class Click(Protocol):
+    """点击 (x, y)；返回是否点击成功。"""
+
     def __call__(self, x: int, y: int) -> bool: ...
 
 
 class Ocr(Protocol):
+    """读一个 ROI，返回 [(text, (x, y, w, h)), ...]，box 是整帧坐标。"""
+
     def __call__(
         self, frame: Any, roi: tuple[int, int, int, int]
     ) -> list[tuple[str, tuple[int, int, int, int]]]: ...
@@ -60,6 +66,8 @@ class Ocr(Protocol):
 
 @dataclass
 class RefillResult:
+    """一次补体力的结果：补前/补后 AP 与逐步 trace（UI/日志解释为什么成功/失败）。"""
+
     ok: bool
     reason: str = ""
     ap_before: int | None = None
@@ -81,6 +89,7 @@ class RefillAp:
         recover_wait_attempts: int = 8,
         recover_wait_s: float = 0.4,
     ) -> None:
+        """注入 IO；recover_wait_* 控制点「+」后轮询行动力回复页的次数与间隔。"""
         self._screencap = screencap
         self._click = click
         self._library = library
@@ -90,17 +99,20 @@ class RefillAp:
         self._recover_wait_s = max(0.0, float(recover_wait_s))
 
     def read_ap(self, frame: Any) -> int | None:
+        """读当前 AP（复用 daily_roi.parse_ap）；OCR 抛错或读不到返回 None。"""
         try:
             return parse_ap(self._ocr(frame, ROI_AP))
         except Exception:  # noqa: BLE001
             return None
 
     def _recover_open(self, frame: Any) -> bool:
+        """这一帧是不是「行动力回复页」（标题模板命中）。模板未注册属配置错误，直接抛。"""
         if TPL_RECOVER_TITLE not in self._library:
             raise RuntimeError(f"行动力回复页模板 {TPL_RECOVER_TITLE!r} 未注册")
         return bool(self._library.match(frame, TPL_RECOVER_TITLE).matched)
 
     def _wait_recover(self, trace: list[str]) -> Any | None:
+        """点「+」后轮询行动力回复页是否出现；出现返回该帧，超时/异常返回 None。"""
         for _ in range(self._recover_wait_attempts):
             self._sleep(self._recover_wait_s)
             frame = self._screencap()
@@ -115,6 +127,7 @@ class RefillAp:
         return None
 
     def _confirm_visible(self, frame: Any) -> bool:
+        """确认弹窗是否可见：只看「是否执行 / 是否確認」文字，不把按钮文字当证据。"""
         try:
             text = "".join(t for t, _box in self._ocr(frame, CONFIRM_ROI))
         except Exception:  # noqa: BLE001
@@ -123,6 +136,7 @@ class RefillAp:
         return "是否执行" in compact or "是否確認" in compact
 
     def run(self, required: int) -> bool:
+        """``refill`` 的布尔简写（给 select_fixed_quest 的 refill 回调注入用）。"""
         result = self.refill(required)
         return result.ok
 
@@ -222,6 +236,7 @@ def build_refill_ap(
     *,
     sleep: Callable[[float], None] = time.sleep,
 ) -> RefillAp:
+    """构造 RefillAp（生产与单测共用的入口）。"""
     return RefillAp(screencap, click, library, ocr, sleep=sleep)
 
 

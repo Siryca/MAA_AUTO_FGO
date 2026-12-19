@@ -78,37 +78,15 @@ def _diagnose() -> int:
     return 0
 
 
-def _ordered_packs(resource_root: Path, region: str, overlay_root: Path | None = None) -> list[Path]:
-    """按 base → 区服 → 热更 base → 热更区服 的顺序返回要加载的资源包。
-
-    顺序即覆盖优先级，后加载者覆盖同名文件。这里必须显式指定区服，
-    不能用 sorted() 把 jp 也带上——那会让国服用户加载到日服模板，
-    表现为「所有带文字的识别全部失配」，而且不会报任何错。
-    """
-    packs: list[Path] = []
-    base = resource_root / "base"
-    if base.is_dir():
-        packs.append(base)
-    if region != "base":
-        pack = resource_root / region
-        if pack.is_dir():
-            packs.append(pack)
-    if overlay_root is not None:
-        hot_base = overlay_root / "base"
-        if hot_base.is_dir():
-            packs.append(hot_base)
-        if region != "base":
-            hot_region = overlay_root / region
-            if hot_region.is_dir():
-                packs.append(hot_region)
-    return packs
-
-
 def _run_task(task: str, region: str = "cn") -> int:
     """加载资源并执行任务。"""
     from maa.resource import Resource  # noqa: PLC0415
     from maa.tasker import Tasker  # noqa: PLC0415
     from maa.define import LoggingLevelEnum  # noqa: PLC0415
+
+    # 与桌面客户端共用同一份「资源包加载顺序」（base → 区服 → 热更 base → 热更区服）：
+    # 顺序即覆盖优先级，后加载者覆盖同名文件；必须显式指定区服，不能把 jp 也带上。
+    from app.client import ordered_resource_packs  # noqa: PLC0415
 
     app = get_paths()
     info = probe_default_device()
@@ -129,7 +107,7 @@ def _run_task(task: str, region: str = "cn") -> int:
         log.warning("配置 MaaFW 日志失败: %s", exc)
 
     resource = Resource()
-    packs = _ordered_packs(app.resource, region, overlay_root=app.hot_resource)
+    packs = ordered_resource_packs(app.resource, region, overlay_root=app.hot_resource)
     if not packs:
         print(f"没有可加载的资源包: {app.resource}")
         return 3

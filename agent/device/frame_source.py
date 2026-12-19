@@ -20,7 +20,15 @@ log = get_logger("frame_source")
 
 
 class DeviceFrameSource:
+    """``FrameSource`` 的真实实现：包住 MaaDevice.screencap，维护 seq 与时间戳。
+
+    - ``capture()``：强制重截一帧（seq 自增；截图失败不抛异常，image=None 交给 ``Frame.is_stale``）；
+    - ``latest(max_age)``：缓存帧还新鲜就直接复用，避免预览/识别循环重复抢截图；
+    - 线程安全：单锁保护 seq 与最近一帧。
+    """
+
     def __init__(self, device: MaaDevice) -> None:
+        """绑定设备；seq 从 0 起，最近一帧初始为空。"""
         self._device = device
         self._lock = threading.Lock()
         self._seq = 0
@@ -28,9 +36,11 @@ class DeviceFrameSource:
 
     @property
     def seq(self) -> int:
+        """已采集的帧序号（严格单调递增）。"""
         return self._seq
 
     def capture(self) -> Frame:
+        """强制重新截图一次并记录为最新帧（设备断开时 image=None，不抛异常）。"""
         with self._lock:
             self._seq += 1
             seq = self._seq
@@ -44,6 +54,7 @@ class DeviceFrameSource:
             return frame
 
     def latest(self, max_age: float = 0.5) -> Frame:
+        """取最近一帧：缓存仍新鲜（age ≤ max_age）就复用，否则重新 capture。"""
         last = self._last
         if last is not None and last.image is not None and last.age <= max_age:
             return last

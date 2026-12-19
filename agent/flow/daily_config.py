@@ -35,6 +35,8 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 
+from agent.infra.fileio import atomic_write_json
+
 #: 副本类型（写成英文键，GUI 显示中文）。
 CATEGORY_EXP = "exp"  # 经验本：每日替换 搜集种火
 CATEGORY_CLASS = "class"  # 材料本：每日替换 X之修炼场（职阶每日轮换）
@@ -291,12 +293,9 @@ class DailyQuestConfigStore:
         ).normalized()
 
     def save(self, config: DailyQuestConfig) -> None:
+        """规范化后原子写入 config/daily.json（写一半崩溃不会留下半截 JSON）。"""
         config = config.normalized()
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(asdict(config), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        atomic_write_json(self._path, asdict(config))
 
     def set(self, config: DailyQuestConfig) -> DailyQuestConfig:
         self.save(config)

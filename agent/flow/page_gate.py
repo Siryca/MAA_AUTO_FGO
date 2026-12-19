@@ -26,6 +26,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
+from agent.infra.imaging import FRAME_DIFF_THRESHOLD, mean_abs_diff
+
 # ---- 各导航步骤「预期页面」集（PageRecognizer 的规范页面名）----
 
 #: 每日任务列表（选关动作 `select_daily_quest` / `select_fixed_quest` 的前提）
@@ -48,34 +50,14 @@ TASK_RESTART_NODE: dict[str, str] = {
 #: 同一个任务一次运行里，最多自动回退重来的次数（防死循环）
 DEFAULT_MAX_PAGE_RECOVER = 2
 
-#: 帧差阈值（平均绝对差，0~255）：≥ 认为画面仍在动（转场 / 加载 / 动画）
-FRAME_DIFF_MOVING = 2.0
+#: 帧差阈值（平均绝对差，0~255）：≥ 认为画面仍在动（转场 / 加载 / 动画）。
+#: 数值来自 `agent.infra.imaging.FRAME_DIFF_THRESHOLD`（全项目唯一一份）；
+#: 保留旧名字导出，`goto_daily` 与历史测试还在用它。
+FRAME_DIFF_MOVING = FRAME_DIFF_THRESHOLD
 
 #: 认不出页面时最多等多久 / 轮询间隔
 DEFAULT_WAIT_S = 6.0
 DEFAULT_POLL_S = 0.8
-
-
-def mean_abs_diff(a: Any, b: Any) -> float:
-    """两帧的平均绝对差（灰度）。只依赖 numpy 的 array 协议；算不了当「在动」。
-
-    与 `agent/flow/enter_quest.py::_mean_abs_diff` 同一算法（那边用于列表滚动到底
-    判定，这边用于「画面在动 = 转场/加载，再等等」）。
-    """
-    try:
-        import numpy as np  # noqa: PLC0415
-
-        ga = np.asarray(a)
-        gb = np.asarray(b)
-        if ga.shape != gb.shape:
-            return float("inf")
-        if ga.ndim == 3:
-            ga = ga.mean(axis=2)
-        if gb.ndim == 3:
-            gb = gb.mean(axis=2)
-        return float(np.abs(ga.astype("float32") - gb.astype("float32")).mean())
-    except Exception:  # noqa: BLE001 - 判不了就当「变了」
-        return float("inf")
 
 
 @dataclass

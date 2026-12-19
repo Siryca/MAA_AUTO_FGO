@@ -99,11 +99,12 @@ def _is_strict_candidate(cand) -> bool:
 def _same_frame(a, b) -> bool:
     """两帧是否几乎一样——用来判断助战列表有没有滚到底。
 
-    阈值与流程层的滚动判据保持一致（静止时帧差 <0.5，滚一屏是几十）。
+    阈值与流程层的滚动判据保持一致（全项目统一在 `agent.infra.imaging`：
+    静止时帧差 <0.5，滚一屏是几十）。
     """
-    from agent.flow.enter_quest import _SAME_FRAME_DIFF, _mean_abs_diff  # noqa: PLC0415
+    from agent.infra.imaging import FRAME_DIFF_THRESHOLD, mean_abs_diff  # noqa: PLC0415
 
-    return _mean_abs_diff(a, b) < _SAME_FRAME_DIFF
+    return mean_abs_diff(a, b) < FRAME_DIFF_THRESHOLD
 
 
 def _settle_frame(screencap, sleep, *, attempts: int = _SETTLE_ATTEMPTS):

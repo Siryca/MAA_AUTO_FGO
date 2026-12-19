@@ -103,7 +103,7 @@ class TestSelectFixedQuest(unittest.TestCase):
         ``list_items`` 同理（用来模拟滚动后列表变化）。frames 是每次截屏
         依次返回的帧。
         """
-        from agent.flow.select_daily import ROI_AP, ROI_AP_TIGHT
+        from agent.flow.daily_roi import ROI_AP, ROI_AP_TIGHT
         from agent.flow.select_fixed_quest import SelectFixedQuest
 
         frames_iter = iter(frames)
@@ -307,7 +307,7 @@ class TestSelectFixedQuest(unittest.TestCase):
         list_items = [("打开宝物库之门 初级", (800, 184, 230, 24))]
 
         def ocr(frame, roi):
-            from agent.flow.select_daily import ROI_AP, ROI_AP_TIGHT
+            from agent.flow.daily_roi import ROI_AP, ROI_AP_TIGHT
 
             if roi == ROI_AP:
                 return [("行动力5/140", (0, 0, 10, 10))]

@@ -15,13 +15,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
 from agent.data.servant_index import CLASS_ID_TO_NAME, CLASS_ORDER, normalize_class_name
+from agent.infra.fileio import atomic_write_json
 
 ATLAS_SCHEMA_VERSION = 1
 SUPPORTED_ATLAS_SCHEMAS: tuple[int, ...] = (1,)
@@ -300,27 +299,9 @@ def _facet_sort_key(kind: str, value: str) -> tuple[int, int | str]:
     return (1, value)
 
 
-def _atomic_write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2)
-            fh.write("\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_name, path)
-    except BaseException:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
-
-
 def save_atlas(index: AtlasIndex, path: Path | str) -> Path:
     target = Path(path)
-    _atomic_write_json(target, index.to_payload())
+    atomic_write_json(target, index.to_payload())
     return target
 
 

@@ -45,6 +45,7 @@ from typing import Any, Callable, Iterable
 from urllib.parse import urljoin
 
 from agent.version import APP_VERSION, version_at_least
+from agent.infra.fileio import atomic_write_json
 
 #: 更新通道。灰度版优先拿新数据；稳定版由 manifest 的 rollout 比例控制。
 CHANNEL_STABLE = "stable"
@@ -163,24 +164,6 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def _atomic_write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2)
-            fh.write("\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_name, path)
-    except BaseException:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
 
 
 def _normalize_key(key: str) -> str:
@@ -451,7 +434,7 @@ class ResourceUpdater:
                     for key, item in manifest.files.items()
                 },
             }
-            _atomic_write_json(self.state_path, state)
+            atomic_write_json(self.state_path, state)
             return UpdateResult(
                 updated_files=len(downloads),
                 downloaded_bytes=downloaded_bytes,

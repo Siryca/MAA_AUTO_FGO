@@ -272,55 +272,6 @@ class TestDecideCardsWithNp(unittest.TestCase):
         self.assertEqual([a.kind for a in plan.actions], ["card", "card", "card"])
 
 
-@needs_cv2
-class TestFreezeSettle(unittest.TestCase):
-    """画面静止等待：替代「猜毫秒数」。"""
-
-    def _frames(self, changes: int, total: int):
-        """前 changes 帧在变，之后稳定。"""
-        import numpy as np
-
-        seq = []
-        for i in range(total):
-            frame = np.zeros((180, 320, 3), dtype=np.uint8)
-            if i < changes:
-                frame[:, :, 0] = (i * 37) % 255
-                frame[10:60, 10:60, 1] = 255
-            seq.append(frame)
-        return seq
-
-    def test_detects_stable_screen(self):
-        from agent.battle.settle import FrameFreezeSettler
-
-        frames = self._frames(changes=3, total=40)
-        idx = {"i": 0}
-
-        def grab():
-            i = min(idx["i"], len(frames) - 1)
-            idx["i"] += 1
-            return frames[i]
-
-        settler = FrameFreezeSettler(grab, sleep=lambda _s: None, stable_ms=60,
-                                     timeout_ms=2000, poll_ms=1)
-        self.assertTrue(settler())
-
-    def test_timeout_when_never_stable(self):
-        from agent.battle.settle import FrameFreezeSettler
-        import numpy as np
-
-        idx = {"i": 0}
-
-        def grab():
-            idx["i"] += 1
-            frame = np.zeros((180, 320, 3), dtype=np.uint8)
-            frame[:, :, 0] = (idx["i"] * 53) % 255
-            return frame
-
-        settler = FrameFreezeSettler(grab, sleep=lambda _s: None, stable_ms=50,
-                                     timeout_ms=0.3, poll_ms=1)
-        self.assertFalse(settler())
-
-
 class TestExecutor(unittest.TestCase):
     """执行层：ActionPlan → 坐标点击（mock clicker 断言坐标）。"""
 
@@ -951,94 +902,20 @@ class TestReturnHome(unittest.TestCase):
 
 
 @needs_cv2
-class TestEnterDailyQuest(unittest.TestCase):
-    """流程导航：从主界面走进副本（模板定位，不用硬编码坐标）。
-
-    11-10 实机一天之内坐标漂了三次：主页迦勒底之门、每日任务入口、
-    编队页「开始任务」都变过，盲点会落进错页面。
-    """
-
-    @classmethod
-    def setUpClass(cls):
-        from agent.vision.matcher import TemplateLibrary
-
-        cls.lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
-        cls.dir = ROOT / "tests/fixtures/captures/enter-quest"
-
-    def _frame(self, name):
-        from agent.infra.imaging import load_image
-
-        return load_image(str(self.dir / name))
-
-    def _decide(self, name):
-        from agent.flow.enter_quest import EnterDailyQuest
-
-        nav = EnterDailyQuest(lambda: None, lambda x, y: True, self.lib)
-        return nav._decide(self._frame(name))
-
-    def test_home_clicks_gate_tab(self):
-        """主界面：点「迦勒底之门」页签。"""
-        action, point = self._decide("04_home.png")
-        self.assertEqual(action, "gate_tab")
-        self.assertIsNotNone(point)
-        # 页签在右侧中下区域
-        self.assertTrue(690 <= point[0] <= 1020, f"x={point[0]}")
-        self.assertTrue(130 <= point[1] <= 620, f"y={point[1]}")
-
-    def test_gate_page_clicks_daily_entry(self):
-        """迦勒底之门：点「每日任务」绿色横幅。"""
-        action, point = self._decide("01_gate_page.png")
-        self.assertEqual(action, "daily_entry")
-        self.assertIsNotNone(point)
-
-    def test_daily_list_picks_mid(self):
-        """每日任务列表：点「中级」难度标签。"""
-        action, point = self._decide("02_daily_list.png")
-        self.assertEqual(action, "pick_mid")
-        self.assertIsNotNone(point)
-        self.assertTrue(1000 <= point[0] <= 1200, f"x={point[0]}")
-
-    def test_support_page_is_terminal(self):
-        """助战选择页：判定为终点。"""
-        action, point = self._decide("03_support.png")
-        self.assertEqual(action, "reached_support")
-        self.assertIsNone(point)
-
-    def test_full_navigation_sequence(self):
-        """整条链路：主界面 → 迦勒底之门 → 每日任务列表 → 助战页。"""
-        from agent.flow.enter_quest import EnterDailyQuest
-
-        frames = [
-            self._frame("04_home.png"),
-            self._frame("01_gate_page.png"),
-            self._frame("02_daily_list.png"),
-            self._frame("03_support.png"),
-        ]
-        state = {"i": 0}
-        clicks: list[tuple[int, int]] = []
-
-        def grab():
-            i = min(state["i"], len(frames) - 1)
-            state["i"] += 1
-            return frames[i]
-
-        nav = EnterDailyQuest(grab, lambda x, y: clicks.append((x, y)) or True, self.lib,
-                              sleep=lambda _s: None)
-        result = nav.run()
-        self.assertTrue(result.ok, f"导航失败: {result.reason} / {result.trace}")
-        self.assertEqual(len(clicks), 3, f"应点 3 次，实际 {clicks}")
+class TestSupportMarkerTemplate(unittest.TestCase):
+    """「助战选择界面标记」模板阈值必须已标定（select_support / 20_battle 还在用）。"""
 
     def test_support_marker_threshold_is_usable(self):
-        """「助战选择界面标记」之前 threshold=null 永不命中，必须已标定。"""
+        from agent.infra.imaging import load_image
         from agent.vision.matcher import TemplateLibrary
 
         lib = TemplateLibrary(MANIFEST, IMAGE_ROOT)
-        hit = lib.match(self._frame("03_support.png"), "助战选择界面标记.png",
+        base = ROOT / "tests/fixtures/captures/enter-quest"
+        hit = lib.match(load_image(str(base / "03_support.png")), "助战选择界面标记.png",
                         roi=(980, 0, 320, 75))
         self.assertTrue(hit.matched, "助战页模板必须能命中")
-        # 其它页不能命中
         for name in ("04_home.png", "01_gate_page.png"):
-            other = lib.match(self._frame(name), "助战选择界面标记.png",
+            other = lib.match(load_image(str(base / name)), "助战选择界面标记.png",
                               roi=(980, 0, 320, 75))
             self.assertFalse(other.matched, f"{name} 不该命中助战页标记")
 

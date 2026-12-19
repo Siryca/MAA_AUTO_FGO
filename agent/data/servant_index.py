@@ -16,11 +16,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from agent.infra.fileio import atomic_write_json
 
 #: 索引格式版本。读取端拒绝比它更高的版本，避免新数据把旧程序喂坏。
 INDEX_SCHEMA_VERSION = 2
@@ -270,28 +269,10 @@ class ServantIndex:
         return cls(entries, meta if isinstance(meta, dict) else {})
 
 
-def _atomic_write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2)
-            fh.write("\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_name, path)
-    except BaseException:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
-
-
 def save_index(index: ServantIndex, path: Path | str) -> Path:
     """原子写入索引 JSON。"""
     target = Path(path)
-    _atomic_write_json(target, index.to_payload())
+    atomic_write_json(target, index.to_payload())
     return target
 
 

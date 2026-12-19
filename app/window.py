@@ -2056,14 +2056,8 @@ class SettingsPage(QWidget):
 
     @staticmethod
     def _scroll_tab(page: QWidget) -> QScrollArea:
-        area = QScrollArea()
-        area.setObjectName("tabScroll")
-        area.setWidgetResizable(True)
-        area.setFrameShape(QFrame.Shape.NoFrame)
-        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        area.setWidget(page)
-        return area
+        """设置页每个 Tab 独立滚动（与页面级滚动同一套参数，仅 QSS 对象名不同）。"""
+        return _make_scroll_area(page, "tabScroll")
 
     def _general_tab(self) -> QWidget:
         page = QWidget()
@@ -3023,16 +3017,25 @@ class SkillConfigPage(QWidget):
 # ---------------------------------------------------------------------------
 
 
-def _scroll_page(page: QWidget) -> QScrollArea:
-    """给页面加滚动兜底：窄窗口/低分辨率下不裁掉控件。"""
+def _make_scroll_area(page: QWidget, object_name: str) -> QScrollArea:
+    """把页面包进一个无边框、可自适应宽度的滚动区（窄窗口/低分辨率下不裁掉控件）。
+
+    ``object_name`` 决定 QSS：``pageScroll``（主页面级）/ ``tabScroll``（设置页 Tab 内），
+    两者在样式表里都是透明背景 + 无边框。
+    """
     area = QScrollArea()
-    area.setObjectName("pageScroll")
+    area.setObjectName(object_name)
     area.setWidgetResizable(True)
     area.setFrameShape(QFrame.Shape.NoFrame)
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     area.setWidget(page)
     return area
+
+
+def _scroll_page(page: QWidget) -> QScrollArea:
+    """给页面加滚动兜底：窄窗口/低分辨率下不裁掉控件。"""
+    return _make_scroll_area(page, "pageScroll")
 
 
 class MainWindow(QMainWindow):

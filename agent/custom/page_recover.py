@@ -26,6 +26,7 @@ log = get_logger("page_recover")
 
 
 def _max_recover(argv: CustomAction.RunArg) -> int:
+    """读节点参数 max_recover（非负整数）；缺省或非法时回落到 DEFAULT_MAX_PAGE_RECOVER。"""
     from agent.flow.page_gate import DEFAULT_MAX_PAGE_RECOVER  # noqa: PLC0415
 
     data = parse_param(getattr(argv, "custom_action_param", None))
@@ -39,7 +40,14 @@ def _max_recover(argv: CustomAction.RunArg) -> int:
 
 
 class PageRecoverAction(CustomAction):
+    """页面回退：导航节点 on_error 进到这里，用 override_next 把流程改道回本次任务的重来起点。"""
+
     def run(self, context_: Context, argv: CustomAction.RunArg):
+        """决定是否回退并改道。
+
+        返回 True = 已把本节点 next 指到重来节点（引擎继续跑：归位 → 重新进本）；
+        返回 False = 不回退（blocked 标记 / 未登记任务 / 超过回退上限 / override 失败），任务失败。
+        """
         try:
             from agent.flow.page_gate import (  # noqa: PLC0415
                 restart_node_for,

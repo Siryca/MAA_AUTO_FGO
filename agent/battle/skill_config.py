@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from agent.infra.fileio import atomic_write_json
+
 # 默认技能顺序：第 1 回合全开（1→2→3）。
 DEFAULT_SKILL_ORDER: tuple[int, ...] = (1, 2, 3)
 # 技能序号范围（FGO 每名从者固定 3 个主动技能）。
@@ -140,8 +142,7 @@ class SkillConfigStore:
         }
 
     def save(self) -> None:
-        import json
-
+        """把当前配置原子写入 config/servant_skills.json（写一半崩溃不会留下半截 JSON）。"""
         self._path.parent.mkdir(parents=True, exist_ok=True)
         payload: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -159,10 +160,7 @@ class SkillConfigStore:
                 for sid, cfg in self._servants.items()
             },
         }
-        self._path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        atomic_write_json(self._path, payload)
 
     def set_order(self, servant_id: str | int, skill_order: tuple[int, ...]) -> None:
         """设置（或覆盖）某从者的技能顺序。空元组表示「清空为默认」。"""

@@ -22,6 +22,8 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from agent.infra.fileio import atomic_write_json
+
 #: 「刷量子本」的 interface entry（任务页右侧栏的助战框绑到这个任务上）。
 TASK_QP_ENTRY = "量子本-调度"
 #: 提供任务级助战设置框的任务（entry → 展示名）。
@@ -218,13 +220,11 @@ class TaskSupportStore:
         else:
             tasks.pop(key, None)
         payload = {"schema_version": SCHEMA_VERSION, "tasks": tasks}
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        # 原子写：写一半崩溃不会留下半截 JSON（否则下一个任务读回空配置、误用全局助战）
+        atomic_write_json(self._path, payload)
 
     def set(self, task_key: str, config: TaskSupportConfig) -> TaskSupportConfig:
+        """保存并返回规范化后的配置（三项全空 = 删除该任务的条目）。"""
         self.save(task_key, config)
         return config.normalized()
 

@@ -163,15 +163,18 @@ class DeviceSession:
     """一个设备连接的生命周期。GUI 与 CLI 共用。"""
 
     def __init__(self) -> None:
+        """初始化空会话：尚未探测、未连接。"""
         self.info: DeviceInfo | None = None
         self.device: MaaDevice | None = None
         self.available: list[DeviceInfo] = []
 
     @property
     def connected(self) -> bool:
+        """当前是否持有一个已连接的设备。"""
         return bool(self.device and self.device.connected)
 
     def probe(self) -> DeviceInfo | None:
+        """探测默认模拟器实例并记为当前选中；没找到返回 None。"""
         self.info = probe_default_device()
         return self.info
 
@@ -188,6 +191,7 @@ class DeviceSession:
             self.info = info
 
     def connect(self, package: str = "", info: DeviceInfo | None = None) -> DeviceInfo:
+        """连接设备（可指定实例）：未探测先探测，建 MaaDevice 并 connect，失败抛异常。"""
         if info is not None:
             self.info = info
         if self.info is None:
@@ -200,11 +204,13 @@ class DeviceSession:
         return self.info
 
     def screencap(self) -> Any:
+        """截一帧（预览线程用）；未连接抛 RuntimeError。"""
         if self.device is None:
             raise RuntimeError("设备尚未连接")
         return self.device.screencap()
 
     def disconnect(self) -> None:
+        """断开并清空当前设备引用。"""
         self.device = None
 
 
@@ -220,6 +226,7 @@ class AutomationRunner:
         region: str = "cn",
         on_node: Callable[[str], None] | None = None,
     ) -> None:
+        """绑定设备与节点日志回调；region 决定加载哪套区服资源（cn / jp / base）。"""
         self._device = device
         self._region = region
         self._on_node = on_node
@@ -236,10 +243,12 @@ class AutomationRunner:
 
     @property
     def stopping(self) -> bool:
+        """是否已收到 stop() 请求（供 BattleRuntime 等内部检查点轮询）。"""
         return self._stop.is_set()
 
     @property
     def prepared(self) -> bool:
+        """资源是否已 prepare 过（同一实例重跑任务时不再重复加载）。"""
         return self._prepared
 
     @property
@@ -248,6 +257,7 @@ class AutomationRunner:
         return dict(self._last_stop) if self._last_stop is not None else None
 
     def stop(self) -> None:
+        """请求停止当前任务（可从任意线程调用；post_stop 异步生效，不阻塞 GUI 线程）。"""
         self._stop.set()
         tasker = self._tasker
         if tasker is not None:
@@ -258,6 +268,7 @@ class AutomationRunner:
                 log.warning("停止任务失败: %s", exc)
 
     def _emit(self, line: str) -> None:
+        """把一行节点日志转给回调；停止后框架补发的「任务完成/任务失败」不算数，丢弃。"""
         # post_stop() 自身也会被 MaaFW 当成一个任务，回调会补一条「任务完成」。
         # 停止后这条不算成功，丢掉。
         if self._stop.is_set() and line in ("任务完成", "任务失败"):

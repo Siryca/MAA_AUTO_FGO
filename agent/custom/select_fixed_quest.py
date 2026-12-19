@@ -80,7 +80,10 @@ def _params(argv: CustomAction.RunArg) -> tuple[tuple[str, ...] | None, int | No
 
 
 class SelectFixedQuestAction(CustomAction):
+    """Custom Action：按 pipeline 传入的关键词在每日任务列表里找固定关卡（刷量子本用）。"""
+
     def run(self, context_: Context, argv: CustomAction.RunArg):
+        """页校验 → 应用任务级指定助战 → 关键词选关（AP 不足先补体力），返回是否已点击关卡。"""
         import time  # noqa: PLC0415
 
         try:
@@ -111,6 +114,7 @@ class SelectFixedQuestAction(CustomAction):
             swipe = context.swipe_adapter(context_)
 
             def ocr(frame, roi):
+                """把 MaaFW OCR 绑到指定帧上再读 ROI（每帧新建一个绑帧 OCR 实例）。"""
                 # MaaFWOcr 必须绑定当前帧；不绑帧会静默返回空串（ADR-018）。
                 return MaaFWOcr(context_).with_frame(frame).items(roi)
 

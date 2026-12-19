@@ -26,6 +26,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from agent.data.servant_index import normalize_class_name
+from agent.infra.fileio import atomic_write_json
 
 SOURCE_ANY = "any"
 SOURCE_FRIEND = "friend"
@@ -152,12 +153,9 @@ class SupportConfigStore:
         ).normalized()
 
     def save(self, config: SupportConfig) -> None:
+        """规范化后原子写入 config/support.json（写一半崩溃不会留下半截 JSON）。"""
         config = config.normalized()
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(asdict(config), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        atomic_write_json(self._path, asdict(config))
 
     def set(self, config: SupportConfig) -> SupportConfig:
         self.save(config)
