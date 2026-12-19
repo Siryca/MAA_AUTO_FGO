@@ -1,26 +1,41 @@
-"""每日任务副本设置：副本类型（经验本 / 材料本 / 量子本）+ 难度（初级…极级）。
+"""每日任务设置：副本类别 + 副本名 + 难度 + 运行次数 + 指定果实 + 指定助战。
 
 **为什么要这个**
 
-「刷每日任务」（entry `主线调度`）以前的选关逻辑是「在中级→初级→上级→超级里
+「每日任务」（entry `主线调度`）最早的选关逻辑是「在中级→初级→上级→超级里
 挑第一个没打过的」，于是默认落在每日任务列表排在最上面的**经验本**（搜集种火）。
 2026-12-18 用户要求：每日任务要能选**打哪一类副本**，还要能选**难度**。
+2026-12-19 用户进一步要求：把设置收进任务页右侧栏，并新增
+**副本选择（按类别筛选副本名）**、**运行次数（1~99）**、**指定果实**
+（体力不足时自动吃：黄金 / 白银 / 青铜 / 赤铜果实）和**指定助战**。
 
-实机核对（2026-12-18，国服每日任务页，1280×720）：
+实机核对（2026-12-18 / 12-19，国服每日任务页，1280×720）：
 
-- 列表顺序固定为 经验本 → 材料本 → 量子本（共 15 行，每类 5 档）；
+- 列表顺序固定为 经验本 → 材料本 → 量子本（每档 5 行）；
 - 三类副本的难度与 AP 完全一致：初级 10 / 中级 20 / 上级 30 / 超级 40 / 极级 40；
 - 标题写法：
-  - 经验本：`每日替换 搜集种火<剑·骑篇> 初级`（<剑·骑篇> 每天轮换）；
+  - 经验本：`每日替换 搜集种火<骑·剑篇> 初级`（篇名每日轮换；2026-12-19 周末
+    同时开放了 <骑·剑篇> / <术·弓篇> / <暗·枪篇> / <随机篇>）；
   - 材料本：`每日替换 术之修炼场 初级`（每天只出现当天职阶的 5 档）；
   - 量子本：`打开宝物库之门 初级`。
 
+**副本选择**：`QUEST_OPTIONS` 按类别列出可选的副本名（GUI 下拉的数据源），
+每项可带标题匹配关键词（如 <骑·剑篇> → ("骑", "剑")，不要求顺序/分隔符，
+避免 OCR 把「骑·剑篇」读成「剑·骑篇」时匹配失败）。每个类别都保留一个
+「自动」项（空串），选它时沿用旧行为：只按类别关键字 + 难度匹配。
+
 **材料本是每日轮换本**：每天一个职阶的修炼场。具体周几开哪个职阶还没记录，
 `TRAINING_GROUND_ROTATION` 先留空（用户 2026-12-18 明确要求）。留空时材料本
-只按「修炼场」+ 难度匹配（当天列表里只有当天职阶的修炼场，不会点错）；之后
-把「周几 → 职阶字」逐日补进表里，选关时会额外要求标题包含该职阶字做校验。
+自动项只按「修炼场」+ 难度匹配（当天列表里只有当天职阶的修炼场，不会点错）；
+之后把「周几 → 职阶字」逐日补进表里，选关时会额外要求标题包含该职阶字做校验。
 
-**每日任务的指定助战**：再提供三项可选的助战偏好——从者 / 礼装 / 好友，
+**运行次数**：`runs` 1~99，由客户端/CLI 在任务外层把「每日任务」按次数顺序
+重复执行（每次都是完整的一轮：归位 → 进本 → 选关 → 助战 → 战斗 → 收尾回主界面）。
+
+**指定果实**：`fruit` 取黄金 / 白银 / 青铜 / 赤铜果实之一，AP 不足时由
+`RefillAp` 在行动力回复页按果实**名称 OCR 定位**那一行并自动补到 AP 足够。
+
+**每日任务的指定助战**：三项可选的助战偏好——从者 / 礼装 / 好友，
 三项都可以为空（空 = 按「设置 → 助战选择」的全局设置）。填了的话由
 `select_daily_quest` 写进进程级提示，`select_support` 把它们插到候选链最前，
 找不到仍逐级回退（去礼装 → 全局助战设置 → 客将 → 任意）。
@@ -34,10 +49,11 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from agent.infra.fileio import atomic_write_json
 
-#: 副本类型（写成英文键，GUI 显示中文）。
+#: 副本类别（写成英文键，GUI 显示中文）。
 CATEGORY_EXP = "exp"  # 经验本：每日替换 搜集种火
 CATEGORY_CLASS = "class"  # 材料本：每日替换 X之修炼场（职阶每日轮换）
 CATEGORY_QP = "qp"  # 量子本：打开宝物库之门
@@ -72,9 +88,26 @@ AP_COST_BY_DIFFICULTY = {
     "极级": 40,
 }
 
+#: 「每日任务」在 interface.json / pipeline 里的任务入口节点名。
+#: 节点名沿用历史的「主线调度」（pipeline 里 05_main.json 的入口）。
+TASK_ENTRY = "主线调度"
+
+#: 指定果实（体力不足时自动使用）。顺序与 GUI 下拉一致。
+FRUIT_GOLD = "黄金果实"
+FRUIT_SILVER = "白银果实"
+FRUIT_BRONZE = "青铜果实"
+FRUIT_COPPER = "赤铜果实"
+FRUIT_CHOICES: tuple[str, ...] = (FRUIT_GOLD, FRUIT_SILVER, FRUIT_BRONZE, FRUIT_COPPER)
+DEFAULT_FRUIT = FRUIT_GOLD
+
+#: 运行次数范围（用户 2026-12-19：最低 1 次，最高 99 次）。
+RUNS_MIN = 1
+RUNS_MAX = 99
+DEFAULT_RUNS = 1
+
 DEFAULT_CATEGORY = CATEGORY_EXP
 DEFAULT_DIFFICULTY = "中级"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 WEEKDAY_LABELS: tuple[str, ...] = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
@@ -82,9 +115,58 @@ WEEKDAY_LABELS: tuple[str, ...] = ("周一", "周二", "周三", "周四", "周�
 #: 那个字，如 "术" 对应「术之修炼场」）。
 #:
 #: ⚠ 暂时留空（2026-12-18 用户：具体周几开启哪个职阶还需要记录）。
-#: 留空时材料本只按「修炼场 + 难度」匹配；补全后会在关键词里追加职阶字，
+#: 留空时材料本「自动」项只按「修炼场 + 难度」匹配；补全后会在关键词里追加职阶字，
 #: 当列表里找不到该职阶的修炼场时直接失败，不会误打别的职阶。
 TRAINING_GROUND_ROTATION: dict[int, str] = {}
+
+
+@dataclass(frozen=True)
+class QuestOption:
+    """「副本选择」下拉里的一项。
+
+    - ``value``：存进 ``config/daily.json`` 的 ``quest`` 字段（空串 = 自动）；
+    - ``label``：GUI 下拉显示名；
+    - ``keywords``：选关时追加到标题匹配关键词里的词（如「骑·剑篇」→ ("骑", "剑")）。
+    """
+
+    value: str
+    label: str
+    keywords: tuple[str, ...] = ()
+
+
+#: 按副本类别筛选的副本名目录（GUI「副本选择」的数据源 + 选关关键词来源）。
+#: - 经验本：2026-12-19 周末实机列表里同时开放的篇名；
+#: - 材料本：七职阶修炼场（当天只出现当日轮换的那个职阶）；
+#: - 量子本：只有「打开宝物库之门」。
+QUEST_OPTIONS: dict[str, tuple[QuestOption, ...]] = {
+    CATEGORY_EXP: (
+        QuestOption("", "自动（当日开放）"),
+        QuestOption("骑·剑篇", "搜集种火<骑·剑篇>", ("骑", "剑")),
+        QuestOption("术·弓篇", "搜集种火<术·弓篇>", ("术", "弓")),
+        QuestOption("暗·枪篇", "搜集种火<暗·枪篇>", ("暗", "枪")),
+        QuestOption("随机篇", "搜集种火<随机篇>", ("随机",)),
+    ),
+    CATEGORY_CLASS: (
+        QuestOption("", "自动（当日轮换）"),
+        QuestOption("剑之修炼场", "剑之修炼场", ("剑",)),
+        QuestOption("枪之修炼场", "枪之修炼场", ("枪",)),
+        QuestOption("弓之修炼场", "弓之修炼场", ("弓",)),
+        QuestOption("骑之修炼场", "骑之修炼场", ("骑",)),
+        QuestOption("术之修炼场", "术之修炼场", ("术",)),
+        QuestOption("杀之修炼场", "杀之修炼场", ("杀",)),
+        QuestOption("狂之修炼场", "狂之修炼场", ("狂",)),
+    ),
+    CATEGORY_QP: (
+        QuestOption("打开宝物库之门", "打开宝物库之门"),
+    ),
+}
+
+#: 每个类别「副本选择」缺省值（配置里没写或写了不属于该类别的副本名时回落）。
+DEFAULT_QUEST: dict[str, str] = {
+    CATEGORY_EXP: "",
+    CATEGORY_CLASS: "",
+    CATEGORY_QP: "打开宝物库之门",
+}
 
 
 def normalize_category(value: str) -> str:
@@ -100,6 +182,46 @@ def normalize_difficulty(value: str) -> str:
     return value if value in DIFFICULTIES else DEFAULT_DIFFICULTY
 
 
+def normalize_fruit(value: Any) -> str:
+    """指定果实；非法值回落黄金果实。"""
+    text = str(value or "").strip()
+    return text if text in FRUIT_CHOICES else DEFAULT_FRUIT
+
+
+def normalize_runs(value: Any) -> int:
+    """运行次数：夹到 [RUNS_MIN, RUNS_MAX]，非法值回落 DEFAULT_RUNS。"""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_RUNS
+    return max(RUNS_MIN, min(RUNS_MAX, number))
+
+
+def quest_options(category: str) -> tuple[QuestOption, ...]:
+    """该副本类别下的「副本选择」选项列表（GUI 下拉用）。"""
+    return QUEST_OPTIONS[normalize_category(category)]
+
+
+def normalize_quest(category: str, value: Any) -> str:
+    """副本名：不属于该类别的值回落该类别缺省（自动 / 量子本唯一副本）。"""
+    cat = normalize_category(category)
+    text = str(value or "").strip()
+    for option in QUEST_OPTIONS[cat]:
+        if option.value == text:
+            return option.value
+    return DEFAULT_QUEST[cat]
+
+
+def quest_label(category: str, value: Any) -> str:
+    """副本选择的人读名称（日志 / GUI 预览）。"""
+    cat = normalize_category(category)
+    quest = normalize_quest(cat, value)
+    for option in QUEST_OPTIONS[cat]:
+        if option.value == quest:
+            return option.label
+    return quest or "自动"
+
+
 def training_ground_class(weekday: int | None) -> str | None:
     """当天（0=周一 … 6=周日）开放的修炼场职阶；轮换表留空或未记录时返回 None。"""
     if weekday is None:
@@ -111,21 +233,30 @@ def quest_keywords(
     category: str,
     difficulty: str,
     weekday: int | None = None,
+    quest: str = "",
 ) -> tuple[str, ...]:
-    """把（副本类型, 难度）翻译成每日任务列表 OCR 行的匹配关键词。
+    """把（副本类别, 难度, 副本名）翻译成每日任务列表 OCR 行的匹配关键词。
 
-    - 经验本 → ("搜集种火", 难度)：<剑·骑篇> 等副标题每天变，不能用它；
-    - 材料本 → ("修炼场", 难度)，轮换表填了当天职阶时追加职阶字；
+    - 经验本 → ("搜集种火", [副本名关键词], 难度)：<骑·剑篇> 等篇名每天变，
+      选了具体篇名时追加两个职阶字（不依赖分隔符/顺序）；自动项不追加；
+    - 材料本 → ("修炼场", [职阶字], 难度)：选了具体修炼场追加该职阶字；
+      自动项在轮换表填了当天职阶时追加职阶字；
     - 量子本 → ("宝物库", 难度)：「打开宝物库之门 极级」。
     """
     cat = normalize_category(category)
     diff = normalize_difficulty(difficulty)
-    base = CATEGORY_KEYWORDS[cat]
-    if cat == CATEGORY_CLASS:
+    chosen = normalize_quest(cat, quest)
+    parts: list[str] = [CATEGORY_KEYWORDS[cat]]
+    for option in QUEST_OPTIONS[cat]:
+        if option.value == chosen:
+            parts.extend(option.keywords)
+            break
+    if cat == CATEGORY_CLASS and chosen == "":
         class_name = training_ground_class(weekday)
         if class_name:
-            return (base, class_name, diff)
-    return (base, diff)
+            parts.append(class_name)
+    parts.append(diff)
+    return tuple(dict.fromkeys(parts))
 
 
 def ap_cost_for(difficulty: str) -> int:
@@ -142,15 +273,19 @@ def _default_path() -> Path:
 
 @dataclass
 class DailyQuestConfig:
-    """每日任务设置：副本类型 + 难度 + 可选「指定助战」（从者/礼装/好友，均可为空）。
+    """每日任务设置。
 
-    指定助战为空时完全走「设置 → 助战选择」的全局偏好；填了的话由
-    ``select_daily_quest`` 放进进程级提示，``select_support`` 会把这几条候选
-    插到全局候选之前（找不到仍逐级回退到全局/默认兜底）。
+    - 副本类别 + 副本名 + 难度（选关）；
+    - 运行次数（1~99，客户端按次数重复执行整条每日任务流程）；
+    - 指定果实（AP 不足时自动使用哪一种果实补体力）；
+    - 指定助战（从者 / 礼装 / 好友，均可为空；为空走全局「助战选择」）。
     """
 
     category: str = DEFAULT_CATEGORY
     difficulty: str = DEFAULT_DIFFICULTY
+    quest: str = ""
+    runs: int = DEFAULT_RUNS
+    fruit: str = DEFAULT_FRUIT
     support_servant: str = ""
     support_servant_ids: tuple[str, ...] = ()
     support_ce: str = ""
@@ -179,9 +314,13 @@ class DailyQuestConfig:
                 str(x).strip() for x in raw_ce_ids if str(x).strip().isdigit()
             )
         )
+        category = normalize_category(self.category)
         return DailyQuestConfig(
-            category=normalize_category(self.category),
+            category=category,
             difficulty=normalize_difficulty(self.difficulty),
+            quest=normalize_quest(category, self.quest),
+            runs=normalize_runs(self.runs),
+            fruit=normalize_fruit(self.fruit),
             support_servant=(self.support_servant or "").strip(),
             support_servant_ids=servant_ids,
             support_ce=(self.support_ce or "").strip(),
@@ -191,7 +330,7 @@ class DailyQuestConfig:
         )
 
     def keywords(self, weekday: int | None = None) -> tuple[str, ...]:
-        return quest_keywords(self.category, self.difficulty, weekday)
+        return quest_keywords(self.category, self.difficulty, weekday, self.quest)
 
     def ap_cost(self) -> int:
         return ap_cost_for(self.difficulty)
@@ -240,11 +379,13 @@ class DailyQuestConfig:
         """给人看的一句话（日志 / GUI 预览）。"""
         cfg = self.normalized()
         kw = "」「".join(cfg.keywords(weekday))
+        label = quest_label(cfg.category, cfg.quest)
         text = (
-            f"{CATEGORY_SHORT_LABELS[cfg.category]} · {cfg.difficulty}"
-            f"（匹配含「{kw}」的行，AP {cfg.ap_cost()}）"
+            f"{CATEGORY_SHORT_LABELS[cfg.category]}（{label}） · {cfg.difficulty}"
+            f"（匹配含「{kw}」的行，AP {cfg.ap_cost()}；运行 {cfg.runs} 次；"
+            f"AP 不足吃{cfg.fruit}）"
         )
-        if cfg.category == CATEGORY_CLASS:
+        if cfg.category == CATEGORY_CLASS and cfg.quest == "":
             class_name = training_ground_class(weekday)
             if class_name:
                 text += f"；今日修炼场职阶：{class_name}"
@@ -254,7 +395,7 @@ class DailyQuestConfig:
 
 
 class DailyQuestConfigStore:
-    """读写 ``config/daily.json``；文件不存在时使用默认值（经验本 · 中级）。"""
+    """读写 ``config/daily.json``；文件不存在时使用默认值（经验本 · 中级 · 1 次 · 黄金果实）。"""
 
     def __init__(self, path: Path | None = None) -> None:
         self._path = path or _default_path()
@@ -285,6 +426,9 @@ class DailyQuestConfigStore:
         return DailyQuestConfig(
             category=str(raw.get("category", DEFAULT_CATEGORY) or DEFAULT_CATEGORY),
             difficulty=str(raw.get("difficulty", DEFAULT_DIFFICULTY) or DEFAULT_DIFFICULTY),
+            quest=str(raw.get("quest", "") or ""),
+            runs=raw.get("runs", DEFAULT_RUNS),
+            fruit=str(raw.get("fruit", DEFAULT_FRUIT) or DEFAULT_FRUIT),
             support_servant=str(raw.get("support_servant", "") or ""),
             support_servant_ids=_ids("support_servant_ids"),
             support_ce=str(raw.get("support_ce", "") or ""),
@@ -302,6 +446,17 @@ class DailyQuestConfigStore:
         return config.normalized()
 
 
+def runs_for_entry(entry: str, store: DailyQuestConfigStore | None = None) -> int:
+    """该任务入口的运行次数：只有「每日任务」（TASK_ENTRY）读配置，其它任务恒为 1。"""
+    if str(entry or "").strip() != TASK_ENTRY:
+        return DEFAULT_RUNS
+    try:
+        cfg = (store or DailyQuestConfigStore()).load()
+    except Exception:  # noqa: BLE001 - 配置读取失败不能阻断任务
+        return DEFAULT_RUNS
+    return normalize_runs(cfg.runs)
+
+
 __all__ = [
     "AP_COST_BY_DIFFICULTY",
     "CATEGORY_CHOICES",
@@ -313,15 +468,35 @@ __all__ = [
     "CATEGORY_SHORT_LABELS",
     "DEFAULT_CATEGORY",
     "DEFAULT_DIFFICULTY",
+    "DEFAULT_FRUIT",
+    "DEFAULT_QUEST",
+    "DEFAULT_RUNS",
     "DIFFICULTIES",
     "DailyQuestConfig",
     "DailyQuestConfigStore",
+    "FRUIT_BRONZE",
+    "FRUIT_CHOICES",
+    "FRUIT_COPPER",
+    "FRUIT_GOLD",
+    "FRUIT_SILVER",
+    "QUEST_OPTIONS",
+    "QuestOption",
+    "RUNS_MAX",
+    "RUNS_MIN",
+    "SCHEMA_VERSION",
+    "TASK_ENTRY",
     "TRAINING_GROUND_ROTATION",
     "WEEKDAY_LABELS",
     "ap_cost_for",
     "normalize_category",
     "normalize_difficulty",
+    "normalize_fruit",
+    "normalize_quest",
+    "normalize_runs",
     "quest_keywords",
+    "quest_label",
+    "quest_options",
+    "runs_for_entry",
     "today_weekday",
     "training_ground_class",
 ]

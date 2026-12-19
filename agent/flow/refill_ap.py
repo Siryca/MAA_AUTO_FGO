@@ -1,14 +1,23 @@
-"""行动力不足时用苹果补体力（每日任务选关的前置动作）。
+"""行动力不足时用指定果实补体力（每日任务 / 刷量子本选关的前置动作）。
 
-只做 **黄金果实**：它是账号里最充裕的 100% 回复道具（2026-12-12 实机 869 个），
-补一次 +140，足够覆盖四档每日任务（10/20/30/40 AP）。不碰圣晶石，也不自动
-选择更贵的回复方式。
+支持四种果实（用户 2026-12-19 要求可选）：黄金果实 / 白银果实 / 青铜果实 /
+赤铜果实。默认黄金果实（账号里最充裕的 100% 回复道具，2026-12-12 实机 869 个）。
+不碰圣晶石，也不自动选择更贵的回复方式。
 
-流程（2026-12-12 实机标定）：
+流程（2026-12-12 标定黄金果实链路，2026-12-19 扩成按名称定位 + 可多次使用）：
+
     主界面/每日列表点行动力「+」→ 行动力回复页
-    → 点「黄金果实」行（640,285）→ 确认弹窗「是否执行？」
-    → 点「决定」（820,570）→ 关闭回复页（640,616）
-    → 回原页面，重新读 AP。
+    → 在回复页列表里用 OCR 找**指定果实的名字**（当前屏没有就向下滚，最多 N 屏）
+    → 点果实行标题（x=640, y=OCR 框中心）→ 确认弹窗「是否执行？」
+    → 点「决定」（820,570）→ 点底部「关闭」（640,616）
+    → 回原页面重新读 AP；**仍不足就再来一轮**（白银/青铜/赤铜果实回复量
+       小于 100% 时一次可能补不满），最多 `max_uses` 次，仍不足则失败。
+
+为什么按 OCR 名称找行而不是给每种果实写死坐标：
+    回复页是可滚动的道具列表（2026-12-12 截图里首屏只露出圣晶石 / 黄金果实 /
+    白银果实，青铜 / 赤铜在下面），而且活动/新道具会改变行的位置。按名称定位
+    与选关一样不依赖固定点位；2026-12-19 用真实 OCR 模型对截图实测，
+    「黄金果实 (454,273,118,38) / 白银果实 (458,424,113,33)」都能连同坐标读出。
 
 为什么不在 `select_daily` 里直接点：选关需要先知道 AP，补体力又要离开列表；
 拆成独立类后，选关逻辑只依赖一个 `refill(required) -> bool` 回调，失败不会
@@ -21,6 +30,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol, Sequence
 
+from agent.flow.daily_config import DEFAULT_FRUIT, normalize_fruit
 from agent.flow.daily_roi import ROI_AP, parse_ap
 from agent.vision.matcher import TemplateLibrary
 
@@ -30,8 +40,26 @@ AP_PLUS = (165, 690)
 #: 行动力回复页标题（已有模板，国服）
 TPL_RECOVER_TITLE = "stamina/recover_title_zh.png"
 
-#: 黄金果实行中心（实机 2026-12-12；行高约 165，点在文字区）
+#: 黄金果实行中心（2026-12-12 实机标定；行高约 165，点在文字区）。
+#: 现在按 OCR 名称定位，点 (640, 名称框中心 y)，黄金果实的实测点仍是这个位置。
 GOLD_ROW = (640, 285)
+
+#: 果实行点击点的 x（列表中部空白区，与 GOLD_ROW 的 x 一致，落在整行可点区）。
+FRUIT_CLICK_X = 640
+
+#: 回复页里「果实名称」列的 OCR 区域（1280×720，2026-12-19 用真实 OCR 实测：
+#: 黄金果实 / 白银果实 / 圣晶石名称框都落在这里，框坐标是整帧坐标）。
+ROI_FRUIT_LIST = (430, 110, 320, 460)
+
+#: 回复页列表向下滚一屏的起止点（x 取列表中部，避开右侧滚动条）。
+RECOVER_SWIPE_DOWN = ((640, 520), (640, 220))
+
+#: 最多向下滚几屏找指定果实（首屏能见 2~3 行，列表共约 4~5 行，留足余量）。
+DEFAULT_MAX_FRUIT_SCROLLS = 4
+
+#: 一次补体力最多连续用几次果实（白银 +50% / 青铜 / 赤铜回复更少，可能需要多次；
+#: 同时防读不到 AP 变化时死循环）。
+DEFAULT_MAX_FRUIT_USES = 10
 
 #: 确认弹窗文字区。只读「是否执行？」，不读按钮，避免把按钮上的
 #: 「决定」当成已经出现弹窗的证据。
@@ -64,19 +92,50 @@ class Ocr(Protocol):
     ) -> list[tuple[str, tuple[int, int, int, int]]]: ...
 
 
+class Swipe(Protocol):
+    """滑动 (x1, y1, x2, y2, duration_ms)；返回是否滑动成功。"""
+
+    def __call__(self, x1: int, y1: int, x2: int, y2: int, duration: int = 400) -> bool: ...
+
+
 @dataclass
 class RefillResult:
-    """一次补体力的结果：补前/补后 AP 与逐步 trace（UI/日志解释为什么成功/失败）。"""
+    """一次补体力的结果：补前/补后 AP、用了几次果实与逐步 trace。"""
 
     ok: bool
     reason: str = ""
     ap_before: int | None = None
     ap_after: int | None = None
     trace: list[str] = field(default_factory=list)
+    #: 本次补体力实际使用果实的次数
+    uses: int = 0
+
+
+def _compact(text: str) -> str:
+    """去掉所有空白，避免 OCR 在汉字之间插入空格导致匹配失败。"""
+    return "".join(str(text).split())
+
+
+def find_fruit_row(
+    items: Sequence[tuple[str, tuple[int, int, int, int]]],
+    fruit: str,
+) -> tuple[str, tuple[int, int, int, int]] | None:
+    """从回复页 OCR 结果里找指定果实的名称行；多条命中取最靠上的。"""
+    key = _compact(fruit)
+    if not key:
+        return None
+    hits = [
+        (str(text), tuple(box))
+        for text, box in items
+        if key in _compact(str(text))
+    ]
+    if not hits:
+        return None
+    return min(hits, key=lambda item: (item[1][1], item[1][0]))
 
 
 class RefillAp:
-    """用黄金果实把 AP 补到至少 `required`。"""
+    """用指定果实把 AP 补到至少 `required`（AP 不够时可连续吃多个）。"""
 
     def __init__(
         self,
@@ -86,17 +145,30 @@ class RefillAp:
         ocr: Ocr,
         *,
         sleep: Callable[[float], None] = time.sleep,
+        fruit: str = DEFAULT_FRUIT,
+        swipe: Swipe | None = None,
         recover_wait_attempts: int = 8,
         recover_wait_s: float = 0.4,
+        max_uses: int = DEFAULT_MAX_FRUIT_USES,
+        max_fruit_scrolls: int = DEFAULT_MAX_FRUIT_SCROLLS,
     ) -> None:
-        """注入 IO；recover_wait_* 控制点「+」后轮询行动力回复页的次数与间隔。"""
+        """注入 IO；fruit 是四种果实之一；swipe 用于滚动回复页列表寻找果实行。"""
         self._screencap = screencap
         self._click = click
         self._library = library
         self._ocr = ocr
         self._sleep = sleep
+        self._fruit = normalize_fruit(fruit)
+        self._swipe = swipe
         self._recover_wait_attempts = max(1, int(recover_wait_attempts))
         self._recover_wait_s = max(0.0, float(recover_wait_s))
+        self._max_uses = max(1, int(max_uses))
+        self._max_fruit_scrolls = max(0, int(max_fruit_scrolls))
+
+    @property
+    def fruit(self) -> str:
+        """当前指定果实的名字。"""
+        return self._fruit
 
     def read_ap(self, frame: Any) -> int | None:
         """读当前 AP（复用 daily_roi.parse_ap）；OCR 抛错或读不到返回 None。"""
@@ -135,13 +207,93 @@ class RefillAp:
         compact = "".join(text.split())
         return "是否执行" in compact or "是否確認" in compact
 
+    def _find_fruit_box(
+        self, frame: Any, trace: list[str]
+    ) -> tuple[int, int, int, int] | None:
+        """在回复页当前屏 OCR 找指定果实名称；找不到就下滚一屏再看（最多 N 屏）。"""
+        current = frame
+        for attempt in range(self._max_fruit_scrolls + 1):
+            try:
+                items = self._ocr(current, ROI_FRUIT_LIST)
+            except Exception as exc:  # noqa: BLE001
+                trace.append(f"回复页 OCR 异常：{exc}")
+                items = []
+            row = find_fruit_row(items, self._fruit)
+            if row is not None:
+                trace.append(f"找到果实行：{row[0]} @ {row[1]}")
+                return tuple(row[1])
+            if attempt >= self._max_fruit_scrolls or self._swipe is None:
+                return None
+            (x1, y1), (x2, y2) = RECOVER_SWIPE_DOWN
+            try:
+                swiped = bool(self._swipe(x1, y1, x2, y2, 400))
+            except Exception:  # noqa: BLE001
+                swiped = False
+            if not swiped:
+                trace.append("回复页列表滚动失败")
+                return None
+            trace.append(f"回复页当前屏没有「{self._fruit}」，下滚 1 屏再找")
+            self._sleep(0.8)
+            current = self._screencap()
+            if current is None:
+                return None
+        return None
+
+    def _use_once(self, trace: list[str]) -> tuple[bool, str, int | None]:
+        """执行一次「开回复页 → 找果实 → 确认 → 关闭 → 读 AP」。
+
+        返回 (ok, 失败原因, 补后 AP)。
+        """
+        if not self._click(*AP_PLUS):
+            return False, "点击行动力「+」失败", None
+
+        frame = self._wait_recover(trace)
+        if frame is None:
+            return False, "未进入行动力回复页", None
+        trace.append("已进入行动力回复页")
+
+        box = self._find_fruit_box(frame, trace)
+        if box is None:
+            return False, f"回复页找不到指定果实：{self._fruit}", None
+        point = (FRUIT_CLICK_X, int(box[1]) + int(box[3]) // 2)
+        if not self._click(*point):
+            return False, f"点击{self._fruit}失败", None
+        trace.append(f"点击〈{self._fruit}〉行 @ {point}")
+        self._sleep(0.8)
+        frame = self._screencap()
+        if frame is None:
+            return False, "确认弹窗截图失败", None
+        if not self._confirm_visible(frame):
+            return False, "未识别到「是否执行？」确认弹窗，已停止（未点决定）", None
+        trace.append(f"已识别{self._fruit}确认弹窗")
+
+        if not self._click(*CONFIRM_OK):
+            return False, "点击「决定」失败", None
+        self._sleep(1.5)
+
+        # 回复后回到行动力回复页；点底部关闭回原页面。
+        if not self._click(*RECOVER_CLOSE):
+            return False, "关闭行动力回复页失败", None
+        self._sleep(0.6)
+        frame = self._screencap()
+        if frame is None:
+            return False, "补体力后截图失败", None
+        ap_after = self.read_ap(frame)
+        trace.append(f"使用{self._fruit}后 AP={ap_after}")
+        if ap_after is None:
+            return False, "补体力后读不到 AP，无法确认是否成功", None
+        return True, "", ap_after
+
     def run(self, required: int) -> bool:
         """``refill`` 的布尔简写（给 select_fixed_quest 的 refill 回调注入用）。"""
         result = self.refill(required)
         return result.ok
 
     def refill(self, required: int) -> RefillResult:
-        """补到 required；已够时直接成功，不消耗任何道具。"""
+        """补到 required；已够时直接成功，不消耗任何道具。
+
+        AP 不足时按指定果实补，一次没补满就再吃一个，最多 max_uses 次。
+        """
         trace: list[str] = []
         frame = self._screencap()
         if frame is None:
@@ -150,81 +302,41 @@ class RefillAp:
         ap_before = self.read_ap(frame)
         if ap_before is None:
             return RefillResult(False, "读不到当前行动力，拒绝补体力", trace=trace)
-        trace.append(f"补体力前 AP={ap_before}，目标={required}")
+        trace.append(f"补体力前 AP={ap_before}，目标={required}，指定果实={self._fruit}")
         if ap_before >= required:
             return RefillResult(
                 True, f"AP 已够（{ap_before}≥{required}）", ap_before, ap_before, trace
             )
 
-        if not self._click(*AP_PLUS):
-            return RefillResult(False, "点击行动力「+」失败", ap_before=ap_before, trace=trace)
+        ap = ap_before
+        uses = 0
+        while ap < required and uses < self._max_uses:
+            ok, reason, ap_after = self._use_once(trace)
+            if not ok:
+                return RefillResult(
+                    False, reason, ap_before=ap_before, ap_after=ap, trace=trace, uses=uses
+                )
+            uses += 1
+            assert ap_after is not None
+            ap = ap_after
 
-        frame = self._wait_recover(trace)
-        if frame is None:
-            return RefillResult(
-                False, "未进入行动力回复页", ap_before=ap_before, trace=trace
-            )
-        trace.append("已进入行动力回复页")
-
-        if not self._click(*GOLD_ROW):
-            return RefillResult(
-                False, "点击黄金果实失败", ap_before=ap_before, trace=trace
-            )
-        self._sleep(0.8)
-        frame = self._screencap()
-        if frame is None:
-            return RefillResult(
-                False, "确认弹窗截图失败", ap_before=ap_before, trace=trace
-            )
-        if not self._confirm_visible(frame):
+        if ap < required:
             return RefillResult(
                 False,
-                "未识别到「是否执行？」确认弹窗，已停止（未点决定）",
-                ap_before=ap_before,
-                trace=trace,
-            )
-        trace.append("已识别黄金果实确认弹窗")
-
-        if not self._click(*CONFIRM_OK):
-            return RefillResult(
-                False, "点击「决定」失败", ap_before=ap_before, trace=trace
-            )
-        self._sleep(1.5)
-
-        # 回复后回到行动力回复页；点底部关闭回原页面。
-        if not self._click(*RECOVER_CLOSE):
-            return RefillResult(
-                False, "关闭行动力回复页失败", ap_before=ap_before, trace=trace
-            )
-        self._sleep(0.6)
-        frame = self._screencap()
-        if frame is None:
-            return RefillResult(
-                False, "补体力后截图失败", ap_before=ap_before, trace=trace
-            )
-        ap_after = self.read_ap(frame)
-        trace.append(f"补体力后 AP={ap_after}")
-        if ap_after is None:
-            return RefillResult(
-                False,
-                "补体力后读不到 AP，无法确认是否成功",
-                ap_before=ap_before,
-                trace=trace,
-            )
-        if ap_after < required:
-            return RefillResult(
-                False,
-                f"补体力后 AP 仍不足（{ap_after}<{required}）",
+                f"补体力后 AP 仍不足（{ap}<{required}，已用{self._fruit} {uses} 次）",
                 ap_before,
-                ap_after,
+                ap,
                 trace,
+                uses,
             )
+        times = "" if uses == 1 else f" ×{uses}"
         return RefillResult(
             True,
-            f"已用黄金果实补到 {ap_after}",
+            f"已用{self._fruit}{times}补到 {ap}",
             ap_before,
-            ap_after,
+            ap,
             trace,
+            uses,
         )
 
 
@@ -235,19 +347,37 @@ def build_refill_ap(
     ocr: Ocr,
     *,
     sleep: Callable[[float], None] = time.sleep,
+    fruit: str = DEFAULT_FRUIT,
+    swipe: Swipe | None = None,
+    max_uses: int = DEFAULT_MAX_FRUIT_USES,
 ) -> RefillAp:
     """构造 RefillAp（生产与单测共用的入口）。"""
-    return RefillAp(screencap, click, library, ocr, sleep=sleep)
+    return RefillAp(
+        screencap,
+        click,
+        library,
+        ocr,
+        sleep=sleep,
+        fruit=fruit,
+        swipe=swipe,
+        max_uses=max_uses,
+    )
 
 
 __all__ = [
     "AP_PLUS",
     "CONFIRM_OK",
     "CONFIRM_ROI",
+    "DEFAULT_MAX_FRUIT_SCROLLS",
+    "DEFAULT_MAX_FRUIT_USES",
+    "FRUIT_CLICK_X",
     "GOLD_ROW",
     "RECOVER_CLOSE",
+    "RECOVER_SWIPE_DOWN",
+    "ROI_FRUIT_LIST",
     "RefillAp",
     "RefillResult",
     "TPL_RECOVER_TITLE",
     "build_refill_ap",
+    "find_fruit_row",
 ]

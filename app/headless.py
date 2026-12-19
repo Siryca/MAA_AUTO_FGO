@@ -131,12 +131,28 @@ def _run_task(task: str, region: str = "cn") -> int:
 
     tasker = Tasker()
     tasker.bind(resource, device.controller)
-    job = tasker.post_task(task).wait()
-    ok = bool(getattr(job.status, "succeeded", False))
+    # 每日任务按 config/daily.json 的「运行次数」（1~99）重复执行：每次 post_task
+    # 都是一轮完整流程（归位 → 进本 → 选关/补体力 → 助战 → 战斗 → 收尾回主界面），
+    # 任一轮失败即停止，不再继续后续轮次。其它任务 runs_for_entry 恒为 1。
+    from agent.flow.daily_config import runs_for_entry  # noqa: PLC0415
+
+    times = runs_for_entry(task)
+    ok = True
+    failed_at = 0
+    for index in range(1, times + 1):
+        if times > 1:
+            print(f"任务 {task}: 第 {index}/{times} 次")
+        job = tasker.post_task(task).wait()
+        ok = bool(getattr(job.status, "succeeded", False))
+        if not ok:
+            failed_at = index
+            break
     if ok:
-        print(f"任务 {task}: 成功")
+        suffix = f"（共 {times} 次）" if times > 1 else ""
+        print(f"任务 {task}: 成功{suffix}")
     else:
-        print(f"任务 {task}: 失败（MaaFW 日志: {maa_log}）")
+        suffix = f"第 {failed_at}/{times} 次" if times > 1 else ""
+        print(f"任务 {task}: {suffix}失败（MaaFW 日志: {maa_log}）")
     return 0 if ok else 1
 
 

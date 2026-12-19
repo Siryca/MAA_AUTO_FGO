@@ -20,6 +20,10 @@ from agent.device.probe import (
     pick_default_device,
     probe_default_device,
 )
+from agent.flow.daily_config import (
+    TASK_ENTRY as DAILY_TASK_ENTRY,
+    normalize_runs,
+)
 from agent.infra.logging import get_logger
 from agent.infra.paths import paths as get_paths
 
@@ -96,6 +100,30 @@ def load_tasks(interface_path: Path | str) -> list[TaskSpec]:
                 features=features,
             )
         )
+    return out
+
+
+def expand_task_queue(
+    tasks: list[tuple[str, str]],
+    *,
+    daily_runs: int = 1,
+) -> list[tuple[str, str]]:
+    """把任务队列按「每日任务」的运行次数展开成顺序队列项。
+
+    - 只有 `entry == DAILY_TASK_ENTRY`（每日任务）且次数 > 1 的项会被拆成 N 条；
+      标签写成「每日任务（第 1/5 次）」…，运行页按任务队列逐条显示进度；
+    - 其它任务原样保留；次数非法/越界按 1~99 归一（normalize_runs）。
+    - 重复项仍是同一个 pipeline entry：每一项都是一轮完整流程（归位 → 进本 →
+      选关（含 AP 检查与指定果实补体力）→ 助战 → 战斗 → 收尾回主界面）。
+    """
+    runs = normalize_runs(daily_runs)
+    out: list[tuple[str, str]] = []
+    for label, entry in tasks:
+        if entry == DAILY_TASK_ENTRY and runs > 1:
+            for index in range(1, runs + 1):
+                out.append((f"{label}（第 {index}/{runs} 次）", entry))
+        else:
+            out.append((label, entry))
     return out
 
 

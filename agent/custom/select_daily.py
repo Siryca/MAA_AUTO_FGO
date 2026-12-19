@@ -1,20 +1,26 @@
-"""Custom Action：按「每日任务」设置（副本类型 + 难度）在每日任务列表里选关。
+"""Custom Action：按「每日任务」设置（副本类别 + 副本名 + 难度 + 指定果实）在每日任务列表里选关。
 
-设置来自 `agent/flow/daily_config.py`（设置页 → 每日任务，存 `config/daily.json`）：
+设置来自 `agent/flow/daily_config.py`（任务页右侧栏 → 每日任务设置，存 `config/daily.json`）：
 
-- 副本类型：经验本（每日替换 搜集种火）/ 材料本（每日替换 修炼场）/ 量子本（打开宝物库之门）；
+- 副本类别：经验本（每日替换 搜集种火）/ 材料本（每日替换 修炼场）/ 量子本（打开宝物库之门）；
+- 副本名：按类别筛选的副本（如 搜集种火<骑·剑篇> / 术之修炼场 / 打开宝物库之门）；
 - 难度：初级 / 中级 / 上级 / 超级 / 极级（AP 10/20/30/40/40）；
+- 指定果实：AP 不足时吃哪一种果实补体力（黄金 / 白银 / 青铜 / 赤铜果实），
+  一次没补满会继续吃，直到 AP ≥ 关卡消耗；
 - 指定助战（均可留空）：从者 / 礼装 / 好友——选关成功后写进进程级提示
   （`context.set_task_support_candidates`），紧随其后的 `select_support` 取走并
   插到候选链最前。
 
+运行次数（1~99）不归本动作管：由客户端 / CLI 在任务外层按次数重复执行整条
+「每日任务」流程（见 app/client.py::expand_task_queue 与 app/headless.py）。
+
 选关本身复用固定关卡选择器 `SelectFixedQuest`（`agent/flow/select_fixed_quest.py`）：
-OCR 读右侧列表找同时含「副本关键字 + 难度（+ 轮换职阶）」的行，当前屏没有就
-下滚、到底再回滚找；AP 不足先用黄金果实补一次（`RefillAp`），找不到/补体力
-失败就失败，不在列表上乱点。
+OCR 读右侧列表找同时含「副本关键字 + 副本名关键词 + 难度（+ 轮换职阶）」的行，
+当前屏没有就下滚、到底再回滚找；AP 不足先用指定果实补到够（`RefillAp`），
+找不到/补体力失败就失败，不在列表上乱点。
 
 `custom_action_param`（可选，JSON 对象）可临时覆盖用户设置，便于单测/调试：
-    {"category": "class", "difficulty": "极级"}
+    {"category": "class", "difficulty": "极级", "quest": "术之修炼场", "fruit": "白银果实"}
 """
 
 from __future__ import annotations
@@ -37,7 +43,7 @@ def _today_weekday() -> int:
 
 
 def _config_from(argv: CustomAction.RunArg):
-    """读取每日任务设置；custom_action_param 的 category/difficulty 优先（保留指定助战）。"""
+    """读取每日任务设置；custom_action_param 的 category/difficulty/quest/fruit 优先（保留指定助战与次数）。"""
     from dataclasses import replace  # noqa: PLC0415
 
     from agent.flow.daily_config import DailyQuestConfigStore  # noqa: PLC0415
@@ -46,22 +52,27 @@ def _config_from(argv: CustomAction.RunArg):
     data = parse_param(getattr(argv, "custom_action_param", None))
     category = data.get("category")
     difficulty = data.get("difficulty")
-    if (category is None or category == cfg.category) and (
-        difficulty is None or difficulty == cfg.difficulty
-    ):
+    quest = data.get("quest")
+    fruit = data.get("fruit")
+    changes = {}
+    if category is not None and str(category) != cfg.category:
+        changes["category"] = str(category)
+    if difficulty is not None and str(difficulty) != cfg.difficulty:
+        changes["difficulty"] = str(difficulty)
+    if quest is not None and str(quest) != cfg.quest:
+        changes["quest"] = str(quest)
+    if fruit is not None and str(fruit) != cfg.fruit:
+        changes["fruit"] = str(fruit)
+    if not changes:
         return cfg.normalized()
-    return replace(
-        cfg,
-        category=str(category or cfg.category),
-        difficulty=str(difficulty or cfg.difficulty),
-    ).normalized()
+    return replace(cfg, **changes).normalized()
 
 
 class SelectDailyQuestAction(CustomAction):
-    """Custom Action：读「每日任务」设置（副本类型 + 难度），在每日任务列表里 OCR 找对应关卡行并点击。"""
+    """Custom Action：读「每日任务」设置（类别 + 副本名 + 难度 + 果实），OCR 找对应关卡行并点击。"""
 
     def run(self, context_: Context, argv: CustomAction.RunArg):
-        """入口页校验 → 读设置 → SelectFixedQuest 找关卡（AP 不足先补体力）→ 写任务级指定助战提示。"""
+        """入口页校验 → 读设置 → SelectFixedQuest 找关卡（AP 不足先按指定果实补体力）→ 写任务级指定助战提示。"""
         import time  # noqa: PLC0415
 
         try:
@@ -99,8 +110,16 @@ class SelectDailyQuestAction(CustomAction):
             log.info("每日任务设置：%s", cfg.describe(weekday))
             log.info("每日任务%s", cfg.describe_support())
 
-            # AP 不足时用黄金果实补一次（不碰圣晶石）；已有可打档时不会走到这里。
-            refill = build_refill_ap(screencap, click, library, ocr)
+            # AP 不足时用「指定果实」补到够（不碰圣晶石）；一次补不满会继续吃。
+            refill = build_refill_ap(
+                screencap,
+                click,
+                library,
+                ocr,
+                fruit=cfg.fruit,
+                swipe=swipe,
+                sleep=time.sleep,
+            )
             nav = build_select_fixed_quest(
                 screencap,
                 click,
@@ -117,8 +136,9 @@ class SelectDailyQuestAction(CustomAction):
                 log.info("每日任务 %s", line)
             if result.ok:
                 log.info(
-                    "已选每日任务 %s · %s（%s）@ %s（AP=%s）",
+                    "已选每日任务 %s · %s · %s（%s）@ %s（AP=%s）",
                     CATEGORY_SHORT_LABELS.get(cfg.category, cfg.category),
+                    cfg.quest or "自动",
                     cfg.difficulty,
                     "+".join(keywords),
                     result.point,

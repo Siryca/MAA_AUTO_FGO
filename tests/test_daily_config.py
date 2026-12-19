@@ -41,15 +41,33 @@ class TestDailyConfigStore(unittest.TestCase):
         cfg = DailyQuestConfig()
         self.assertEqual(cfg.category, "exp")
         self.assertEqual(cfg.difficulty, "中级")
+        self.assertEqual(cfg.quest, "")
+        self.assertEqual(cfg.runs, 1)
+        self.assertEqual(cfg.fruit, "黄金果实")
         self.assertEqual(cfg.ap_cost(), 20)
         self.assertEqual(cfg.keywords(), ("搜集种火", "中级"))
 
     def test_normalized_falls_back_on_bad_values(self):
         from agent.flow.daily_config import DailyQuestConfig
 
-        cfg = DailyQuestConfig(category="??", difficulty="地狱").normalized()
+        cfg = DailyQuestConfig(
+            category="??", difficulty="地狱", quest="不存在", runs=0, fruit="龙鳞"
+        ).normalized()
         self.assertEqual(cfg.category, "exp")
         self.assertEqual(cfg.difficulty, "中级")
+        self.assertEqual(cfg.quest, "")
+        self.assertEqual(cfg.runs, 1)
+        self.assertEqual(cfg.fruit, "黄金果实")
+
+    def test_runs_clamped_to_1_99(self):
+        from agent.flow.daily_config import DailyQuestConfig
+
+        self.assertEqual(DailyQuestConfig(runs=0).normalized().runs, 1)
+        self.assertEqual(DailyQuestConfig(runs=-5).normalized().runs, 1)
+        self.assertEqual(DailyQuestConfig(runs=99).normalized().runs, 99)
+        self.assertEqual(DailyQuestConfig(runs=100).normalized().runs, 99)
+        self.assertEqual(DailyQuestConfig(runs="abc").normalized().runs, 1)
+        self.assertEqual(DailyQuestConfig(runs="37").normalized().runs, 37)
 
     def test_store_roundtrip_and_defaults(self):
         from agent.flow.daily_config import DailyQuestConfig, DailyQuestConfigStore
@@ -63,6 +81,9 @@ class TestDailyConfigStore(unittest.TestCase):
                 DailyQuestConfig(
                     category="class",
                     difficulty="极级",
+                    quest="术之修炼场",
+                    runs=5,
+                    fruit="白银果实",
                     support_servant="阿尔托莉雅·卡斯特",
                     support_servant_ids=("504500",),
                     support_ce="万华镜",
@@ -72,17 +93,43 @@ class TestDailyConfigStore(unittest.TestCase):
             )
             self.assertEqual(saved.category, "class")
             self.assertEqual(saved.difficulty, "极级")
+            self.assertEqual(saved.quest, "术之修炼场")
+            self.assertEqual(saved.runs, 5)
+            self.assertEqual(saved.fruit, "白银果实")
             raw = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(raw["category"], "class")
             self.assertEqual(raw["difficulty"], "极级")
+            self.assertEqual(raw["quest"], "术之修炼场")
+            self.assertEqual(raw["runs"], 5)
+            self.assertEqual(raw["fruit"], "白银果实")
             self.assertEqual(raw["support_friend"], "我绿方块呢")
             loaded = store.load()
             self.assertEqual(loaded.difficulty, "极级")
+            self.assertEqual(loaded.quest, "术之修炼场")
+            self.assertEqual(loaded.runs, 5)
+            self.assertEqual(loaded.fruit, "白银果实")
             self.assertEqual(loaded.support_servant, "阿尔托莉雅·卡斯特")
             self.assertEqual(loaded.support_servant_ids, ("504500",))
             self.assertEqual(loaded.support_ce, "万华镜")
             self.assertEqual(loaded.support_ce_ids, ("9400340",))
             self.assertEqual(loaded.support_friend, "我绿方块呢")
+
+    def test_old_config_without_new_fields_loads_defaults(self):
+        """0.13 之前的 daily.json（没有 quest/runs/fruit）必须能平滑读入。"""
+        from agent.flow.daily_config import DailyQuestConfigStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "daily.json"
+            path.write_text(
+                json.dumps({"category": "qp", "difficulty": "极级", "schema_version": 1}),
+                encoding="utf-8",
+            )
+            cfg = DailyQuestConfigStore(path).load()
+            self.assertEqual(cfg.category, "qp")
+            self.assertEqual(cfg.difficulty, "极级")
+            self.assertEqual(cfg.quest, "打开宝物库之门")
+            self.assertEqual(cfg.runs, 1)
+            self.assertEqual(cfg.fruit, "黄金果实")
 
     def test_store_corrupt_file_falls_back(self):
         from agent.flow.daily_config import DailyQuestConfigStore
@@ -143,6 +190,109 @@ class TestKeywords(unittest.TestCase):
         self.assertIn("材料本", text)
         self.assertIn("超级", text)
         self.assertIn("留空", text)
+
+
+class TestQuestCatalog(unittest.TestCase):
+    """副本选择：按副本类别筛选副本名，并把副本名翻译成匹配关键词。"""
+
+    def test_options_are_filtered_by_category(self):
+        from agent.flow.daily_config import quest_options
+
+        exp = [o.value for o in quest_options("exp")]
+        self.assertEqual(exp, ["", "骑·剑篇", "术·弓篇", "暗·枪篇", "随机篇"])
+        cls = [o.value for o in quest_options("class")]
+        self.assertEqual(
+            cls,
+            ["", "剑之修炼场", "枪之修炼场", "弓之修炼场", "骑之修炼场", "术之修炼场", "杀之修炼场", "狂之修炼场"],
+        )
+        qp = [o.value for o in quest_options("qp")]
+        self.assertEqual(qp, ["打开宝物库之门"])
+        # 每个选项都有非空显示名
+        for category in ("exp", "class", "qp"):
+            for option in quest_options(category):
+                self.assertTrue(option.label)
+
+    def test_normalize_quest_falls_back_within_category(self):
+        from agent.flow import daily_config as dc
+
+        self.assertEqual(dc.normalize_quest("exp", "骑·剑篇"), "骑·剑篇")
+        self.assertEqual(dc.normalize_quest("exp", "术之修炼场"), "")
+        self.assertEqual(dc.normalize_quest("class", "术之修炼场"), "术之修炼场")
+        self.assertEqual(dc.normalize_quest("class", "骑·剑篇"), "")
+        self.assertEqual(dc.normalize_quest("qp", ""), "打开宝物库之门")
+        self.assertEqual(dc.normalize_quest("qp", "随机篇"), "打开宝物库之门")
+
+    def test_quest_keywords_append_selected_quest(self):
+        from agent.flow.daily_config import quest_keywords
+
+        # 选具体篇名：追加两个职阶字（不依赖 <骑·剑篇> / <剑·骑篇> 的写法与顺序）
+        self.assertEqual(
+            quest_keywords("exp", "中级", quest="骑·剑篇"),
+            ("搜集种火", "骑", "剑", "中级"),
+        )
+        self.assertEqual(
+            quest_keywords("exp", "中级", quest="随机篇"),
+            ("搜集种火", "随机", "中级"),
+        )
+        # 自动项不追加篇名
+        self.assertEqual(quest_keywords("exp", "中级", quest=""), ("搜集种火", "中级"))
+        # 材料本选具体职阶：追加职阶字；自动项才看轮换表
+        self.assertEqual(
+            quest_keywords("class", "初级", weekday=4, quest="术之修炼场"),
+            ("修炼场", "术", "初级"),
+        )
+        self.assertEqual(
+            quest_keywords("class", "初级", weekday=4, quest=""),
+            ("修炼场", "初级"),
+        )
+        self.assertEqual(
+            quest_keywords("qp", "极级", quest="打开宝物库之门"),
+            ("宝物库", "极级"),
+        )
+
+    def test_selected_quest_filters_real_rows(self):
+        from agent.flow.daily_config import quest_keywords
+        from agent.flow.select_fixed_quest import find_quest
+
+        # EXP_ROWS 是「剑·骑篇」写法；选「骑·剑篇」靠两个字都含命中
+        hit = find_quest(EXP_ROWS, quest_keywords("exp", "中级", quest="骑·剑篇"))
+        self.assertIsNotNone(hit)
+        self.assertIn("搜集种火", hit.text)
+        # 选别的篇名不应误打「剑·骑篇」
+        self.assertIsNone(find_quest(EXP_ROWS, quest_keywords("exp", "中级", quest="术·弓篇")))
+        self.assertIsNone(find_quest(EXP_ROWS, quest_keywords("exp", "中级", quest="随机篇")))
+        # 材料本选错职阶就找不到（不会误打 术之修炼场）
+        self.assertIsNone(find_quest(CLASS_ROWS, quest_keywords("class", "初级", quest="剑之修炼场")))
+        hit = find_quest(CLASS_ROWS, quest_keywords("class", "初级", quest="术之修炼场"))
+        self.assertIsNotNone(hit)
+        self.assertIn("术之修炼场", hit.text)
+
+    def test_describe_mentions_quest_runs_and_fruit(self):
+        from agent.flow.daily_config import DailyQuestConfig
+
+        text = DailyQuestConfig(
+            category="exp", quest="骑·剑篇", difficulty="中级", runs=3, fruit="白银果实"
+        ).describe(weekday=5)
+        self.assertIn("搜集种火<骑·剑篇>", text)
+        self.assertIn("运行 3 次", text)
+        self.assertIn("白银果实", text)
+
+    def test_runs_for_entry_only_reads_daily_task(self):
+        import tempfile
+
+        from agent.flow.daily_config import (
+            DailyQuestConfig,
+            DailyQuestConfigStore,
+            TASK_ENTRY,
+            runs_for_entry,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = DailyQuestConfigStore(Path(tmp) / "daily.json")
+            store.set(DailyQuestConfig(runs=12))
+            self.assertEqual(runs_for_entry(TASK_ENTRY, store), 12)
+            self.assertEqual(runs_for_entry("量子本-调度", store), 1)
+            self.assertEqual(runs_for_entry("", store), 1)
 
 
 class TestFindQuestWithDailyRows(unittest.TestCase):
@@ -341,7 +491,32 @@ class TestCustomActionConfig(unittest.TestCase):
                 self._argv({"category": "class", "difficulty": "极级"})
             )
         self.assertEqual((cfg.category, cfg.difficulty), ("class", "极级"))
+        self.assertEqual(cfg.quest, "")
         self.assertEqual(cfg.support_servant, "摩根")
+        self.assertEqual(cfg.support_friend, "伊兰迪斯")
+
+    def test_param_overrides_quest_and_fruit(self):
+        from agent.custom.select_daily import _config_from
+        from agent.flow.daily_config import DailyQuestConfig
+
+        stored = DailyQuestConfig(
+            category="exp",
+            quest="骑·剑篇",
+            fruit="黄金果实",
+            runs=7,
+            support_friend="伊兰迪斯",
+        )
+        with mock.patch(
+            "agent.flow.daily_config.DailyQuestConfigStore.load",
+            return_value=stored,
+        ):
+            cfg = _config_from(
+                self._argv({"quest": "术·弓篇", "fruit": "赤铜果实"})
+            )
+        self.assertEqual(cfg.quest, "术·弓篇")
+        self.assertEqual(cfg.fruit, "赤铜果实")
+        # 运行次数与助战保持不变
+        self.assertEqual(cfg.runs, 7)
         self.assertEqual(cfg.support_friend, "伊兰迪斯")
 
 
@@ -380,6 +555,10 @@ class TestSelectDailyQuestAction(unittest.TestCase):
             captured.update(kwargs)
             return _FakeNav(kwargs)
 
+        def fake_refill(*args, **kwargs):
+            captured["refill_kwargs"] = dict(kwargs)
+            return SimpleNamespace(run=lambda n: True)
+
         fake_ctx = SimpleNamespace(
             tasker=SimpleNamespace(controller=object())
         )
@@ -389,7 +568,7 @@ class TestSelectDailyQuestAction(unittest.TestCase):
             mock.patch.object(context, "controller_adapters", return_value=(lambda: None, lambda x, y: True)),
             mock.patch.object(context, "get_templates", return_value=object()),
             mock.patch.object(context, "swipe_adapter", return_value=lambda *a, **k: True),
-            mock.patch("agent.flow.refill_ap.build_refill_ap", return_value=SimpleNamespace(run=lambda n: True)),
+            mock.patch("agent.flow.refill_ap.build_refill_ap", side_effect=fake_refill),
             mock.patch("agent.flow.select_fixed_quest.build_select_fixed_quest", side_effect=fake_build),
             mock.patch(
                 "agent.flow.daily_config.DailyQuestConfigStore.load",
@@ -408,6 +587,24 @@ class TestSelectDailyQuestAction(unittest.TestCase):
         self.assertIsNotNone(captured.get("refill"))
         self.assertIsNotNone(captured.get("swipe"))
         self.assertIsNotNone(captured.get("sleep"))
+        # 补体力按配置的指定果实 + 注入滚动/等待能力
+        self.assertEqual(captured["refill_kwargs"].get("fruit"), "黄金果实")
+        self.assertIsNotNone(captured["refill_kwargs"].get("swipe"))
+        self.assertIsNotNone(captured["refill_kwargs"].get("sleep"))
+
+    def test_action_uses_selected_quest_and_fruit(self):
+        from agent.flow.daily_config import DailyQuestConfig
+
+        stored = DailyQuestConfig(
+            category="class",
+            quest="术之修炼场",
+            difficulty="初级",
+            fruit="青铜果实",
+        )
+        result, captured = self._run_action(stored=stored)
+        self.assertTrue(result)
+        self.assertEqual(captured["keywords"], ("修炼场", "术", "初级"))
+        self.assertEqual(captured["refill_kwargs"].get("fruit"), "青铜果实")
 
     def test_action_param_override(self):
         result, captured = self._run_action({"category": "qp", "difficulty": "极级"})
@@ -477,10 +674,14 @@ class TestPipelineWiring(unittest.TestCase):
         data = json.loads((ROOT / "interface.json").read_text(encoding="utf-8"))
         tasks = {t["entry"]: t for t in data["task"]}
         task = tasks["主线调度"]
-        self.assertIn("难度", task["description"])
-        self.assertIn("经验本", task["description"])
-        self.assertIn("材料本", task["description"])
-        self.assertIn("量子本", task["description"])
+        # 任务名已改为「每日任务」（不再叫「刷每日任务」）
+        self.assertEqual(task["name"], "每日任务")
+        self.assertTrue(all(t["name"] != "刷每日任务" for t in data["task"]))
+        for word in ("难度", "经验本", "材料本", "量子本"):
+            self.assertIn(word, task["description"])
+        joined = "\n".join(task["features"])
+        for word in ("副本选择", "运行次数", "指定果实", "指定助战"):
+            self.assertIn(word, joined)
 
 
 if __name__ == "__main__":

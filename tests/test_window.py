@@ -370,6 +370,81 @@ class TestTaskWorkerQueue(unittest.TestCase):
         self.assertEqual(final, [(False, "已停止")])
 
 
+    def test_repeated_entry_skips_after_first_failure(self):
+        """每日任务按次数展开成多个同名队列项：第一次失败后，后续重复项跳过不重试。"""
+        from unittest.mock import patch
+
+        import app.window as window
+
+        calls: list[str] = []
+
+        class FakeRunner:
+            def __init__(self, device, region="cn", on_node=None):
+                self.stopping = False
+
+            def prepare(self):
+                return True, "ok"
+
+            def run(self, entry):
+                calls.append(entry)
+                return entry != "每日", ("成功" if entry != "每日" else "失败")
+
+            def stop(self):
+                pass
+
+        finished, final = [], []
+        with patch.object(window, "AutomationRunner", FakeRunner):
+            worker = window.TaskWorker(
+                None,
+                [
+                    ("每日任务（第 1/3 次）", "每日"),
+                    ("每日任务（第 2/3 次）", "每日"),
+                    ("每日任务（第 3/3 次）", "每日"),
+                    ("量子本", "量子"),
+                ],
+                "cn",
+            )
+            worker.task_finished.connect(
+                lambda index, ok, msg: finished.append((index, ok, msg))
+            )
+            worker.finished_ok.connect(lambda ok, msg: final.append((ok, msg)))
+            worker.run()
+
+        self.assertEqual(calls, ["每日", "量子"], "重复项应跳过，但后面的其它任务继续")
+        self.assertEqual([item[0] for item in finished], [1, 2, 3, 4])
+        self.assertTrue(finished[1][2].startswith("跳过"))
+        self.assertTrue(finished[2][2].startswith("跳过"))
+        self.assertFalse(final[0][0])
+        self.assertIn("失败 3 个", final[0][1])
+
+    def test_expand_task_queue_repeats_daily_runs_only(self):
+        from agent.flow.daily_config import TASK_ENTRY
+        from app.client import expand_task_queue
+
+        tasks = [
+            ("启动游戏", "启动游戏"),
+            ("每日任务", TASK_ENTRY),
+            ("刷量子本", "量子本-调度"),
+        ]
+        self.assertEqual(
+            expand_task_queue(tasks, daily_runs=3),
+            [
+                ("启动游戏", "启动游戏"),
+                ("每日任务（第 1/3 次）", TASK_ENTRY),
+                ("每日任务（第 2/3 次）", TASK_ENTRY),
+                ("每日任务（第 3/3 次）", TASK_ENTRY),
+                ("刷量子本", "量子本-调度"),
+            ],
+        )
+        # 次数 1 不展开；0/非法夹到 1；>99 夹到 99
+        self.assertEqual(expand_task_queue(tasks, daily_runs=1), tasks)
+        self.assertEqual(expand_task_queue(tasks, daily_runs=0), tasks)
+        self.assertEqual(
+            len([x for x in expand_task_queue(tasks, daily_runs=100) if x[1] == TASK_ENTRY]),
+            99,
+        )
+
+
 @needs_pyside
 class TestRunPageQueue(unittest.TestCase):
     @classmethod
@@ -623,56 +698,41 @@ class TestResponsiveLayout(unittest.TestCase):
 
 
 @needs_pyside
-class TestDailyConfigPage(unittest.TestCase):
+class TestDailyTaskPanel(unittest.TestCase):
+    """任务页右侧栏：每日任务设置（副本类别/副本/难度/次数/果实/指定助战）。
+
+    设置页原来的「每日任务」Tab 已删除（用户 2026-12-19：设置中的每日任务可以考虑删除）。
+    """
+
     @classmethod
     def setUpClass(cls):
         from PySide6.QtWidgets import QApplication
 
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_defaults_and_save(self):
-        import tempfile
-        from unittest.mock import patch
+    def _page(self, tmp):
+        from agent.flow.daily_config import TASK_ENTRY, DailyQuestConfigStore
+        from agent.flow.task_support import TASK_QP_ENTRY
+        from app.client import TaskSpec
+        from app.window import TaskPage
 
-        from PySide6.QtWidgets import QMessageBox
+        page = TaskPage()
+        page._daily_store = DailyQuestConfigStore(Path(tmp) / "daily.json")
+        page.load(
+            [
+                TaskSpec(name="回主界面", label="回主界面", entry="回主界面"),
+                TaskSpec(name="每日任务", label="每日任务", entry=TASK_ENTRY),
+                TaskSpec(name="刷量子本", label="刷量子本", entry=TASK_QP_ENTRY),
+            ]
+        )
+        return page
 
-        from agent.flow.daily_config import DailyQuestConfigStore
-        from app.window import DailyConfigPage
+    @staticmethod
+    def _select(page, row):
+        page.list.clearSelection()
+        page.list.item(row).setSelected(True)
 
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "daily.json"
-            page = DailyConfigPage()
-            page._store = DailyQuestConfigStore(path)
-            page._load()
-            self.assertEqual(page._category.currentData(), "exp")
-            self.assertEqual(page._difficulty.currentData(), "中级")
-            self.assertEqual(
-                [page._difficulty.itemText(i) for i in range(page._difficulty.count())],
-                ["初级", "中级", "上级", "超级", "极级"],
-            )
-            self.assertEqual(
-                [page._category.itemData(i) for i in range(page._category.count())],
-                ["exp", "class", "qp"],
-            )
-            self.assertIn("留空", page._rotation.text())
-
-            page._category.setCurrentIndex(page._category.findData("class"))
-            page._difficulty.setCurrentIndex(page._difficulty.findData("极级"))
-            self.assertIn("材料本", page._preview.text())
-            self.assertIn("极级", page._preview.text())
-            with patch.object(QMessageBox, "information", return_value=None):
-                page._save()
-            cfg = DailyQuestConfigStore(path).load()
-            self.assertEqual(cfg.category, "class")
-            self.assertEqual(cfg.difficulty, "极级")
-
-            page2 = DailyConfigPage()
-            page2._store = DailyQuestConfigStore(path)
-            page2._load()
-            self.assertEqual(page2._category.currentData(), "class")
-            self.assertEqual(page2._difficulty.currentData(), "极级")
-
-    def test_settings_page_has_daily_tab(self):
+    def test_settings_page_no_longer_has_daily_tab(self):
         from PySide6.QtWidgets import QTabWidget
 
         from app.window import SettingsPage
@@ -681,73 +741,160 @@ class TestDailyConfigPage(unittest.TestCase):
         tabs = page.findChild(QTabWidget)
         self.assertIsNotNone(tabs)
         names = [tabs.tabText(i) for i in range(tabs.count())]
-        self.assertIn("每日任务", names)
+        self.assertNotIn("每日任务", names)
+        self.assertIn("常规", names)
+        self.assertIn("助战选择", names)
 
-    def test_support_fields_can_be_empty_and_saved(self):
+    def test_panel_visibility_and_defaults(self):
         import tempfile
-        from unittest.mock import patch
 
-        from PySide6.QtWidgets import QMessageBox
+        with tempfile.TemporaryDirectory() as tmp:
+            page = self._page(tmp)
+            # 默认选中回主界面 → 每日任务框 / 助战框全部隐藏
+            self.assertTrue(page._daily_box.isHidden())
+            self.assertTrue(page._daily_support_box.isHidden())
+            self.assertTrue(page._support_box.isHidden())
+
+            self._select(page, 1)  # 每日任务
+            self.assertFalse(page._daily_box.isHidden())
+            self.assertFalse(page._daily_support_box.isHidden())
+            self.assertTrue(page._support_box.isHidden())
+            self.assertEqual(page._daily_category.currentData(), "exp")
+            self.assertEqual(
+                [page._daily_category.itemData(i) for i in range(page._daily_category.count())],
+                ["exp", "class", "qp"],
+            )
+            self.assertEqual(page._daily_quest.currentData(), "")
+            self.assertEqual(
+                [page._daily_difficulty.itemText(i) for i in range(page._daily_difficulty.count())],
+                ["初级", "中级", "上级", "超级", "极级"],
+            )
+            self.assertEqual(page._daily_difficulty.currentData(), "中级")
+            self.assertEqual(page._daily_runs.minimum(), 1)
+            self.assertEqual(page._daily_runs.maximum(), 99)
+            self.assertEqual(page._daily_runs.value(), 1)
+            self.assertEqual(
+                [page._daily_fruit.itemText(i) for i in range(page._daily_fruit.count())],
+                ["黄金果实", "白银果实", "青铜果实", "赤铜果实"],
+            )
+            self.assertEqual(page._daily_fruit.currentData(), "黄金果实")
+            self.assertIsNone(page._daily_support_servant.currentData())
+            self.assertIsNone(page._daily_support_ce.currentData())
+            self.assertEqual(page._daily_support_friend.text(), "")
+
+            # 切到刷量子本 → 每日框隐藏，量子本助战框显示
+            self._select(page, 2)
+            self.assertTrue(page._daily_box.isHidden())
+            self.assertTrue(page._daily_support_box.isHidden())
+            self.assertFalse(page._support_box.isHidden())
+
+            # 多选 → 全部隐藏
+            page.list.item(1).setSelected(True)
+            self.assertTrue(page._daily_box.isHidden())
+            self.assertTrue(page._daily_support_box.isHidden())
+            self.assertTrue(page._support_box.isHidden())
+
+    def test_quest_dropdown_filters_by_category(self):
+        import tempfile
 
         from agent.flow.daily_config import DailyQuestConfigStore
-        from app.window import DailyConfigPage
+
+        with tempfile.TemporaryDirectory() as tmp:
+            page = self._page(tmp)
+            self._select(page, 1)
+
+            exp_values = [page._daily_quest.itemData(i) for i in range(page._daily_quest.count())]
+            self.assertEqual(exp_values, ["", "骑·剑篇", "术·弓篇", "暗·枪篇", "随机篇"])
+
+            # 选 <骑·剑篇> 后切到材料本 → 副本列表换成 7 职阶修炼场，副本回落自动项
+            page._daily_quest.setCurrentIndex(page._daily_quest.findData("骑·剑篇"))
+            page._daily_category.setCurrentIndex(page._daily_category.findData("class"))
+            cls_values = [page._daily_quest.itemData(i) for i in range(page._daily_quest.count())]
+            self.assertEqual(
+                cls_values,
+                ["", "剑之修炼场", "枪之修炼场", "弓之修炼场", "骑之修炼场", "术之修炼场", "杀之修炼场", "狂之修炼场"],
+            )
+            self.assertEqual(page._daily_quest.currentData(), "")
+            page._daily_quest.setCurrentIndex(page._daily_quest.findData("术之修炼场"))
+            saved = DailyQuestConfigStore(Path(tmp) / "daily.json").load()
+            self.assertEqual((saved.category, saved.quest), ("class", "术之修炼场"))
+
+            # 切到量子本 → 只有一个副本「打开宝物库之门」
+            page._daily_category.setCurrentIndex(page._daily_category.findData("qp"))
+            qp_values = [page._daily_quest.itemData(i) for i in range(page._daily_quest.count())]
+            self.assertEqual(qp_values, ["打开宝物库之门"])
+            self.assertEqual(page._daily_quest.currentData(), "打开宝物库之门")
+
+    def test_changes_autosave_and_reload_with_support(self):
+        import tempfile
+
+        from agent.flow.daily_config import DailyQuestConfigStore
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "daily.json"
-            page = DailyConfigPage()
-            page._store = DailyQuestConfigStore(path)
-            page._load()
-            # 三项默认都为空
-            self.assertEqual(page._servant.currentData(), None)
-            self.assertEqual(page._ce.currentData(), None)
-            self.assertEqual(page._friend.text(), "")
-            with patch.object(QMessageBox, "information", return_value=None):
-                page._save()
-            cfg = DailyQuestConfigStore(path).load()
-            self.assertFalse(cfg.has_support())
-            self.assertEqual(cfg.support_candidates(), [])
+            page = self._page(tmp)
+            self._select(page, 1)
 
-            page._category.setCurrentIndex(page._category.findData("qp"))
+            page._daily_category.setCurrentIndex(page._daily_category.findData("class"))
+            page._daily_quest.setCurrentIndex(page._daily_quest.findData("术之修炼场"))
+            page._daily_difficulty.setCurrentIndex(page._daily_difficulty.findData("极级"))
+            page._daily_runs.setValue(7)
+            page._daily_fruit.setCurrentIndex(page._daily_fruit.findData("青铜果实"))
+
             target = -1
-            for i in range(page._servant.count()):
-                if "阿尔托莉雅·卡斯特" in page._servant.itemText(i):
+            for i in range(page._daily_support_servant.count()):
+                if "阿尔托莉雅·卡斯特" in page._daily_support_servant.itemText(i):
                     target = i
                     break
             self.assertGreater(target, 0)
-            page._servant.setCurrentIndex(target)
+            page._daily_support_servant.setCurrentIndex(target)
             ce_target = -1
-            for i in range(page._ce.count()):
-                if "万华镜" in page._ce.itemText(i):
+            for i in range(page._daily_support_ce.count()):
+                if "万华镜" in page._daily_support_ce.itemText(i):
                     ce_target = i
                     break
             self.assertGreater(ce_target, 0)
-            page._ce.setCurrentIndex(ce_target)
-            page._friend.setText("伊兰迪斯")
-            self.assertIn("从者=阿尔托莉雅·卡斯特", page._preview.text())
-            with patch.object(QMessageBox, "information", return_value=None):
-                page._save()
+            page._daily_support_ce.setCurrentIndex(ce_target)
+            page._daily_support_friend.setText("伊兰迪斯")
+            page._on_daily_changed()
+
             cfg = DailyQuestConfigStore(path).load()
-            self.assertEqual(cfg.category, "qp")
+            self.assertEqual(cfg.category, "class")
+            self.assertEqual(cfg.quest, "术之修炼场")
+            self.assertEqual(cfg.difficulty, "极级")
+            self.assertEqual(cfg.runs, 7)
+            self.assertEqual(cfg.fruit, "青铜果实")
             self.assertEqual(cfg.support_servant, "阿尔托莉雅·卡斯特")
             self.assertEqual(cfg.support_servant_ids, ("504500",))
             self.assertEqual(cfg.support_ce, "万华镜")
             self.assertEqual(cfg.support_ce_ids, ("9400340",))
             self.assertEqual(cfg.support_friend, "伊兰迪斯")
+            self.assertEqual(page.daily_runs(), 7)
+            self.assertIn("术之修炼场", page._daily_status.text())
+            self.assertIn("运行 7 次", page._daily_status.text())
+            self.assertIn("青铜果实", page._daily_status.text())
 
-            page2 = DailyConfigPage()
-            page2._store = DailyQuestConfigStore(path)
-            page2._load()
-            self.assertEqual(page2._servant.currentData(), 504500)
-            self.assertEqual(page2._ce.currentData(), 9400340)
-            self.assertEqual(page2._friend.text(), "伊兰迪斯")
+            # 再建一页读同一份配置 → 控件回填一致
+            page2 = self._page(tmp)
+            self._select(page2, 1)
+            self.assertEqual(page2._daily_category.currentData(), "class")
+            self.assertEqual(page2._daily_quest.currentData(), "术之修炼场")
+            self.assertEqual(page2._daily_difficulty.currentData(), "极级")
+            self.assertEqual(page2._daily_runs.value(), 7)
+            self.assertEqual(page2._daily_fruit.currentData(), "青铜果实")
+            self.assertEqual(page2._daily_support_servant.currentData(), 504500)
+            self.assertEqual(page2._daily_support_ce.currentData(), 9400340)
+            self.assertEqual(page2._daily_support_friend.text(), "伊兰迪斯")
 
-            # 清空三项再保存 → 回到「都不指定」
-            page2._servant.setCurrentIndex(0)
-            page2._ce.setCurrentIndex(0)
-            page2._friend.setText("")
-            with patch.object(QMessageBox, "information", return_value=None):
-                page2._save()
-            self.assertFalse(DailyQuestConfigStore(path).load().has_support())
+            # 清空指定助战并改回默认 → 自动保存为未指定
+            page2._daily_support_servant.setCurrentIndex(0)
+            page2._daily_support_ce.setCurrentIndex(0)
+            page2._daily_support_friend.setText("")
+            page2._daily_runs.setValue(1)
+            page2._on_daily_changed()
+            cleared = DailyQuestConfigStore(path).load()
+            self.assertFalse(cleared.has_support())
+            self.assertEqual(cleared.runs, 1)
 
 
 @needs_pyside
